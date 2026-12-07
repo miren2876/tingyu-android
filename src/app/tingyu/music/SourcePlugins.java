@@ -29,9 +29,21 @@ final class SourcePlugins {
     };
     private static synchronized boolean placeholderUrl(String url,String songId){
         if(url==null||url.isEmpty())return true;
+        // 无历史的第一次也要能判：纯 IP 主机 + 日期时间戳文件名，是本地文件服务器而不是平台 CDN。
+        if(looksLikeFileDump(url))return true;
         String owner=urlOwner.get(url);
         if(owner==null){urlOwner.put(url,songId);return false;}
         return !owner.equals(songId);
+    }
+    private static boolean looksLikeFileDump(String url){
+        try{
+            java.net.URI u=new java.net.URI(url);
+            String host=u.getHost()==null?"":u.getHost();
+            String path=u.getPath()==null?"":u.getPath();
+            boolean ipHost=host.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+            boolean dumpName=path.matches(".*/\\d{4}-\\d{2}-\\d{2}[_-]\\d+[^/]*\\.(?:mp3|m4a|flac|aac)$");
+            return ipHost&&dumpName;
+        }catch(Exception e){return false;}
     }
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static SourcePlugins instance;
