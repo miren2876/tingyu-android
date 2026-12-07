@@ -489,8 +489,12 @@ async function execute(job) {
       for(const key of order){
         const provider=providers.find(item=>item.key===key);
         if(!provider)continue;
-        // 从最低档开始（128k 最可能可用），再往上试。之前按高到低取前 3 档，等于只试 flac/master，必然空。
-        const types=(provider.qualitys.length?provider.qualitys:['128k']).slice().sort((a,b)=>rank(a)-rank(b)).slice(0,3);
+        // 用户选了档位就以它为先（跨平台音质之前被这里吞掉了），再按从高到低补两个兜底，保证还有声。
+        const declared=(provider.qualitys.length?provider.qualitys:['128k']).slice();
+        const want=typeof args.quality==='string'?args.quality.trim():'';
+        const types=want
+          ? [want].concat(declared.filter(q=>q!==want).sort((a,b)=>rank(b)-rank(a)).slice(0,2))
+          : declared.slice().sort((a,b)=>rank(a)-rank(b)).slice(0,3);
         for(const type of types){
           try{
             const value=await lxHandler({source:key,action:'musicUrl',info:{musicInfo:args.item,type}});
