@@ -187,81 +187,117 @@ final class SourcePlugins {
     }
 
     /** 本平台取不到时，按「歌名 + 歌手」去酷我找同一首；只有精确匹配才采用，宁可失败也不放错歌。 */
+    /** 本平台取不到时按「歌名+歌手」换平台：先酷狗（曲库全、能出真链），再酷我。 */
     private void crossOrFail(JSONObject record,Library.Track track,JSONObject selected,String reason,Resolved complete){
-        String from=lxPlatform(track.kind);
-        if("kw".equals(from)||!prefs.getBoolean("cross-source",false)){complete.done("","",reason);return;}
+        if(!prefs.getBoolean("cross-source",false)){complete.done("","",reason);return;}
         IO.execute(()->{
-            JSONObject hit=kuwoMatch(track.title,track.artist);
-            if(hit==null){
-                Diagnostics.log("lx-play","× 跨平台没有同歌名歌手的曲目");
-                complete.done("","",reason);return;
-            }
-            try{
-                String id=hit.optString("id"),title=hit.optString("title",track.title),artist=hit.optString("artist",track.artist);
-                long seconds=hit.optLong("duration",0);
-                if(seconds<=0)seconds=Math.max(0,track.duration/1000);
-                String interval=String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
-                JSONObject item=new JSONObject().put("id",id).put("songmid",id).put("musicId",id).put("hash",id)
-                    .put("albumAudioId",id).put("name",title).put("title",title)
-                    .put("singer",artist).put("artist",artist).put("duration",seconds).put("interval",interval)
-                    .put("source","kw").put("musicrid",id).put("mediaMid",id)
-                    .put("albumName","").put("album","").put("albumId","")
-                    .put("meta",new JSONObject()
-                        .put("qq",new JSONObject().put("mid",id).put("songid",id))
-                        .put("qs",new JSONObject().put("id",id)));
-                JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
-                    .put("args",new JSONObject().put("item",item).put("provider","kw").put("fallback",new JSONArray())
-                        .put("quality",selected.optString("quality","128k")));
-                Diagnostics.log("lx-play","跨平台匹配到酷我: "+id+" "+title+" / "+artist);
-                sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
-                    JSONObject value=result.optJSONObject("value");
-                    String url=value==null?"":value.optString("url");
-                    if(url.isEmpty()||placeholderUrl(url,id)){
-                        Diagnostics.log("lx-play","× 跨平台也没取到可用地址");
-                        complete.done("","",reason);return;
-                    }
-                    try{
-                        JSONObject sent=value.optJSONObject("headers"),safe=new JSONObject();
-                        if(sent!=null)for(String name:new String[]{"user-agent","referer","origin"}){
-                            String header=sent.optString(name,"");
-                            if(!header.isEmpty()&&header.length()<=512&&header.indexOf('\r')<0&&header.indexOf('\n')<0)safe.put(name,header);
-                        }
-                        Diagnostics.log("lx-play","→ 跨平台 "+value.optString("type","?")+" "+Diagnostics.safeUrl(url));
-                        complete.done(PublicHttps.media(url,null).toASCIIString(),safe.toString(),"");
-                    }catch(Exception e){
-                        Diagnostics.log("lx-play","× 跨平台地址不可用: "+PublicHttps.message(e,""));
-                        complete.done("","",reason);
-                    }
-                }));
-            }catch(Exception e){complete.done("","",reason);}
+            JSONObject kg=kugouMatch(track.title,track.artist);
+            if(kg!=null){playMatched(record,selected,track,"kg",kg,reason,complete);return;}
+            JSONObject kw=kuwoMatch(track.title,track.artist);
+            if(kw!=null){playMatched(record,selected,track,"kw",kw,reason,complete);return;}
+            Diagnostics.log("lx-play","× 跨平台没有同歌名歌手的曲目");
+            complete.done("","",reason);
         });
     }
-
-    /** 酷狗要 32 位 hash，拿到数字 id 时按歌名+歌手换回真实 hash。 */
-    private String kugouHash(String title,String artist){
+    private void playMatched(JSONObject record,JSONObject selected,Library.Track track,String provider,JSONObject hit,String reason,Resolved complete){
+        try{
+            String id=hit.optString("id");
+            String title=hit.optString("title",track.title),artist=hit.optString("artist",track.artist);
+            long seconds=hit.optLong("duration",0);
+            if(seconds<=0)seconds=Math.max(0,track.duration/1000);
+            String interval=String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+            JSONObject item=new JSONObject().put("id",id).put("songmid",id).put("musicId",id).put("hash",id)
+                .put("albumAudioId",id).put("name",title).put("title",title)
+                .put("singer",artist).put("artist",artist).put("duration",seconds).put("interval",interval)
+                .put("source",provider).put("musicrid",id).put("mediaMid",id)
+                .put("albumName","").put("album","").put("albumId","")
+                .put("meta",new JSONObject()
+                    .put("qq",new JSONObject().put("mid",id).put("songid",id))
+                    .put("qs",new JSONObject().put("id",id)));
+            JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
+                .put("args",new JSONObject().put("item",item).put("provider",provider).put("fallback",new JSONArray())
+                    .put("quality",selected.optString("quality","128k")));
+            Diagnostics.log("lx-play","跨平台匹配到 "+provider+": "+id+" "+title+" / "+artist);
+            sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
+                JSONObject value=result.optJSONObject("value");
+                String url=value==null?"":value.optString("url");
+                if(url.isEmpty()||placeholderUrl(url,id)){
+                    Diagnostics.log("lx-play","× 跨平台("+provider+")也没取到可用地址");
+                    complete.done("","",reason);return;
+                }
+                try{
+                    JSONObject sent=value.optJSONObject("headers"),safe=new JSONObject();
+                    if(sent!=null)for(String name:new String[]{"user-agent","referer","origin"}){
+                        String header=sent.optString(name,"");
+                        if(!header.isEmpty()&&header.length()<=512&&header.indexOf('\r')<0&&header.indexOf('\n')<0)safe.put(name,header);
+                    }
+                    Diagnostics.log("lx-play","→ 跨平台 "+value.optString("type","?")+" "+Diagnostics.safeUrl(url));
+                    complete.done(PublicHttps.media(url,null).toASCIIString(),safe.toString(),"");
+                }catch(Exception e){
+                    Diagnostics.log("lx-play","× 跨平台地址不可用: "+PublicHttps.message(e,""));
+                    complete.done("","",reason);
+                }
+            }));
+        }catch(Exception e){complete.done("","",reason);}
+    }
+    /** 去掉括号注释与「- xxx」，只留主标题，跨平台命名规则不同也能对上。 */
+    private static String baseTitle(String title){
+        if(title==null)return "";
+        String v=title.replace("&nbsp;"," ");
+        v=v.replaceAll("[（(\\[【<].*?[)）\\]】>]"," ");
+        v=v.replaceAll("\\s+-\\s+.*$"," ");
+        return kuwoNorm(v);
+    }
+    private static boolean tagged(String name,String tag){
+        return name!=null&&name.toLowerCase(java.util.Locale.ROOT).contains(tag);
+    }
+    /** 伴奏/KTV/翻唱算不上同一首；Live 与现场单独按需匹配。 */
+    private static boolean kuwoBad(String name){
+        if(name==null)return true;
+        String v=name.toLowerCase(java.util.Locale.ROOT);
+        return v.contains("伴奏")||v.contains("ktv")||v.contains("纯音乐")||v.contains("翻唱")
+            ||v.contains("cover")||v.contains("remix")||v.contains("抖音")||v.contains("片段")||v.contains("翻奏");
+    }
+    private JSONObject kugouMatch(String title,String artist){
         try{
             String q=java.net.URLEncoder.encode(Library.label(title+" "+(artist==null?"":artist),"",100),"UTF-8");
-            PublicHttps.Data data=PublicHttps.get("http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="+q+"&page=1&pagesize=5",
-                null,256*1024,"application/json, text/plain, */*");
+            PublicHttps.Data data=PublicHttps.get("http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="+q+"&page=1&pagesize=15",
+                null,384*1024,"application/json, text/plain, */*");
             JSONObject root=new JSONObject(new String(data.bytes,java.nio.charset.StandardCharsets.UTF_8));
             JSONObject body=root.optJSONObject("data");
             JSONArray info=body==null?null:body.optJSONArray("info");
-            if(info==null)return "";
-            String wantTitle=kuwoNorm(title),wantArtist=kuwoNorm(artist);
+            if(info==null)return null;
+            String wantBase=baseTitle(title),wantArtist=kuwoNorm(artist);
+            if(wantBase.isEmpty())return null;
+            boolean wantLive=tagged(title,"live")||tagged(title,"现场");
+            JSONObject best=null;int bestScore=-1;
             for(int i=0;i<info.length();i++){
                 JSONObject row=info.optJSONObject(i);
                 if(row==null)continue;
                 String hash=row.optString("hash",""),name=row.optString("songname",""),singer=row.optString("singername","");
                 if(!hash.matches("[0-9a-fA-F]{32}"))continue;
-                String n=kuwoNorm(name),a=kuwoNorm(singer);
+                if(!baseTitle(name).equals(wantBase))continue;
+                boolean candLive=tagged(name,"live")||tagged(name,"现场");
+                if(kuwoBad(name)&&!candLive)continue;
+                String a=kuwoNorm(singer);
                 boolean sameArtist=wantArtist.isEmpty()||a.contains(wantArtist)||wantArtist.contains(a);
-                if(n.equals(wantTitle)&&sameArtist&&!kuwoNoisy(name))return hash;
+                if(!sameArtist)continue;
+                int score=100+(wantLive?(candLive?20:-20):(candLive?-10:0));
+                if(score>bestScore){
+                    bestScore=score;
+                    best=new JSONObject().put("id",hash).put("title",name).put("artist",singer)
+                        .put("duration",row.optLong("duration",0));
+                }
             }
-            return "";
+            return bestScore>=70?best:null;
         }catch(Exception e){
-            Diagnostics.log("lx-play","酷狗 hash 查询失败: "+PublicHttps.message(e,""));
-            return "";
+            Diagnostics.log("lx-play","酷狗匹配失败: "+PublicHttps.message(e,""));
+            return null;
         }
+    }
+    private String kugouHash(String title,String artist){
+        JSONObject hit=kugouMatch(title,artist);
+        return hit==null?"":hit.optString("id");
     }
 
     private static String kuwoField(String row,String key){
