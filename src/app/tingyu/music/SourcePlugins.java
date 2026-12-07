@@ -105,24 +105,30 @@ final class SourcePlugins {
             JSONObject record=read(id), selected=provider(record,key);
             if(selected==null||!"lx".equals(mode(record)))return false;
             Set<String> allowed=hosts(record);
+            // 酷狗曲目要的是 32 位 hash；库里存的若是数字 id，先换回来，否则后端一律「无数据」。
+            String songId=track.source;
+            if("kg".equals(key)&&!songId.matches("[0-9a-fA-F]{32}")){
+                String real=kugouHash(track.title,track.artist);
+                if(!real.isEmpty()){songId=real;Diagnostics.log("lx-play","酷狗 hash: "+real);}
+            }
             long seconds=Math.max(0,track.duration/1000);
             // interval 是 mm:ss 字符串（多数脚本直接拼进 URL query），duration 才是秒数。
             String interval=String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
-            JSONObject item=new JSONObject().put("id",track.source).put("songmid",track.source)
+            JSONObject item=new JSONObject().put("id",songId).put("songmid",songId)
                 // Sources differ on which key they read; every alias carries the same platform song id.
-                .put("musicId",track.source).put("hash",track.source).put("albumAudioId",track.source)
+                .put("musicId",songId).put("hash",songId).put("albumAudioId",songId)
                 .put("name",track.title).put("title",track.title)
                 .put("singer",track.artist).put("artist",track.artist).put("duration",seconds)
                 .put("interval",interval)
                 // 有些脚本会读 musicInfo.source 判断平台（取值是 wy/tx/kw/kg/mg）。
                 .put("source",key)
                 // 星澜/墨澜 的 kg 分支要 musicrid，QQ 分支要 mediaMid；缺了会拼出 interval=undefined。
-                .put("musicrid",track.source).put("mediaMid",track.source)
+                .put("musicrid",songId).put("mediaMid",songId)
                 .put("albumName","").put("album","").put("albumId","")
                 // 非常刀/西瓜/裤佬 优先读 meta.qq.*，汽水读 meta.qs.id。
                 .put("meta",new JSONObject()
-                    .put("qq",new JSONObject().put("mid",track.source).put("songid",track.source))
-                    .put("qs",new JSONObject().put("id",track.source)));
+                    .put("qq",new JSONObject().put("mid",songId).put("songid",songId))
+                    .put("qs",new JSONObject().put("id",songId)));
             // 主源失败后按顺序换源：脚本按 source 取链，后端用歌名/歌手匹配，
             // 所以平台没有的曲子可以借别的平台的源播。
             JSONArray declared=record.getJSONObject("view").optJSONArray("providers");
@@ -230,6 +236,34 @@ final class SourcePlugins {
             }catch(Exception e){complete.done("","",reason);}
         });
     }
+
+    /** 酷狗要 32 位 hash，拿到数字 id 时按歌名+歌手换回真实 hash。 */
+    private String kugouHash(String title,String artist){
+        try{
+            String q=java.net.URLEncoder.encode(Library.label(title+" "+(artist==null?"":artist),"",100),"UTF-8");
+            PublicHttps.Data data=PublicHttps.get("http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword="+q+"&page=1&pagesize=5",
+                null,256*1024,"application/json, text/plain, */*");
+            JSONObject root=new JSONObject(new String(data.bytes,java.nio.charset.StandardCharsets.UTF_8));
+            JSONObject body=root.optJSONObject("data");
+            JSONArray info=body==null?null:body.optJSONArray("info");
+            if(info==null)return "";
+            String wantTitle=kuwoNorm(title),wantArtist=kuwoNorm(artist);
+            for(int i=0;i<info.length();i++){
+                JSONObject row=info.optJSONObject(i);
+                if(row==null)continue;
+                String hash=row.optString("hash",""),name=row.optString("songname",""),singer=row.optString("singername","");
+                if(!hash.matches("[0-9a-fA-F]{32}"))continue;
+                String n=kuwoNorm(name),a=kuwoNorm(singer);
+                boolean sameArtist=wantArtist.isEmpty()||a.contains(wantArtist)||wantArtist.contains(a);
+                if(n.equals(wantTitle)&&sameArtist&&!kuwoNoisy(name))return hash;
+            }
+            return "";
+        }catch(Exception e){
+            Diagnostics.log("lx-play","酷狗 hash 查询失败: "+PublicHttps.message(e,""));
+            return "";
+        }
+    }
+
     private static String kuwoField(String row,String key){
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("'"+key+"':'([^']*)'").matcher(row);
         return m.find()?m.group(1):"";
