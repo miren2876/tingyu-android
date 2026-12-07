@@ -36,7 +36,14 @@ final class PublicHttps {
             boolean httpOk = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
             if (!httpOk || uri.getUserInfo() != null || uri.getRawFragment() != null
                 || (uri.getPort() != -1 && uri.getPort() != 443)) throw new IllegalArgumentException();
-            String host = hostname(uri.getHost());
+            String rawHost = uri.getHost() == null ? "" : uri.getHost();
+        // 公网 IP 直连是聚合源的常见做法；只拦内网/保留地址。
+        boolean literal = rawHost.matches("\\d{1,3}(\\.\\d{1,3}){3}") || rawHost.startsWith("[") || rawHost.contains(":");
+        String host;
+        if (literal) {
+            if (!publicAddress(InetAddress.getByName(rawHost.replace("[", "").replace("]", "")))) throw new IOException("已拦截内网或保留 IP 地址。");
+            host = rawHost;
+        } else host = hostname(rawHost);
             if (!allowedHost(host, allow)) throw new IOException("未允许域名「" + host + "」。请核对后在该音源的「允许域名」里添加。");
             return uri;
         } catch (IllegalArgumentException e) { throw new IOException("只接受不含账号、密码或锚点的 HTTPS 链接。"); }

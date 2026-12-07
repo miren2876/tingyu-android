@@ -107,7 +107,7 @@ final class SourceSandbox {
                 }
                 if(!"http".equals(row.optString("type"))){finish(row);return;}
                 int key=row.optInt("key",-1);
-                if(++requests>40||key<1||key>40){finish(error("脚本含启动探测在内最多可请求 40 次。"));return;}
+                if(++requests>120||key<1||key>120){finish(error("脚本含启动探测在内最多可请求 120 次。"));return;}
                 String url=row.optString("url"),method=row.optString("method","GET"),body=row.optString("body","");
                 java.util.Map<String,String> headers=new java.util.HashMap<>();
                 JSONObject sent=row.optJSONObject("headers");

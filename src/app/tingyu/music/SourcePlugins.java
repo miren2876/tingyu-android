@@ -105,7 +105,7 @@ final class SourcePlugins {
             JSONArray declared=record.getJSONObject("view").optJSONArray("providers");
             JSONArray fallback=new JSONArray();
             // 默认开着：所属平台的源失效时还要能出声。匹配成别的版本的风险在设置里可关。
-            if(declared!=null&&prefs.getBoolean("cross-source",true))for(int i=0;i<declared.length();i++){
+            if(declared!=null&&prefs.getBoolean("cross-source",false))for(int i=0;i<declared.length();i++){
                 JSONObject row=declared.optJSONObject(i);
                 String other=row==null?"":row.optString("key","");
                 if(!other.isEmpty()&&!other.equals(key))fallback.put(other);
