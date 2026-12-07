@@ -136,6 +136,13 @@ final class SourcePlugins {
                     Diagnostics.log("lx-play","× "+reason);
                     complete.done("","",reason);return;
                 }
+                String candidateUrl=value.optString("url");
+                if(placeholderUrl(candidateUrl,track.source)){
+                    String why="该后端对不同的歌返回了同一个文件，已跳过。";
+                    Diagnostics.log("lx-play","× 占位地址 "+Diagnostics.safeUrl(candidateUrl));
+                    send("source-error","音源未取到播放地址："+why);
+                    complete.done("","",why);return;
+                }
                 Diagnostics.log("lx-play","→ "+(value.optString("type").isEmpty()?"?":value.optString("type"))+" "+Diagnostics.safeUrl(value.optString("url")));
                 try{
                     JSONObject sent=value.optJSONObject("headers"),safe=new JSONObject();
