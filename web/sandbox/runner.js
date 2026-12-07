@@ -15,7 +15,8 @@
       if(typeof data!=='string'||data.length>300000) { done(JSON.stringify({error:'脚本返回的数据过大。'})); return; }
       let message;
       try { message=JSON.parse(data); } catch { done(JSON.stringify({error:'脚本返回无效。'})); return; }
-      if(message && message.type==='http') port.postMessage(data);
+      // http 与 console 都是中转消息，必须继续放行；只有真正的结果才结束 worker。
+      if(message && (message.type==='http'||message.type==='console')) port.postMessage(data);
       else done(data);
     };
     worker.onerror=()=>done(JSON.stringify({error:'音源脚本无法运行。'}));
