@@ -486,6 +486,7 @@ public final class MainActivity extends Activity {
             catch (Exception e) { return ""; }
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
+        @JavascriptInterface public String currentQuality() { return sources.lastQuality(); }
         @JavascriptInterface public void setQuality(String value) {
             if (value == null || !value.matches("auto|standard|high")) return;
             getSharedPreferences("playback", MODE_PRIVATE).edit().putString("quality", value).apply();

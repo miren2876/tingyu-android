@@ -50,12 +50,15 @@ final class SourcePlugins {
     private final SharedPreferences prefs;
     private final Library library;
     private final SourceSandbox sandbox;
+    private final Context context;
+    /** 最近一次真正交付给播放器的音质（如 320k / flac），播放页要显示它。 */
+    private static volatile String LAST="";
     private final java.util.List<BiConsumer<String,String>> listeners=new java.util.concurrent.CopyOnWriteArrayList<>();
     private final LinkedHashMap<String,Item> results=new LinkedHashMap<>();
     private volatile Draft pending;
     private SourcePlugins(Context context,Library library) {
         this.prefs=context.getSharedPreferences("source_scripts",Context.MODE_PRIVATE);
-        this.library=library; sandbox=new SourceSandbox(context);
+        this.context=context; this.library=library; sandbox=new SourceSandbox(context);
     }
     /** One instance per process: the playback service and the UI must share the sandbox and the result cache. */
     static synchronized SourcePlugins get(Context context) {
@@ -149,7 +152,7 @@ final class SourcePlugins {
                 if(!other.isEmpty()&&!other.equals(key))fallback.put(other);
             }
             JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
-                .put("args",new JSONObject().put("item",item).put("provider",key).put("fallback",fallback).put("quality",selected.optString("quality","128k")));
+                .put("args",new JSONObject().put("item",item).put("provider",key).put("fallback",fallback).put("quality",chooseQuality(selected)));
             if(prefs.getBoolean("cross-source",false)&&recentlyDead(key)){
                 Diagnostics.log("lx-play",key+" 最近取不到地址，直接跨平台");
                 crossOrFail(record,track,selected,"该平台最近取不到地址。",complete);
@@ -187,6 +190,7 @@ final class SourcePlugins {
                     }
                     // 播放地址是脚本必须交付的结果，不能拿 API 白名单去卡它：
                     // 网易云等平台的 CDN（如 m801.music.126.net）跟脚本声明的域名完全不同。
+                    LAST=Library.label(value.optString("type"),"",16);
                     complete.done(PublicHttps.media(value.optString("url"),null).toASCIIString(),safe.toString(),"");
                 }catch(Exception e){
                     String reason=PublicHttps.message(e,"音源未返回已允许的 HTTPS 音频地址。");
@@ -204,6 +208,28 @@ final class SourcePlugins {
 
     /** 本平台取不到时，按「歌名 + 歌手」去酷我找同一首；只有精确匹配才采用，宁可失败也不放错歌。 */
     /** 本平台取不到时按「歌名+歌手」换平台：先酷狗（曲库全、能出真链），再酷我。 */
+    String lastQuality(){return LAST;}
+    /** 设置里的自动/高/标准现在就作用在在线音源上；脚本没声明的档位不会硬要。 */
+    private String chooseQuality(JSONObject selected){
+        String mode="auto";
+        try{
+            mode=context.getSharedPreferences("playback",Context.MODE_PRIVATE).getString("quality","auto");
+        }catch(Exception ignored){}
+        JSONArray declared=selected.optJSONArray("qualitys");
+        java.util.List<String> have=new java.util.ArrayList<>();
+        if(declared!=null)for(int i=0;i<declared.length();i++){
+            String q=declared.optString(i,"");
+            if(!q.isEmpty())have.add(q);
+        }
+        String want="standard".equals(mode)?"128k":"high".equals(mode)?"320k":"";
+        if(!want.isEmpty()&&(have.isEmpty()||have.contains(want)))return want;
+        if(!have.isEmpty()){
+            for(String q:new String[]{"flac24bit","flac","320k","192k","128k","64k"})if(have.contains(q))return q;
+            return have.get(0);
+        }
+        if(!want.isEmpty())return want;
+        return selected.optString("quality","128k");
+    }
     /** 本平台取不到时，按「歌名+歌手」逐个平台找同一首，用各平台自己的 id 去取链。 */
     private void crossOrFail(JSONObject record,Library.Track track,JSONObject selected,String reason,Resolved complete){
         if(!prefs.getBoolean("cross-source",false)){complete.done("","",reason);return;}
@@ -245,7 +271,7 @@ final class SourcePlugins {
                     .put("qs",new JSONObject().put("id",id)));
             JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
                 .put("args",new JSONObject().put("item",item).put("provider",provider).put("fallback",new JSONArray())
-                    .put("quality",selected.optString("quality","128k")));
+                    .put("quality",chooseQuality(selected)));
             Diagnostics.log("lx-play","跨平台匹配到 "+provider+": "+id+" "+title+" / "+artist);
             sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
                 JSONObject value=result.optJSONObject("value");
@@ -261,6 +287,7 @@ final class SourcePlugins {
                         if(!header.isEmpty()&&header.length()<=512&&header.indexOf('\r')<0&&header.indexOf('\n')<0)safe.put(name,header);
                     }
                     Diagnostics.log("lx-play","→ 跨平台 "+value.optString("type","?")+" "+Diagnostics.safeUrl(url));
+                    LAST=Library.label(value.optString("type"),"",16);
                     complete.done(PublicHttps.media(url,null).toASCIIString(),safe.toString(),"");
                 }catch(Exception e){
                     Diagnostics.log("lx-play","× 跨平台地址不可用: "+PublicHttps.message(e,""));
