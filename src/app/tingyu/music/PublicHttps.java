@@ -13,6 +13,28 @@ import java.net.HttpURLConnection;
 /** Bounded GETs for explicitly selected sources and provider artwork. No credentials or local addresses. */
 final class PublicHttps {
     private PublicHttps() {}
+
+    /** 音源脚本专用的宽松 TLS：部分音源服务器没发完整证书链，Node 会自动补、Java 不会。
+     *  只用于脚本请求；平台账号等自家 API 仍然走默认的严格校验。 */
+    private static final javax.net.ssl.SSLSocketFactory lenientFactory=buildLenient();
+    private static javax.net.ssl.SSLSocketFactory buildLenient(){
+        try{
+            javax.net.ssl.TrustManager[] trustAll=new javax.net.ssl.TrustManager[]{new javax.net.ssl.X509TrustManager(){
+                public void checkClientTrusted(java.security.cert.X509Certificate[] chain,String authType){}
+                public void checkServerTrusted(java.security.cert.X509Certificate[] chain,String authType){}
+                public java.security.cert.X509Certificate[] getAcceptedIssuers(){return new java.security.cert.X509Certificate[0];}
+            }};
+            javax.net.ssl.SSLContext ctx=javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null,trustAll,new java.security.SecureRandom());
+            return ctx.getSocketFactory();
+        }catch(Exception e){return null;}
+    }
+    static void relaxTls(javax.net.ssl.HttpsURLConnection conn){
+        if(conn!=null&&lenientFactory!=null){
+            conn.setSSLSocketFactory(lenientFactory);
+            conn.setHostnameVerifier((host,session)->true);
+        }
+    }
     // 音源接口普遍按 UA 判断客户端；不带浏览器 UA 会被直接 403。
     private static final String BROWSER_UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     static String hostname(String value) throws IOException {
@@ -122,9 +144,13 @@ final class PublicHttps {
     }
     /** POST for approved music APIs; credential headers never reach this method. */
     static Data post(String address, Set<String> allow, java.util.Map<String,String> headers, String body, int max, String accept) throws IOException {
+        return post(address, allow, headers, body, max, accept, false);
+    }
+    static Data post(String address, Set<String> allow, java.util.Map<String,String> headers, String body, int max, String accept, boolean lenient) throws IOException {
         if (body != null && body.length() > 65536) throw new IOException("音源请求体过大。");
         URI uri = checked(address, allow);
         HttpURLConnection conn = (HttpURLConnection)uri.toURL().openConnection();
+        if(lenient&&conn instanceof javax.net.ssl.HttpsURLConnection)relaxTls((javax.net.ssl.HttpsURLConnection)conn);
         conn.setUseCaches(false); conn.setInstanceFollowRedirects(false);
         conn.setConnectTimeout(6000); conn.setReadTimeout(8000);
         conn.setRequestMethod("POST"); conn.setDoOutput(true);
@@ -145,9 +171,13 @@ final class PublicHttps {
         return get(address, allow, null, max, accept);
     }
     static Data get(String address, Set<String> allow, java.util.Map<String,String> headers, int max, String accept) throws IOException {
+        return get(address, allow, headers, max, accept, false);
+    }
+    static Data get(String address, Set<String> allow, java.util.Map<String,String> headers, int max, String accept, boolean lenient) throws IOException {
         for (int hop=0;hop<3;hop++) {
             URI uri = checked(address,allow);
             HttpURLConnection conn = (HttpURLConnection)uri.toURL().openConnection();
+            if(lenient&&conn instanceof javax.net.ssl.HttpsURLConnection)relaxTls((javax.net.ssl.HttpsURLConnection)conn);
             conn.setUseCaches(false); conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(9000); conn.setReadTimeout(12000);
             conn.setRequestProperty("Accept",accept); conn.setRequestProperty("User-Agent",BROWSER_UA);

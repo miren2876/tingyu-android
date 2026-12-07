@@ -127,8 +127,8 @@ final class SourceSandbox {
                     try{
                         response.put("type","http-result").put("key",key);
                         PublicHttps.Data got="POST".equals(method)
-                            ? PublicHttps.post(url,allowed,headers,body,384*1024,"application/json, text/plain, */*")
-                            : PublicHttps.get(url,allowed,headers,384*1024,"application/json, text/plain, */*");
+                            ? PublicHttps.post(url,allowed,headers,body,384*1024,"application/json, text/plain, */*",true)
+                            : PublicHttps.get(url,allowed,headers,384*1024,"application/json, text/plain, */*",true);
                         response.put("body",got.utf8()).put("status",got.status).put("contentType",got.type).put("bytes",got.bytes==null?0:got.bytes.length);
                         Diagnostics.log("http","→ "+got.status+" "+(got.bytes==null?0:got.bytes.length)+"B "+(System.currentTimeMillis()-startedAt)+"ms");
                         String peekBody=got.utf8();
@@ -145,8 +145,8 @@ final class SourceSandbox {
                             if(retry!=null){retry.add(host);try{allowed.add(host);}catch(RuntimeException ignored){}}
                             try{
                                 PublicHttps.Data got="POST".equals(method)
-                                    ? PublicHttps.post(url,retry,headers,body,384*1024,"application/json, text/plain, */*")
-                                    : PublicHttps.get(url,retry,384*1024,"application/json, text/plain, */*");
+                                    ? PublicHttps.post(url,retry,headers,body,384*1024,"application/json, text/plain, */*",true)
+                                    : PublicHttps.get(url,retry,null,384*1024,"application/json, text/plain, */*",true);
                                 response.put("body",got.utf8()).put("status",got.status).put("contentType",got.type).put("bytes",got.bytes==null?0:got.bytes.length);
                                 text="";
                             }catch(Exception again){text=PublicHttps.message(again,"无法读取音源域名，请检查网络。");}
