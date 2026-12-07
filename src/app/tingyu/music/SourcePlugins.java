@@ -222,13 +222,8 @@ private String chooseQuality(JSONObject selected){
             if(!q.isEmpty())have.add(q);
         }
         String fallback=selected==null?"128k":selected.optString("quality","128k");
-        // 自动：取最通用的档。脚本声明的首选往往是 master/atmos 这类最高档，
-        // 而酷狗的白姬后端只吃 128k，一上来就要最高档等于多数歌都播不了。
-        if("auto".equals(mode)){
-            if(have.isEmpty())return "128k";
-            for(String q:new String[]{"standard","128k","192k","320k","flac","flac24bit"})if(have.contains(q))return q;
-            return have.get(0);
-        }
+        // 自动：从脚本声明的首选（通常最高档）开始，worker 会逐级往下降直到能出流。
+        if("auto".equals(mode))return fallback==null||fallback.isEmpty()?"128k":fallback;
         String want="standard".equals(mode)?"128k":"medium".equals(mode)?"192k":"high".equals(mode)?"320k":"flac".equals(mode)?"flac":"";
         if(want.isEmpty())return fallback;
         if(have.isEmpty()||have.contains(want))return want;

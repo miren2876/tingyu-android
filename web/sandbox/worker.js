@@ -489,12 +489,11 @@ async function execute(job) {
       for(const key of order){
         const provider=providers.find(item=>item.key===key);
         if(!provider)continue;
-        // 用户选了档位就以它为先（跨平台音质之前被这里吞掉了），再按从高到低补两个兜底，保证还有声。
+        // 先试要的档；取不到就顺着一级一级往下降，最后才落到最通用的 128k。
         const declared=(provider.qualitys.length?provider.qualitys:['128k']).slice();
         const want=typeof args.quality==='string'?args.quality.trim():'';
-        const types=want
-          ? [want].concat(declared.filter(q=>q!==want).sort((a,b)=>rank(a)-rank(b)).slice(0,2))
-          : declared.slice().sort((a,b)=>rank(a)-rank(b)).slice(0,3);
+        const below=want?declared.filter(q=>q!==want&&rank(q)<rank(want)).sort((x,y)=>rank(y)-rank(x)).slice(0,3):[];
+        const types=want?[want].concat(below):declared.slice().sort((x,y)=>rank(y)-rank(x)).slice(0,4);
         for(const type of types){
           try{
             const value=await lxHandler({source:key,action:'musicUrl',info:{musicInfo:args.item,type}});
