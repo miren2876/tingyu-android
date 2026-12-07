@@ -360,6 +360,7 @@ async function execute(job) {
       send:(event,data)=>{if(event==='inited'&&lxInit)lxInit(data);else if(event==='inited')return Promise.reject(Error('Script is inited'));return Promise.resolve();},
       request:(url,opts,cb)=>{
         if(typeof opts==='function'){cb=opts; opts={};}
+        try{relay('log')('lx.request '+(typeof url==='string'?url.slice(0,200):String(url)));}catch{}
         const o=opts||{};
         http(url,{method:o.method||'get',headers:o.headers,body:o.body,form:o.form,formData:o.formData,timeout:o.timeout}).then(
           r=>cb(null,{statusCode:r.status,statusMessage:r.statusText||'',headers:r.headers,bytes:r.bytes,body:r.data},r.data),
@@ -410,6 +411,7 @@ async function execute(job) {
         })
       })});
     globalThis.lx=lx;
+    try{relay('log')('rawScriptLen='+String(((lx.currentScriptInfo&&lx.currentScriptInfo.rawScript)||'').length)+' codeLen='+String((job.code||'').length));}catch{}
     self.lx=lx;
     // 不少 LX 脚本按浏览器写法读 window.lx / document.currentScript，Worker 里没有这两个全局。
     // 只提供只读占位，避免它们抛「lx 环境未就绪」。

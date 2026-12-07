@@ -230,3 +230,7 @@ button.playlist-row .grow { text-align:left; }
 
 /* 诊断日志：等宽、可滚动，长行折行 */
 .log-box { max-height:44vh; overflow:auto; margin:var(--space-2) 0; padding:var(--space-3); border-radius:var(--radius-sm); background:var(--color-surface-muted); font-size:11px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+/* 账号卡片的操作按钮按内容宽度排，不跟着 .utility-actions 的 flex:1 撑满整行 */
+.utility-card .utility-actions > * { flex:0 1 auto; }
+.utility-card .utility-actions { align-items:center; }
