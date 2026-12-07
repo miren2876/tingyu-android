@@ -276,7 +276,24 @@ function http(address,options={}) {
     if(body.length>65536)return Promise.reject(Error('音源请求体过大。'));
   }
   const key=++serial;
-  return new Promise((resolve,reject)=>{pending.set(key,{resolve,reject});send(pack({type:'http',url:url.href,key,method,headers:safeHeaders(options.headers),body}));});
+  return new Promise((resolve,reject)=>{
+    pending.set(key,{resolve,reject});
+    let msg;
+    try{
+      msg=pack({type:'http',url:url.href,key,method,headers:safeHeaders(options.headers),body});
+    }catch(e){
+      // 这里抛错会被 lx.request 的 cb(e) 吞掉，脚本只会静默等超时，必须留痕。
+      try{relay('log')('http build fail '+key+': '+(e&&e.message));}catch{}
+      pending.delete(key);reject(e);return;
+    }
+    try{
+      send(msg);
+      try{relay('log')('http sent key='+key+' '+method+' '+url.host);}catch{}
+    }catch(e){
+      try{relay('log')('http send fail '+key+': '+(e&&e.message));}catch{}
+      pending.delete(key);reject(e);
+    }
+  });
 }
 const axios=(url,config)=>typeof url==='string'?http(url,config):http(url?.url,url);
 axios.get=(url,config)=>http(url,config);
