@@ -493,7 +493,7 @@ async function execute(job) {
         const declared=(provider.qualitys.length?provider.qualitys:['128k']).slice();
         const want=typeof args.quality==='string'?args.quality.trim():'';
         const types=want
-          ? [want].concat(declared.filter(q=>q!==want).sort((a,b)=>rank(b)-rank(a)).slice(0,2))
+          ? [want].concat(declared.filter(q=>q!==want).sort((a,b)=>rank(a)-rank(b)).slice(0,2))
           : declared.slice().sort((a,b)=>rank(a)-rank(b)).slice(0,3);
         for(const type of types){
           try{
