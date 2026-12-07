@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; object-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="dsh-design" content="app"><title>听屿 · 音乐</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="manage.css"><link rel="stylesheet" href="android.css">
+<script src="model.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<div id="screen"></div>
+<div id="chrome"></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="panel" class="playlist-dialog" aria-labelledby="panel-title"><div class="sheet-panel"><div class="sheet-handle"></div><header class="sheet-heading"><h2 id="panel-title"></h2><button type="button" class="icon-btn" data-op="close-panel" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg></button></header><div id="panel-content"></div></div></dialog>
+<noscript><p>请在听屿 App 内打开页面。</p></noscript>
+</body>
+</html>

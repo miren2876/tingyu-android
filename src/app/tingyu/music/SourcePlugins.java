@@ -1,0 +1,408 @@
+package app.tingyu.music;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.io.IOException;
+import java.net.URI;
+import java.security.MessageDigest;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Stores confirmed script bytes privately; normal app UI never receives the source code. */
+final class SourcePlugins {
+    private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private static SourcePlugins instance;
+    private final SharedPreferences prefs;
+    private final Library library;
+    private final SourceSandbox sandbox;
+    private final java.util.List<BiConsumer<String,String>> listeners=new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final LinkedHashMap<String,Item> results=new LinkedHashMap<>();
+    private volatile Draft pending;
+    private SourcePlugins(Context context,Library library) {
+        this.prefs=context.getSharedPreferences("source_scripts",Context.MODE_PRIVATE);
+        this.library=library; sandbox=new SourceSandbox(context);
+    }
+    /** One instance per process: the playback service and the UI must share the sandbox and the result cache. */
+    static synchronized SourcePlugins get(Context context) {
+        if (instance == null) { Context app = context.getApplicationContext(); instance = new SourcePlugins(app, Library.get(app)); }
+        return instance;
+    }
+    /** The instance outlives every activity and the service, so listeners come and go instead of closing it. */
+    void listen(BiConsumer<String,String> listener){if(listener!=null&&!listeners.contains(listener))listeners.add(listener);}
+    void unlisten(BiConsumer<String,String> listener){if(listener!=null)listeners.remove(listener);}
+    void cancelPlayback(){sandbox.cancel(SourceSandbox.PLAY);}
+    private String enabled(){return prefs.getString("active-lx","");}
+    static String lxPlatform(String kind){return "netease".equals(kind)?"wy":"qishui".equals(kind)?"qs":"";}
+    void activate(String id){
+        IO.execute(()->{try{
+            if(!id.isEmpty()){
+                JSONObject record=read(id);
+                if(!"lx".equals(mode(record))||(provider(record,"wy")==null&&provider(record,"qs")==null))throw new IOException("这个脚本不支持听屿当前能对接的平台。");
+            }
+            if(!prefs.edit().putString("active-lx",id).commit())throw new IOException("未能保存默认播放音源。");
+            send("source-changed",id.isEmpty()?"已切回原平台播放。":"已设为兼容曲目的播放音源。");
+        }catch(Exception e){fail(e,"无法启用音源。");}});
+    }
+    void setCrossSource(boolean on){ prefs.edit().putBoolean("cross-source",on).apply(); }
+    void setDomains(String id,String raw){
+        IO.execute(()->{try{
+            JSONObject record=read(id);Set<String> next=PublicHttps.hosts(raw);
+            // Hosts the script declares for itself are not the user's to remove; only their own additions are replaced.
+            for(String host:declaredHosts(record.optString("code","")))addHost(next,host);
+            next.addAll(PublicHttps.hosts(record.getJSONObject("view").optString("origin")));
+            if(next.size()>MAX_HOSTS)throw new IOException("最多允许 "+MAX_HOSTS+" 个域名（含导入域名）。");
+            record.put("hosts",new JSONArray(next));
+            if(!prefs.edit().putString(id,record.toString()).commit())throw new IOException("未能保存域名许可。");
+            send("source-changed","允许域名已更新。");
+        }catch(Exception e){fail(e,"无法更新允许域名。");}});
+    }
+    private static JSONObject provider(JSONObject record,String key)throws Exception{
+        JSONArray rows=record.getJSONObject("view").optJSONArray("providers");
+        for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&key.equals(row.optString("key")))return row;}
+        return null;
+    }
+    /** complete(url, headersJson, note); empty url means the reason is in note. */
+    boolean resolveEnabled(Library.Track track,Resolved complete){
+        String id=enabled(),key=lxPlatform(track.kind);
+        if(id.isEmpty()||key.isEmpty()||!PlatformCatalog.songId(track.source))return false;
+        try{
+            JSONObject record=read(id), selected=provider(record,key);
+            if(selected==null||!"lx".equals(mode(record)))return false;
+            Set<String> allowed=hosts(record);
+            long seconds=Math.max(0,track.duration/1000);
+            // interval 是 mm:ss 字符串（多数脚本直接拼进 URL query），duration 才是秒数。
+            String interval=String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+            JSONObject item=new JSONObject().put("id",track.source).put("songmid",track.source)
+                // Sources differ on which key they read; every alias carries the same platform song id.
+                .put("musicId",track.source).put("hash",track.source).put("albumAudioId",track.source)
+                .put("name",track.title).put("title",track.title)
+                .put("singer",track.artist).put("artist",track.artist).put("duration",seconds)
+                .put("interval",interval)
+                // 有些脚本会读 musicInfo.source 判断平台（取值是 wy/tx/kw/kg/mg）。
+                .put("source",key)
+                // 星澜/墨澜 的 kg 分支要 musicrid，QQ 分支要 mediaMid；缺了会拼出 interval=undefined。
+                .put("musicrid",track.source).put("mediaMid",track.source)
+                .put("albumName","").put("album","").put("albumId","")
+                // 非常刀/西瓜/裤佬 优先读 meta.qq.*，汽水读 meta.qs.id。
+                .put("meta",new JSONObject()
+                    .put("qq",new JSONObject().put("mid",track.source).put("songid",track.source))
+                    .put("qs",new JSONObject().put("id",track.source)));
+            // 主源失败后按顺序换源：脚本按 source 取链，后端用歌名/歌手匹配，
+            // 所以平台没有的曲子可以借别的平台的源播。
+            JSONArray declared=record.getJSONObject("view").optJSONArray("providers");
+            JSONArray fallback=new JSONArray();
+            // 默认开着：所属平台的源失效时还要能出声。匹配成别的版本的风险在设置里可关。
+            if(declared!=null&&prefs.getBoolean("cross-source",true))for(int i=0;i<declared.length();i++){
+                JSONObject row=declared.optJSONObject(i);
+                String other=row==null?"":row.optString("key","");
+                if(!other.isEmpty()&&!other.equals(key))fallback.put(other);
+            }
+            JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
+                .put("args",new JSONObject().put("item",item).put("provider",key).put("fallback",fallback).put("quality",selected.optString("quality","128k")));
+            sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
+                if(result.optBoolean("cancelled")){complete.done("","","");return;}
+                JSONObject value=result.optJSONObject("value");
+                if(value==null){
+                    // The script usually wraps our refusal into its own sentence, so surface the raw reason as well:
+                    // a blocked domain must stay readable ("未允许域名「…」") instead of becoming "获取令牌失败".
+                    String reason=Library.label(result.optString("error"),"音源脚本未返回地址。",180);
+                    String underlying=SourceSandbox.lastFailure;SourceSandbox.lastFailure="";
+                    if(!underlying.isEmpty()&&!reason.contains(underlying))reason=Library.label(reason+"（"+underlying+"）",reason,240);
+                    // "正在处理上一个操作" is a transient collision, not something the listener can act on.
+                    if(!reason.contains("正在处理上一个操作"))send("source-error","音源未取到播放地址："+reason);
+                    Diagnostics.log("lx-play","× "+reason);
+                    complete.done("","",reason);return;
+                }
+                Diagnostics.log("lx-play","→ "+(value.optString("type").isEmpty()?"?":value.optString("type"))+" "+Diagnostics.safeUrl(value.optString("url")));
+                try{
+                    JSONObject sent=value.optJSONObject("headers"),safe=new JSONObject();
+                    if(sent!=null)for(String name:new String[]{"user-agent","referer","origin"}){
+                        String header=sent.optString(name,"");
+                        if(!header.isEmpty()&&header.length()<=512&&header.indexOf('\r')<0&&header.indexOf('\n')<0)safe.put(name,header);
+                    }
+                    // 播放地址是脚本必须交付的结果，不能拿 API 白名单去卡它：
+                    // 网易云等平台的 CDN（如 m801.music.126.net）跟脚本声明的域名完全不同。
+                    complete.done(PublicHttps.media(value.optString("url"),null).toASCIIString(),safe.toString(),"");
+                }catch(Exception e){
+                    String reason=PublicHttps.message(e,"音源未返回已允许的 HTTPS 音频地址。");
+                    send("source-error","音源未取到播放地址："+reason);
+                    complete.done("","",reason);
+                }
+            }));
+            return true;
+        }catch(Exception e){
+            String reason=PublicHttps.message(e,"无法读取已启用音源。");
+            send("source-error","音源未取到播放地址："+reason);
+            complete.done("","",reason);return true;
+        }
+    }
+    interface Resolved{void done(String url,String headersJson,String note);}
+    private void send(String key,Object val){
+        String text=String.valueOf(val);
+        for(BiConsumer<String,String> listener:listeners)try{listener.accept(key,text);}catch(RuntimeException ignored){}
+    }
+    private void fail(Exception e,String text){send("source-error",PublicHttps.message(e,text));}
+    private static final class Draft {
+        final String code,mode,origin,token,hash;
+        final Set<String> hosts;
+        Draft(String code,String mode,String origin,Set<String> hosts,String digest){
+            this.code=code;this.mode=mode;this.origin=origin;this.hosts=Collections.unmodifiableSet(hosts);
+            this.hash=digest;token=UUID.randomUUID().toString();
+        }
+    }
+    private static final class Item {
+        final String plugin; final JSONObject raw; final Library.Track view;
+        Item(String plugin,JSONObject raw,Library.Track view){this.plugin=plugin;this.raw=raw;this.view=view;}
+    }
+    private static String digest(byte[] bytes)throws Exception {
+        StringBuilder digest=new StringBuilder();
+        for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(Locale.ROOT,"%02x",b&255));
+        return digest.toString();
+    }
+    String catalog(){
+        JSONArray rows=new JSONArray();
+        for(String id:prefs.getAll().keySet()) try{
+            if(!id.matches("js-[0-9a-f]{24}"))continue;
+            JSONObject rec=read(id), view=rec.getJSONObject("view");
+            rows.put(view.put("active",id.equals(enabled())).put("hosts",rec.optJSONArray("hosts")));
+        }catch(Exception ignored){}
+        return rows.toString();
+    }
+    private JSONObject read(String id)throws Exception {
+        if(id==null||!id.matches("js-[0-9a-f]{24}")||!prefs.contains(id))throw new IOException("该音源未导入或已移除。");
+        return new JSONObject(prefs.getString(id,"{}"));
+    }
+    Library.Track artwork(String id){synchronized(results){Item item=results.get(id);return item==null?null:item.view;}}
+    static String detectProtocol(String code){
+        if(code==null)return "musicfree";
+        // LX 的特征比 MusicFree 宽：脚本常见写法有 globalThis.lx、globalThis['lx']、解构 EVENT_NAMES、lx.utils。
+        boolean lx=java.util.regex.Pattern.compile(
+            "\\bEVENT_NAMES\\b"
+            + "|\\b(?:globalThis|window|self)\\s*(?:\\.\\s*lx\\b|\\[\\s*['\"]lx['\"]\\s*\\])"
+            + "|\\blx\\s*\\.\\s*(?:on|send|request|utils|env|version)\\b"
+        ).matcher(code).find();
+        if(lx)return "lx";
+        // MusicFree 的正脸特征：导出对象里带 getMediaSource / getMusicInfo。
+        boolean musicfree=java.util.regex.Pattern.compile("module\\s*\\.\\s*exports\\s*=|\\b(?:getMediaSource|getMusicInfo)\\b").matcher(code).find();
+        // MusicFree 有硬性特征（播放必须实现 getMediaSource）；认不出来的一律按 LX 处理。
+        // 之前反过来兜底成 MusicFree，导致混淆过的 LX 脚本（标识符 unicode 转义）被误判。
+        return musicfree?"musicfree":"lx";
+    }
+    /** Public hosts a script declares for itself, so its own API calls are not blocked as unapproved. */
+    static Set<String> declaredHosts(String code){
+        Set<String> hosts=new LinkedHashSet<>();
+        if(code==null||code.isEmpty()||code.length()>1024*1024)return hosts;
+        for(Matcher url=HTTPS_HOST.matcher(code);url.find()&&hosts.size()<MAX_HOSTS;){
+            String host=cleanHost(url.group(1));
+            if(!host.isEmpty())hosts.add(host);
+        }
+        for(Matcher quoted=QUOTED.matcher(code);quoted.find()&&hosts.size()<MAX_HOSTS;){
+            String literal=quoted.group(1).toLowerCase(Locale.ROOT);
+            if(!BARE_HOST.matcher(literal).matches())continue;
+            String suffix=literal.substring(literal.lastIndexOf('.')+1);
+            if(!suffix.matches("[a-z]{2,10}")||FILE_SUFFIX.contains(suffix))continue;
+            addHost(hosts,literal);
+        }
+        return hosts;
+    }
+    static final int MAX_HOSTS=20;
+    private static final Pattern HTTPS_HOST=Pattern.compile("(?i)https://([a-z0-9][a-z0-9.\\-]{2,252})");
+    private static final Pattern QUOTED=Pattern.compile("['\"`]([a-z0-9][a-z0-9.\\-]{2,119})['\"`]",Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE_HOST=Pattern.compile("^[a-z0-9-]+(?:\\.[a-z0-9-]+)+$");
+    private static final Set<String> FILE_SUFFIX=new HashSet<>(java.util.Arrays.asList("js","json","php","html","css","png","jpg","jpeg","webp","gif","mp3","flac","m4a","wav","ogg","lrc","txt","xml","svg"));
+    private static String cleanHost(String value){
+        try{return PublicHttps.hostname(value);}catch(IOException e){return "";}
+    }
+    private static void addHost(Set<String> hosts,String value){
+        if(value==null||hosts.size()>=MAX_HOSTS)return;
+        String host=cleanHost(value);
+        if(!host.isEmpty())hosts.add(host);
+    }
+    void fetch(String address,String mode,String allowed){
+        pending=null;
+        IO.execute(()->{
+            try{
+                if(mode==null||!mode.matches("auto|musicfree|lx|json"))throw new IOException("请选择支持的音源格式。");
+                URI url=PublicHttps.parse(address,null);
+                Set<String> hosts=PublicHttps.hosts(allowed);
+                addHost(hosts,url.getHost());
+                PublicHttps.Data downloaded=PublicHttps.get(url.toString(),null,256*1024,"application/javascript, text/plain, application/json, */*");
+                addHost(hosts,downloaded.uri.getHost());
+                String code=downloaded.utf8().replaceFirst("^\uFEFF", "").trim();
+                if(code.isEmpty()||code.startsWith("<"))throw new IOException("链接返回的是网页或空内容，请复制 JS／JSON 的直链。");
+                if(code.startsWith("{")||code.startsWith("[")) {
+                    send("source-feed",new JSONObject().put("text",code).put("url",downloaded.uri.toASCIIString()).put("domains",allowed));
+                    return;
+                }
+                // The script calls its own API hosts; without them every request is refused and it reports a
+                // generic network failure. Declared hosts are added silently and shown in the preview.
+                for(String declared:declaredHosts(code))addHost(hosts,declared);
+                String protocol="auto".equals(mode)?detectProtocol(code):mode;
+                Draft draft=new Draft(code,protocol,downloaded.uri.getHost(),hosts,digest(downloaded.bytes));pending=draft;
+                send("source-preview",new JSONObject().put("token",draft.token).put("mode",protocol).put("origin",draft.origin).put("hosts",new JSONArray(hosts)).put("sha256",draft.hash));
+            } catch(Exception e){fail(e,"无法读取在线音源，请检查 HTTPS 地址与网络。");}
+        });
+    }
+    /** 本地 .js 文件：内容直接校验并保存，不走网络。 */
+    void installText(String text,String name){
+        try{
+            if(text==null||text.trim().isEmpty())throw new IOException("文件是空的。");
+            if(text.length()>1024*1024)throw new IOException("脚本超过 1MB，未导入。");
+            Set<String> hosts=new java.util.TreeSet<>();
+            for(String declared:declaredHosts(text))addHost(hosts,declared);
+            Draft draft=new Draft(text,detectProtocol(text),Library.label(name,"本地文件",120),hosts,digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            pending=draft;
+            install(draft.token);
+        }catch(Exception e){fail(e,"脚本格式不兼容，未导入。");}
+    }
+    void install(String token){
+        Draft draft=pending;
+        if(draft==null||!draft.token.equals(token)){send("source-error","请重新读取 JS 链接。");return;}
+        pending=null;
+        invoke(draft.code,draft.mode,draft.hosts,"inspect",new JSONObject(),result->{
+            IO.execute(()->{
+                try{
+                    if("json".equals(draft.mode)){
+                        JSONArray rows=result.getJSONArray("tracks");
+                        for(int i=0;i<rows.length();i++) PublicHttps.parse(rows.getJSONObject(i).optString("url"),draft.hosts);
+                        library.saveUrls(rows); send("library",""); send("source-changed","音源清单已加入音乐库。"); return;
+                    }
+                    String id="js-"+draft.hash.substring(0,24);
+                    if(prefs.getAll().keySet().stream().filter(k->k.startsWith("js-")).count()>=8&&!prefs.contains(id))throw new IOException("最多保存 8 个 JS 音源。");
+                    JSONObject view=new JSONObject().put("id",id).put("mode",draft.mode).put("origin",draft.origin)
+                        .put("name",Library.label(result.optString("name"),"JS 音源",80)).put("version",Library.label(result.optString("version"),"",32))
+                        .put("providers",result.optJSONArray("providers")).put("lyric",result.optBoolean("lyric"));
+                    JSONObject record=new JSONObject().put("view",view).put("code",draft.code).put("hosts",new JSONArray(draft.hosts));
+                    if(!prefs.edit().putString(id,record.toString()).commit())throw new IOException("无法保存 JS 音源。");
+                    send("source-changed","音源已导入。");
+                }catch(Exception e){fail(e,"脚本格式不兼容，未导入。");}
+            });
+        });
+    }
+    void remove(String id){
+        IO.execute(()->{try{read(id);SharedPreferences.Editor change=prefs.edit().remove(id);if(id.equals(enabled()))change.remove("active-lx");if(!change.commit())throw new IOException("无法移除音源。");send("source-changed","已移除脚本，不影响其他音乐。");}catch(Exception e){fail(e,"未能移除音源。");}});
+    }
+    void search(String id,String query,int request){
+        try{
+            JSONObject record=read(id);
+            if(!mode(record).equals("musicfree")||query==null||query.trim().isEmpty()||query.length()>100)throw new IOException("请输入单曲关键词并选择 MusicFree 音源。");
+            invoke(record,"search",new JSONObject().put("query",query.trim()),value->{
+                try{
+                    JSONArray array=value.getJSONArray("rows"), views=new JSONArray();
+                    synchronized(results){
+                        for(int i=0;i<Math.min(25,array.length());i++) {
+                            JSONObject raw=array.optJSONObject(i);
+                            if(raw==null||raw.toString().length()>8500)continue;
+                            Library.Track t=describe(id,record,raw);
+                            results.remove(t.id);results.put(t.id,new Item(id,raw,t));views.put(t.json(false,false));
+                        }
+                        while(results.size()>100)results.remove(results.keySet().iterator().next());
+                    }
+                    send("source-results",new JSONObject().put("request",request).put("tracks",views));
+                }catch(Exception e){fail(e,"无法解析脚本搜索结果。");}
+            });
+        }catch(Exception e){fail(e,"无法搜索这个 JS 音源。");}
+    }
+    private Library.Track describe(String id,JSONObject record,JSONObject item) throws Exception {
+        String key=Library.label(item.optString("id"),"",240),title=Library.label(item.optString("title",item.optString("name")),"JS 音源曲目",160);
+        String art="";
+        try{art=PublicHttps.parse(item.optString("artwork",item.optString("pic")),hosts(record)).toASCIIString();}catch(IOException ignored){}
+        int ms=(int)(Math.min(86400,Math.max(0,item.optDouble("duration",0)))*1000);
+        String artist=TrackCredits.names(item,"artists","ar","artist","singers","singer");
+        return Library.networkTrack("script",id+":"+(key.isEmpty()?title+":"+artist:key),title,artist.isEmpty()?"未知歌手":artist,ms).withArtwork(art);
+    }
+    /** 只验证能否取到可用地址：不 stage、不发 source-playing、不播放。 */
+    void probeResult(String id){
+        Item item; synchronized(results){item=results.get(id);}
+        if(item==null){sendProbe(false,"请重新搜索这个曲目。",0);return;}
+        final long started=System.currentTimeMillis();
+        try{
+            JSONObject record=read(item.plugin);
+            invoke(record,"play",new JSONObject().put("item",item.raw),value->IO.execute(()->{
+                String url=value.optString("url","");
+                if(url.isEmpty()){sendProbe(false,"音源没有返回地址",System.currentTimeMillis()-started);return;}
+                try{
+                    PublicHttps.media(url,null);
+                    // 只验证到「拿到了地址」是不够的：真去请求一小段，403/404/空文件/HTML 错误页才会暴露。
+                    PublicHttps.Data head=PublicHttps.get(url,null,64*1024,"audio/*, */*");
+                    String type=head.type==null?"":head.type;
+                    boolean audio=type.isEmpty()||type.startsWith("audio/")||type.startsWith("application/octet-stream")||type.startsWith("binary/");
+                    boolean ok=head.status>=200&&head.status<300&&head.bytes.length>512&&audio;
+                    String quality=Library.label(value.optString("type"),"",16);
+                    String detail="HTTP "+head.status+" · "+Math.max(1,head.bytes.length/1024)+"KB · "+(type.isEmpty()?"未知类型":type)+(quality.isEmpty()?"":" · 音质 "+quality);
+                    sendProbe(ok,ok?detail:("地址不可用： "+detail),System.currentTimeMillis()-started);
+                }
+                catch(Exception e){sendProbe(false,PublicHttps.message(e,"地址不可用"),System.currentTimeMillis()-started);}
+            }));
+        }catch(Exception e){sendProbe(false,"无法测试这个音源。",0);}
+    }
+    private void sendProbe(boolean ok,String error,long ms){
+        try{send("source-probe",new JSONObject().put("ok",ok).put("error",error).put("ms",ms));}catch(Exception ignored){}
+    }
+    void playResult(String id,Consumer<String> start){
+        Item item; synchronized(results){item=results.get(id);}
+        if(item==null){send("source-error","请重新搜索这个曲目。");return;}
+        try{JSONObject record=read(item.plugin); play(record,item.view,new JSONObject().put("item",item.raw),record.getJSONObject("view").optBoolean("lyric"),start);}
+        catch(Exception e){fail(e,"无法播放这个 JS 音源曲目。");}
+    }
+    private void play(JSONObject record,Library.Track track,JSONObject args,boolean hasLyrics,Consumer<String> start)throws Exception{
+        invoke(record,"play",args,value->IO.execute(()->{
+            try{
+                String media=PublicHttps.media(value.optString("url"),null).toASCIIString();
+                Library.Track playable=new Library.Track(track.id,track.title,track.artist,"script",media,track.duration,track.cover,track.artwork);
+                library.stage(Collections.singletonList(playable));
+                send("source-playing",playable.json(false,false));start.accept(playable.id);
+                if(hasLyrics)invoke(record,"lyric",args,result->{
+                    String text=result.optString("text");
+                    if(!text.isEmpty()&&text.length()<=90000)try{send("source-lyric",new JSONObject().put("id",playable.id).put("text",text).put("translation",result.optString("translation","")).put("source","JS 音源"));}catch(Exception ignored){}
+                },true);
+            }catch(Exception e){fail(e,"脚本未返回可用的已授权 HTTPS 音频。");}
+        }));
+    }
+    private static String mode(JSONObject row)throws Exception{return row.getJSONObject("view").getString("mode");}
+    private static Set<String> hosts(JSONObject row)throws Exception{
+        JSONArray values=row.getJSONArray("hosts");StringBuilder raw=new StringBuilder();
+        for(int i=0;i<values.length();i++)raw.append(values.getString(i)).append(' ');
+        Set<String> out=PublicHttps.hosts(raw.toString());
+        // 导入时记录的域名可能是旧代码算出来的；每次取链都按当前脚本重新提取一遍，
+        // 否则脚本后来新增的 API 域名会一直被白名单挡住（表现为「获取服务器令牌失败」）。
+        for(String declared:declaredHosts(row.optString("code","")))addHost(out,declared);
+        return out;
+    }
+    private void invoke(JSONObject record,String op,JSONObject args,Consumer<JSONObject> callback)throws Exception{invoke(record,op,args,callback,false);}
+    private void invoke(JSONObject record,String op,JSONObject args,Consumer<JSONObject> callback,boolean quiet)throws Exception{
+        invoke(record.getString("code"),mode(record),hosts(record),op,args,callback,quiet);
+    }
+    private void invoke(String code,String mode,Set<String> hosts,String op,JSONObject args,Consumer<JSONObject> callback){invoke(code,mode,hosts,op,args,callback,false);}
+    private void invoke(String code,String mode,Set<String> hosts,String op,JSONObject args,Consumer<JSONObject> callback,boolean quiet){
+        try{
+            sandbox.run(jobTag(op),new JSONObject().put("code",code).put("mode",mode).put("op",op).put("args",args),null,result->{
+                JSONObject value=result.optJSONObject("value");
+                if(value==null){
+                    // A cancelled job is not a failure; the caller is already moving on.
+                    if(!result.optBoolean("cancelled")&&!quiet)send("source-error",Library.label(result.optString("error"),"脚本未完成操作。",220));
+                }
+                else callback.accept(value);
+            });
+        }catch(Exception e){if(!quiet)fail(e,"无法执行音源脚本。");}
+    }
+    /** Playback and searching run in the same sandbox, so each job carries the tag a cancel looks for. */
+    private static String jobTag(String op){
+        // Only the URL lookup is worth abandoning on a track change; a lyric fetch is quiet and still useful.
+        return "play".equals(op)?SourceSandbox.PLAY:"lyric".equals(op)?SourceSandbox.LYRIC
+            :"search".equals(op)?SourceSandbox.SEARCH:SourceSandbox.INSPECT;
+    }
+}

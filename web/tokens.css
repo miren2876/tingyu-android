@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light;
+  --color-bg: oklch(97% .003 260);
+  --color-surface: oklch(100% 0 0);
+  --color-surface-alt: oklch(94.5% .006 260);
+  --color-text: oklch(21% .012 260);
+  --color-muted: oklch(49% .015 260);
+  --color-line: oklch(90% .008 260);
+  --color-primary: oklch(53% .215 260);
+  --color-primary-soft: oklch(93.5% .033 260);
+  --color-on-primary: #fff;
+  --color-accent: oklch(52% .19 28);
+  --color-success: oklch(43% .11 160);
+  --color-night: #132527;
+  --color-night-text: #f5f8f7;
+  --color-night-muted: #c0ccca;
+  --color-night-control: #284245;
+  --color-night-highlight: #dbece6;
+  --font-sans: "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-md: 16px;
+  --text-lg: 22px;
+  --text-xl: 32px;
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --shadow-sm: 0 2px 6px #16202d04;
+  --shadow-md: 0 8px 32px #13252710;
+  --dur-fast: 120ms;
+  --dur: 220ms;
+  --dur-sheet: 300ms;
+  --ease: cubic-bezier(.2,.7,.2,1);
+  --ease-sheet: cubic-bezier(.2,.8,.2,1);
+  --ease-spring: cubic-bezier(.2,1.4,.4,1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; --dur-sheet: 0ms; }
+  *, *::before, *::after { animation: none !important; scroll-behavior: auto !important; }
+}

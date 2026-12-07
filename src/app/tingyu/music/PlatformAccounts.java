@@ -1,0 +1,258 @@
+package app.tingyu.music;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.text.InputType;
+import android.util.Base64;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Account credentials stay outside the UI JavaScript bridge and are sent only to their first-party host. */
+final class PlatformAccounts {
+    private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private static final String ALIAS="tingyu-platform-sessions-v1";
+    private final Activity activity;
+    private final SharedPreferences prefs;
+    private final BiConsumer<String,String> event;
+    private final Map<String,JSONObject> verified=new LinkedHashMap<>();
+    private volatile boolean closed;
+    private Dialog nativeDialog;
+    PlatformAccounts(Activity activity,BiConsumer<String,String> event){
+        this.activity=activity;this.event=event;prefs=activity.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE);
+    }
+    void close(){closed=true;if(nativeDialog!=null)nativeDialog.dismiss();}
+    private void send(String key,Object data){if(!closed)event.accept(key,String.valueOf(data));}
+    private static String empty(String s){return s==null?"":s;}
+    static String filterSession(String platform,String value)throws IOException{
+        if(!PlatformCatalog.valid(platform)||value==null||value.length()>16000||value.indexOf('\r')>=0||value.indexOf('\n')>=0)throw new IOException("不是有效的平台会话格式。");
+        String allow=platform.equals(PlatformCatalog.WY)?"MUSIC_U|__csrf|NMTID":"sessionid|sessionid_ss|sid_tt|sid_guard|uid_tt|uid_tt_ss|passport_csrf_token|passport_csrf_token_default|ttwid";
+        Map<String,String> kept=new LinkedHashMap<>();
+        for(String pair:value.trim().replaceFirst("(?i)^Cookie:\\s*","").split(";")){
+            int eq=pair.indexOf('=');if(eq<1)continue;
+            String key=pair.substring(0,eq).trim(), val=pair.substring(eq+1).trim();
+            if(key.matches(allow)&&val.matches("[!-~]{1,4096}"))kept.put(key,val);
+        }
+        boolean present=platform.equals(PlatformCatalog.WY)?kept.containsKey("MUSIC_U"):kept.containsKey("sessionid")||kept.containsKey("sessionid_ss")||kept.containsKey("sid_tt");
+        if(!present)throw new IOException("没有找到此平台的已登录会话。请先在平台登录。");
+        StringBuilder out=new StringBuilder();
+        for(Map.Entry<String,String> kv:kept.entrySet()){
+            if(out.length()>0)out.append("; ");out.append(kv.getKey()).append('=').append(kv.getValue());
+        }
+        return out.toString();
+    }
+    private static SecretKey key(boolean create)throws Exception{
+        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
+        java.security.Key existing=store.getKey(ALIAS,null);
+        if(existing instanceof SecretKey)return (SecretKey)existing;
+        if(!create)throw new IOException("无法读取本机会话密钥。");
+        KeyGenerator maker=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+        maker.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+        return maker.generateKey();
+    }
+    private void store(String platform,String cookie)throws Exception{
+        Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");aes.init(Cipher.ENCRYPT_MODE,key(true));
+        aes.updateAAD(platform.getBytes(StandardCharsets.UTF_8));
+        String record=Base64.encodeToString(aes.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(aes.doFinal(cookie.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+        if(!prefs.edit().putString(platform,record).commit())throw new IOException("保存平台会话失败。");
+    }
+    private String session(String platform)throws Exception{return decodeSession(prefs,platform);}
+    static String availableSession(Context context,String platform){
+        try{return decodeSession(context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE),platform);}catch(Exception e){return "";}
+    }
+    /** The stored session is missing, unreadable or refused: the only ground for dropping verified state. */
+    private static final class SessionGone extends IOException{SessionGone(String message){super(message);}}
+    /** A timeout or a 5xx says nothing about the session, so the last verified state is kept. */
+    static boolean sessionGone(Exception e){
+        return e instanceof SessionGone||e instanceof PlatformCatalog.Rejected;
+    }
+    private static String decodeSession(SharedPreferences prefs,String platform)throws Exception{
+        if(!PlatformCatalog.valid(platform))throw new IOException("无效平台。");
+        String encrypted=prefs.getString(platform,"");
+        if(encrypted.isEmpty())throw new SessionGone("请先验证这个平台的账号。");
+        String[] parts=encrypted.split(":",2);
+        if(parts.length!=2)throw new SessionGone("本机会话不可读。");
+        Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");
+        aes.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
+        aes.updateAAD(platform.getBytes(StandardCharsets.UTF_8));
+        return new String(aes.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
+    }
+    String state(){
+        JSONObject result=new JSONObject();
+        for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QS})try{
+            JSONObject active;synchronized(verified){active=verified.get(platform);}
+            JSONObject row=new JSONObject().put("stored",prefs.contains(platform)).put("connected",active!=null);
+            if(active!=null)row.put("nickname",active.optString("nickname"));
+            result.put(platform,row);
+        }catch(Exception ignored){}
+        return result.toString();
+    }
+    private JSONObject validate(String platform,String value)throws Exception{
+        String path=platform.equals(PlatformCatalog.WY)?"/api/nuser/account/get":"/luna/pc/me";
+        JSONObject data=PlatformCatalog.get(platform,path,value,512*1024);
+        JSONObject profile=data.optJSONObject(platform.equals(PlatformCatalog.WY)?"profile":"my_info");
+        if(profile==null&&platform.equals(PlatformCatalog.QS))profile=PlatformCatalog.obj(data.optJSONObject("data"),"my_info");
+        String id=profile==null?"":profile.optString(platform.equals(PlatformCatalog.WY)?"userId":"uid",profile.optString("id"));
+        if(!PlatformCatalog.songId(id))throw new SessionGone("平台未确认登录，会话可能已失效。");
+        return new JSONObject().put("id",id).put("nickname",Library.label(profile.optString("nickname"),PlatformCatalog.name(platform)+"用户",50));
+    }
+    private void verifiedNow(String platform,JSONObject profile){synchronized(verified){verified.put(platform,profile);}send("account-state",state());}
+    private void invalidate(String platform){synchronized(verified){verified.remove(platform);}send("account-state",state());}
+    void refresh(String platform){
+        if(!PlatformCatalog.valid(platform))return;
+        IO.execute(()->{
+            if(closed)return;
+            try{verifiedNow(platform,validate(platform,session(platform)));}
+            catch(Exception e){
+                // Losing the network must not look like losing the account.
+                if(sessionGone(e)){
+                    invalidate(platform);
+                    send("account-error","未能验证 "+PlatformCatalog.name(platform)+" 的登录。会话可能已失效，请重新关联账号。");
+                }else send("account-error","网络不可用，已保留上次的登录状态（"+PlatformCatalog.name(platform)+"）。");
+            }
+        });
+    }
+    void disconnect(String platform){
+        if(!PlatformCatalog.valid(platform))return;
+        IO.execute(()->{if(prefs.edit().remove(platform).commit()){invalidate(platform);send("account-notice","已断开听屿与该账号的关联。");}
+            else send("account-error","无法保存断开状态。");});
+    }
+    private void associate(String platform,String raw,Runnable success){associateResult(platform,raw,ok->{if(ok)success.run();});}
+    private void associateResult(String platform,String raw,java.util.function.Consumer<Boolean> done){
+        IO.execute(()->{
+            if(closed)return;
+            try{
+                String value=filterSession(platform,raw);JSONObject profile=validate(platform,value);store(platform,value);verifiedNow(platform,profile);
+                activity.runOnUiThread(()->{if(!closed){done.accept(true);Toast.makeText(activity,"平台已确认登录",Toast.LENGTH_SHORT).show();}});
+            }catch(Exception e){
+                if(closed)return;
+                // A timeout never proves the pasted/QR session is bad, so the wording says which it was.
+                final boolean gone=sessionGone(e);
+                activity.runOnUiThread(()->{if(!closed){done.accept(false);Toast.makeText(activity,
+                    gone?"未能确认平台登录，会话可能已失效。可在账号页重新验证。":"网络不可用，未能确认登录；原有关联未改动。",Toast.LENGTH_LONG).show();}});
+                send("account-error",(gone?"未能确认 ":"网络不可用，未能确认 ")+PlatformCatalog.name(platform)+" 登录，原有关联未被覆盖。");
+            }
+        });
+    }
+    void begin(String platform,boolean website){
+        if(!PlatformCatalog.valid(platform))return;
+        activity.runOnUiThread(()->{
+            if(closed||activity.isFinishing())return;
+            if(website&&platform.equals(PlatformCatalog.WY))nativeDialog=NeteaseLogin.show(activity,(cookie,done)->associateResult(platform,cookie,done),this::openWebsite);
+            else importLocal(platform);
+        });
+    }
+    private void importLocal(String platform){
+        EditText field=new EditText(activity);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setSingleLine(true);field.setHint("仅在此处粘贴自己的平台会话");field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        LinearLayout body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);int padding=(int)(18*activity.getResources().getDisplayMetrics().density);body.setPadding(padding,0,padding,0);
+        TextView desc=new TextView(activity);desc.setText("在你自己的浏览器里登录该平台后复制会话，粘到下面。会话只在本机加密保存，只发给对应平台核验，不经其他服务器；不要发给别人。");
+        Button paste=new Button(activity);paste.setText("从剪贴板粘贴");
+        paste.setOnClickListener(v->{
+            android.content.ClipboardManager clips=(android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
+            CharSequence text=clips!=null&&clips.hasPrimaryClip()&&clips.getPrimaryClip()!=null&&clips.getPrimaryClip().getItemCount()>0?clips.getPrimaryClip().getItemAt(0).coerceToText(activity):null;
+            if(text==null||text.length()==0)Toast.makeText(activity,"剪贴板里没有可粘贴的会话。",Toast.LENGTH_SHORT).show();
+            else field.setText(text.toString());
+        });
+        body.addView(desc);body.addView(paste);body.addView(field);
+        AlertDialog box=new AlertDialog.Builder(activity).setTitle("关联 "+PlatformCatalog.name(platform)).setView(body).setNegativeButton("取消",null).setPositiveButton("验证并关联",null).create();
+        nativeDialog=box;box.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);box.show();
+        box.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String raw=field.getText().toString();field.setText("");associate(platform,raw,box::dismiss);});
+        box.setOnDismissListener(d->{field.setText("");nativeDialog=null;});
+    }
+    private void openWebsite(){
+        Dialog box=new Dialog(activity,android.R.style.Theme_Material_Light_NoActionBar);nativeDialog=box;
+        LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(Color.WHITE);
+        LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证网易云登录");bar.addView(close);bar.addView(verify);layout.addView(bar);
+        WebView login=new WebView(activity);WebSettings s=login.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setSupportMultipleWindows(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSupportZoom(false);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(login,true);
+        login.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest request){
+                android.net.Uri u=request.getUrl();String host=u.getHost();
+                // The login form posts through passport/id iframes, so the whole first-party网易 domain set stays inside this WebView.
+                return !"https".equals(u.getScheme())||u.getUserInfo()!=null||(request.isForMainFrame()&&(host==null||!host.matches("(?i)(?:[a-z0-9-]+\\.)*(?:163|126|127)\\.(?:com|net)")));
+            }
+        });
+        layout.addView(login,new LinearLayout.LayoutParams(-1,0,1));box.setContentView(layout);box.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        box.setOnDismissListener(d->{login.stopLoading();login.destroy();nativeDialog=null;});
+        close.setOnClickListener(v->box.dismiss());
+        // Opening the login page is not a login: only a MUSIC_U session cookie counts as success.
+        verify.setOnClickListener(v->{
+            String cookie=empty(CookieManager.getInstance().getCookie(PlatformCatalog.WY_SITE));
+            if(!hasSession(PlatformCatalog.WY,cookie)){
+                Toast.makeText(activity,"网页里还没完成登录。请先在登录页扫码或输入账号登录，再点「验证网易云登录」。",Toast.LENGTH_LONG).show();
+                return;
+            }
+            associate(PlatformCatalog.WY,cookie,box::dismiss);
+        });
+        box.show();login.loadUrl(PlatformCatalog.WY_SITE+"/login");
+    }
+    /** True only when the platform's own allow-list finds its session cookie (网易云: MUSIC_U). */
+    static boolean hasSession(String platform,String cookies){
+        try{filterSession(platform,cookies);return true;}catch(IOException e){return false;}
+    }
+    void playlists(String platform,int request){
+        if(!PlatformCatalog.valid(platform))return;
+        IO.execute(()->{
+            if(closed)return;
+            try{
+                String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+                boolean wy=platform.equals(PlatformCatalog.WY);
+                JSONObject response=PlatformCatalog.get(platform,wy?"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0":"/luna/pc/me/playlist?cursor=0&count=50",value,2*1024*1024);
+                JSONArray entries=response.optJSONArray(wy?"playlist":"playlists");
+                if(entries==null&&!wy)entries=response.optJSONArray("my_playlists");
+                JSONObject body=response.optJSONObject("data");
+                if(entries==null&&body!=null&&!wy){entries=body.optJSONArray("playlists");if(entries==null)entries=body.optJSONArray("my_playlists");}
+                if(entries==null && (wy?response.optInt("code",-1)!=200:response.optInt("status_code",-1)!=0))throw new IOException("平台未返回可读取的个人歌单。");
+                JSONArray output=new JSONArray();
+                for(int i=0;entries!=null&&i<Math.min(100,entries.length());i++){
+                    JSONObject item=entries.optJSONObject(i);if(item==null)continue;
+                    JSONObject row=item.optJSONObject("playlist");if(row==null)row=item;
+                    String id=row.optString("id",row.optString("playlist_id",row.optString("group_id")));
+                    if(PlatformCatalog.songId(id))output.put(new JSONObject().put("id",id).put("title",Library.label(row.optString("title",row.optString("name")),"未命名歌单",100)).put("count",row.optInt("count_tracks",row.optInt("trackCount",0))).put("cover",Library.label(row.optString("coverImgUrl",row.optString("cover_url","")),"",300)).put("stamp",Library.label(row.optString("updateTime",row.optString("update_time",String.valueOf(row.optInt("count_tracks",row.optInt("trackCount",0))))),"",40)));
+                }
+                send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));
+            }catch(Exception e){
+                final boolean gone=sessionGone(e);
+                if(gone)invalidate(platform);
+                try{send("account-playlists",new JSONObject().put("request",request).put("platform",platform)
+                    .put("error",gone?"未能读取个人歌单，请验证账号后重试。":"网络不可用，未能读取个人歌单；已保留上次的登录状态。"));}catch(Exception ignored){}
+            }
+        });
+    }
+    AudiusCatalog.Result detail(String platform,String id)throws Exception{
+        String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+        return PlatformCatalog.detail(platform,id,value);
+    }
+}
