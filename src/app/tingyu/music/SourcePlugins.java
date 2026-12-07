@@ -102,6 +102,26 @@ final class SourcePlugins {
     }
     /** complete(url, headersJson, note); empty url means the reason is in note. */
     // 平台刚失败过就不要再花二十秒重试一遍：跨平台有更快的路。
+    /** 同一首同一档位取过的地址短时复用；来回切歌、重播时不必再走一遍网络。 */
+    private static final java.util.Map<String,String[]> RESOLVED_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
+    private String playbackMode(){
+        try{
+            return context.getSharedPreferences("playback",Context.MODE_PRIVATE).getString("quality","auto");
+        }catch(Exception e){return "auto";}
+    }
+    private String cacheKey(Library.Track track){return track==null?"":track.id+"|"+playbackMode();}
+    private static void remember(String cacheKey,String url,String headers){
+        if(cacheKey==null||cacheKey.isEmpty()||url==null||url.isEmpty())return;
+        if(RESOLVED_CACHE.size()>200)RESOLVED_CACHE.clear();
+        RESOLVED_CACHE.put(cacheKey,new String[]{url,headers==null?"":headers,String.valueOf(System.currentTimeMillis()+15*60*1000L)});
+    }
+    private static String[] cachedFor(String cacheKey){
+        if(cacheKey==null||cacheKey.isEmpty())return null;
+        String[] hit=RESOLVED_CACHE.get(cacheKey);
+        if(hit==null)return null;
+        if(Long.parseLong(hit[2])<=System.currentTimeMillis()){RESOLVED_CACHE.remove(cacheKey);return null;}
+        return hit;
+    }
     private static final java.util.Map<String,Long> DEAD=new java.util.concurrent.ConcurrentHashMap<>();
     private static boolean recentlyDead(String platform){
         Long until=DEAD.get(platform);
@@ -117,6 +137,13 @@ final class SourcePlugins {
             JSONObject record=read(id), selected=provider(record,key);
             if(selected==null||!"lx".equals(mode(record)))return false;
             Set<String> allowed=hosts(record);
+            String cacheKey=cacheKey(track);
+            String[] cachedHit=cachedFor(cacheKey);
+            if(cachedHit!=null){
+                Diagnostics.log("lx-play","命中缓存 "+Diagnostics.safeUrl(cachedHit[0]));
+                complete.done(cachedHit[0],cachedHit[1],"");
+                return true;
+            }
             // 酷狗曲目要的是 32 位 hash；库里存的若是数字 id，先换回来，否则后端一律「无数据」。
             String songId=track.source;
             if("kg".equals(key)&&!songId.matches("[0-9a-fA-F]{32}")){
@@ -191,6 +218,7 @@ final class SourcePlugins {
                     // 播放地址是脚本必须交付的结果，不能拿 API 白名单去卡它：
                     // 网易云等平台的 CDN（如 m801.music.126.net）跟脚本声明的域名完全不同。
                     LAST=Library.label(value.optString("type"),"",16);
+                    remember(cacheKey,PublicHttps.media(value.optString("url"),null).toASCIIString(),safe.toString());
                     complete.done(PublicHttps.media(value.optString("url"),null).toASCIIString(),safe.toString(),"");
                 }catch(Exception e){
                     String reason=PublicHttps.message(e,"音源未返回已允许的 HTTPS 音频地址。");
@@ -258,6 +286,18 @@ private String chooseQuality(JSONObject selected){
         try{
             JSONObject targetProvider=provider(record,provider);
             String picked=chooseQuality(targetProvider);
+            if("kg".equals(provider)){
+                // 直连优先：一次请求就能问到服务器真实支持的档位，比脚本逐个后端试快得多。
+                String direct=directKgDescend(hit.optString("id"),picked);
+                if(!direct.isEmpty()){
+                    try{
+                        String fq=PublicHttps.media(direct,null).toASCIIString();
+                        Diagnostics.log("lx-play","直连优先 "+Diagnostics.safeUrl(fq));
+                        remember(track.id+"|"+playbackMode(),fq,"");
+                        complete.done(fq,"","");return;
+                    }catch(Exception ignored){}
+                }
+            }
             Diagnostics.log("lx-play","跨平台音质 "+picked);
             String id=hit.optString("id");
             String title=hit.optString("title",track.title),artist=hit.optString("artist",track.artist);

@@ -35,6 +35,8 @@ public final class PlaybackService extends Service {
     static final String CONTROL = "app.tingyu.music.CONTROL";
     /** 音质变了：同一首重新取链，并回到原来的播放进度。 */
     static final String RELOAD = "app.tingyu.music.RELOAD";
+    /** 队列排序与删除。 */
+    static final String QUEUE_EDIT = "app.tingyu.music.QUEUE_EDIT";
     private static final int NOTICE = 197;
     private static final String CHANNEL = "audio";
     private static final String PREFS = "playback";
@@ -152,6 +154,8 @@ public final class PlaybackService extends Service {
             radio = intent.getBooleanExtra("radio",false);
             mode = radio ? PlaybackMode.ALL : savedMode(this);
             open(next);
+        } else if (QUEUE_EDIT.equals(intent.getAction())) {
+            edit(intent.getStringExtra("op"), intent.getIntExtra("a", -1), intent.getIntExtra("b", -1));
         } else if (RELOAD.equals(intent.getAction())) {
             foreground();
             reload();
@@ -172,6 +176,24 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
+    /** op=move(a→b) / remove(a)。正在播放的那首不允许删，避免播放中与队列脱节。 */
+    private void edit(String op, int a, int b) {
+        if (a < 0 || a >= queue.size()) return;
+        if ("move".equals(op)) {
+            if (b < 0 || b >= queue.size() || a == b) return;
+            String item = queue.remove(a);
+            queue.add(b, item);
+            if (index == a) index = b;
+            else if (a < index && b >= index) index--;
+            else if (a > index && b <= index) index++;
+            changed();
+        } else if ("remove".equals(op)) {
+            if (a == index || queue.size() <= 1) return;
+            queue.remove(a);
+            if (a < index) index--;
+            changed();
+        }
+    }
     private void reload() {
         if (index < 0 || index >= queue.size()) return;
         int resume = position;

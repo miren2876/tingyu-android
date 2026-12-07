@@ -234,3 +234,11 @@ button.playlist-row .grow { text-align:left; }
 /* 账号卡片的操作按钮按内容宽度排，不跟着 .utility-actions 的 flex:1 撑满整行 */
 .utility-card .utility-actions > * { flex:0 1 auto; }
 .utility-card .utility-actions { align-items:center; }
+
+/* 播放队列的每行操作：上移 / 下移 / 移出 */
+.pl-song{display:flex;align-items:center;gap:var(--space-2);}
+.pl-song .pl-song-main{flex:1 1 auto;min-width:0;}
+.queue-row-actions{display:flex;align-items:center;gap:var(--space-1);flex:0 0 auto;}
+.queue-act{min-width:34px;height:34px;padding:0 var(--space-2);display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:var(--color-surface-alt);color:inherit;font-size:var(--text-sm);}
+.queue-act:disabled{opacity:.4;}
+.queue-act.destructive-text{color:var(--color-accent);}

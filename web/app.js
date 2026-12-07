@@ -1109,7 +1109,7 @@
   }
   function queue() {
     const tracks=names();
-    panel('播放队列',tracks.length?`<p class="sheet-note">${tracks.length} 首 · ${modeInfo()[0]}</p><div class="dialog-copy"><ul class="pl-song-list list-in-card">${tracks.map(track=>`<li class="pl-song"><button type="button" class="pl-song-main" ${attrs('queue-song',track.id)}>${thumb(track)}<span class="pl-song-text"><strong>${esc(track.title)}</strong><small>${track.id===playing.id?'当前歌曲':esc(artist(track))}${trialBadge(track)}</small></span></button></li>`).join('')}</ul></div>`:empty('播放队列为空','从歌单或音乐库选择一首歌开始。'));
+    panel('播放队列',tracks.length?`<p class="sheet-note">${tracks.length} 首 · ${modeInfo()[0]} · 可调整顺序，当前播放的这首不能移出</p><div class="dialog-copy"><ul class="pl-song-list list-in-card">${tracks.map((track,i)=>`<li class="pl-song"><button type="button" class="pl-song-main" ${attrs('queue-song',track.id)}>${thumb(track)}<span class="pl-song-text"><strong>${esc(track.title)}</strong><small>${track.id===playing.id?'当前歌曲':esc(artist(track))}${trialBadge(track)}</small></span></button><span class="queue-row-actions">${i>0?action('queue-up','上移',i,'queue-act','chevron-up'):''}${i<tracks.length-1?action('queue-down','下移',i,'queue-act','chevron-down'):''}${track.id===playing.id?'':action('queue-remove','移出队列',i,'queue-act destructive-text','trash')}</span></li>`).join('')}</ul></div>`:empty('播放队列为空','从歌单或音乐库选择一首歌开始。'));
   }
   function confirmSongImport(title,rows,skipped,resolve){
     let target='';
@@ -1372,6 +1372,9 @@
       const songs=scope==='playlist'?playlistQueue():scope==='search'?M.filter(catalog,query):scope==='sources'?catalog.filter(t=>t.kind==='url'):scope==='recent'?getList('recent').tracks:catalog;
       play(songs,id,true);
     }
+    else if(op==='queue-up'){useNative(n=>n.queueEdit('move',Number(val),Number(val)-1));dialog.close();}
+    else if(op==='queue-down'){useNative(n=>n.queueEdit('move',Number(val),Number(val)+1));dialog.close();}
+    else if(op==='queue-remove'){useNative(n=>n.queueEdit('remove',Number(val),-1));dialog.close();}
     else if(op==='queue-song'){dialog.close();play(names(),val);}
     else if(op==='song-menu')songMenu(val);
     else if(op==='song-add')try{choosePlaylist(catalog.some(t=>t.id===val)?[val]:rememberNetwork('keepPublic',[val]));}catch(error){toast(error.message);}
