@@ -23,6 +23,16 @@ import org.json.JSONObject;
 
 /** Stores confirmed script bytes privately; normal app UI never receives the source code. */
 final class SourcePlugins {
+    // 有些后端对任何歌都返回同一个文件（占位/示例音频）。不同曲目命中同一地址就判它无效。
+    private static final java.util.Map<String,String> urlOwner=new java.util.LinkedHashMap<String,String>(){
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,String> eldest){return size()>32;}
+    };
+    private static synchronized boolean placeholderUrl(String url,String songId){
+        if(url==null||url.isEmpty())return true;
+        String owner=urlOwner.get(url);
+        if(owner==null){urlOwner.put(url,songId);return false;}
+        return !owner.equals(songId);
+    }
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static SourcePlugins instance;
     private final SharedPreferences prefs;
