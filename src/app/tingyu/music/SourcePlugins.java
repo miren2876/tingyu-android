@@ -79,6 +79,7 @@ final class SourcePlugins {
         }catch(Exception e){fail(e,"无法启用音源。");}});
     }
     void setCrossSource(boolean on){ prefs.edit().putBoolean("cross-source",on).apply(); }
+    boolean crossSource(){ return prefs.getBoolean("cross-source",false); }
     void setDomains(String id,String raw){
         IO.execute(()->{try{
             JSONObject record=read(id);Set<String> next=PublicHttps.hosts(raw);
@@ -146,14 +147,14 @@ final class SourcePlugins {
                     // "正在处理上一个操作" is a transient collision, not something the listener can act on.
                     if(!reason.contains("正在处理上一个操作"))send("source-error","音源未取到播放地址："+reason);
                     Diagnostics.log("lx-play","× "+reason);
-                    complete.done("","",reason);return;
+                    crossOrFail(record,track,selected,reason,complete);return;
                 }
                 String candidateUrl=value.optString("url");
                 if(placeholderUrl(candidateUrl,track.source)){
                     String why="该后端对不同的歌返回了同一个文件，已跳过。";
                     Diagnostics.log("lx-play","× 占位地址 "+Diagnostics.safeUrl(candidateUrl));
                     send("source-error","音源未取到播放地址："+why);
-                    complete.done("","",why);return;
+                    crossOrFail(record,track,selected,why,complete);return;
                 }
                 Diagnostics.log("lx-play","→ "+(value.optString("type").isEmpty()?"?":value.optString("type"))+" "+Diagnostics.safeUrl(value.optString("url")));
                 try{
@@ -178,6 +179,112 @@ final class SourcePlugins {
             complete.done("","",reason);return true;
         }
     }
+
+    /** 本平台取不到时，按「歌名 + 歌手」去酷我找同一首；只有精确匹配才采用，宁可失败也不放错歌。 */
+    private void crossOrFail(JSONObject record,Library.Track track,JSONObject selected,String reason,Resolved complete){
+        String from=lxPlatform(track.kind);
+        if("kw".equals(from)||!prefs.getBoolean("cross-source",false)){complete.done("","",reason);return;}
+        IO.execute(()->{
+            JSONObject hit=kuwoMatch(track.title,track.artist);
+            if(hit==null){
+                Diagnostics.log("lx-play","× 跨平台没有同歌名歌手的曲目");
+                complete.done("","",reason);return;
+            }
+            try{
+                String id=hit.optString("id"),title=hit.optString("title",track.title),artist=hit.optString("artist",track.artist);
+                long seconds=hit.optLong("duration",0);
+                if(seconds<=0)seconds=Math.max(0,track.duration/1000);
+                String interval=String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+                JSONObject item=new JSONObject().put("id",id).put("songmid",id).put("musicId",id).put("hash",id)
+                    .put("albumAudioId",id).put("name",title).put("title",title)
+                    .put("singer",artist).put("artist",artist).put("duration",seconds).put("interval",interval)
+                    .put("source","kw").put("musicrid",id).put("mediaMid",id)
+                    .put("albumName","").put("album","").put("albumId","")
+                    .put("meta",new JSONObject()
+                        .put("qq",new JSONObject().put("mid",id).put("songid",id))
+                        .put("qs",new JSONObject().put("id",id)));
+                JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
+                    .put("args",new JSONObject().put("item",item).put("provider","kw").put("fallback",new JSONArray())
+                        .put("quality",selected.optString("quality","128k")));
+                Diagnostics.log("lx-play","跨平台匹配到酷我: "+id+" "+title+" / "+artist);
+                sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
+                    JSONObject value=result.optJSONObject("value");
+                    String url=value==null?"":value.optString("url");
+                    if(url.isEmpty()||placeholderUrl(url,id)){
+                        Diagnostics.log("lx-play","× 跨平台也没取到可用地址");
+                        complete.done("","",reason);return;
+                    }
+                    try{
+                        JSONObject sent=value.optJSONObject("headers"),safe=new JSONObject();
+                        if(sent!=null)for(String name:new String[]{"user-agent","referer","origin"}){
+                            String header=sent.optString(name,"");
+                            if(!header.isEmpty()&&header.length()<=512&&header.indexOf('\r')<0&&header.indexOf('\n')<0)safe.put(name,header);
+                        }
+                        Diagnostics.log("lx-play","→ 跨平台 "+value.optString("type","?")+" "+Diagnostics.safeUrl(url));
+                        complete.done(PublicHttps.media(url,null).toASCIIString(),safe.toString(),"");
+                    }catch(Exception e){
+                        Diagnostics.log("lx-play","× 跨平台地址不可用: "+PublicHttps.message(e,""));
+                        complete.done("","",reason);
+                    }
+                }));
+            }catch(Exception e){complete.done("","",reason);}
+        });
+    }
+    private static String kuwoField(String row,String key){
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("'"+key+"':'([^']*)'").matcher(row);
+        return m.find()?m.group(1):"";
+    }
+    /** 归一化：去实体、去空白与标点、小写，只留文字和数字。 */
+    private static String kuwoNorm(String value){
+        if(value==null)return "";
+        String v=value.replace("&nbsp;"," ").toLowerCase(java.util.Locale.ROOT);
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<v.length();i++){
+            char c=v.charAt(i);
+            if(Character.isLetterOrDigit(c))out.append(c);
+        }
+        return out.toString();
+    }
+    /** 伴奏/现场/翻唱这类版本都不算同一首。 */
+    private static boolean kuwoNoisy(String name){
+        if(name==null)return false;
+        String v=name.toLowerCase(java.util.Locale.ROOT);
+        return v.contains("伴奏")||v.contains("ktv")||v.contains("纯音乐")||v.contains("live")||v.contains("现场")
+            ||v.contains("翻唱")||v.contains("remix")||v.contains("dj")||v.contains("抖音")||v.contains("片段");
+    }
+    private JSONObject kuwoMatch(String title,String artist){
+        try{
+            String q=Library.label(title+" "+(artist==null?"":artist),"",100);
+            String url="http://search.kuwo.cn/r.s?all="+java.net.URLEncoder.encode(q,"UTF-8")
+                +"&ft=music&itemset=web_2013&client=kt&pn=0&rn=12&rformat=json&encoding=utf8";
+            PublicHttps.Data data=PublicHttps.get(url,null,256*1024,"application/json, text/plain, */*");
+            String text=new String(data.bytes,java.nio.charset.StandardCharsets.UTF_8);
+            int at=text.indexOf("'abslist'");
+            if(at<0)return null;
+            String wantTitle=kuwoNorm(title),wantArtist=kuwoNorm(artist);
+            if(wantTitle.isEmpty())return null;
+            JSONObject best=null;int bestScore=-1;
+            for(String row:text.substring(at).split("\\},\\{")){
+                String id=kuwoField(row,"DC_TARGETID"),name=kuwoField(row,"NAME"),singer=kuwoField(row,"ARTIST");
+                if(id.isEmpty()||name.isEmpty())continue;
+                String n=kuwoNorm(name),a=kuwoNorm(singer);
+                boolean sameArtist=!wantArtist.isEmpty()&&(a.contains(wantArtist)||wantArtist.contains(a));
+                int score=-1;
+                if(n.equals(wantTitle)&&sameArtist)score=100;
+                else if(n.startsWith(wantTitle)&&sameArtist&&!kuwoNoisy(name))score=70;
+                if(score>bestScore){
+                    bestScore=score;
+                    best=new JSONObject().put("id",id).put("title",name.replace("&nbsp;"," "))
+                        .put("artist",singer.replace("&nbsp;"," ")).put("duration",Long.parseLong(kuwoField(row,"DURATION").replaceAll("\\D","")+"0") / 10);
+                }
+            }
+            return bestScore>=70?best:null;
+        }catch(Exception e){
+            Diagnostics.log("lx-play","跨平台搜索失败: "+PublicHttps.message(e,""));
+            return null;
+        }
+    }
+
     interface Resolved{void done(String url,String headersJson,String note);}
     private void send(String key,Object val){
         String text=String.valueOf(val);

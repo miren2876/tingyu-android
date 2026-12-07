@@ -599,6 +599,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void searchScript(String id,String query,int request) { sources.search(id,query,request); }
         @JavascriptInterface public void activateSource(String id){sources.activate(id==null?"":id);}
         @JavascriptInterface public void sourceDomains(String id,String raw){if(raw!=null&&raw.length()<=1800)sources.setDomains(id,raw);}
+        @JavascriptInterface public boolean crossSource() { return sources.crossSource(); }
         @JavascriptInterface public void setCrossSource(boolean on) { sources.setCrossSource(on); }
         @JavascriptInterface public void probeScript(String id) { sources.probeResult(id); }
         @JavascriptInterface public void playScript(String id) { sources.playResult(id,MainActivity.this::startScriptTrack); }
