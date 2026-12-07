@@ -210,25 +210,25 @@ final class SourcePlugins {
     /** 本平台取不到时按「歌名+歌手」换平台：先酷狗（曲库全、能出真链），再酷我。 */
     String lastQuality(){return LAST;}
     /** 设置里的自动/高/标准现在就作用在在线音源上；脚本没声明的档位不会硬要。 */
-    private String chooseQuality(JSONObject selected){
+private String chooseQuality(JSONObject selected){
         String mode="auto";
         try{
             mode=context.getSharedPreferences("playback",Context.MODE_PRIVATE).getString("quality","auto");
         }catch(Exception ignored){}
-        JSONArray declared=selected.optJSONArray("qualitys");
+        JSONArray declared=selected==null?null:selected.optJSONArray("qualitys");
         java.util.List<String> have=new java.util.ArrayList<>();
         if(declared!=null)for(int i=0;i<declared.length();i++){
             String q=declared.optString(i,"");
             if(!q.isEmpty())have.add(q);
         }
+        String fallback=selected==null?"128k":selected.optString("quality","128k");
+        // 自动：用脚本自己声明的首选档。硬抬到 FLAC 会让本来能出的 128k 变成 500 或超时。
+        if("auto".equals(mode))return fallback==null||fallback.isEmpty()?"128k":fallback;
         String want="standard".equals(mode)?"128k":"medium".equals(mode)?"192k":"high".equals(mode)?"320k":"flac".equals(mode)?"flac":"";
-        if(!want.isEmpty()&&(have.isEmpty()||have.contains(want)))return want;
-        if(!have.isEmpty()){
-            for(String q:new String[]{"flac24bit","flac","320k","192k","128k","64k"})if(have.contains(q))return q;
-            return have.get(0);
-        }
-        if(!want.isEmpty())return want;
-        return selected.optString("quality","128k");
+        if(want.isEmpty())return fallback;
+        if(have.isEmpty()||have.contains(want))return want;
+        for(String q:new String[]{"flac24bit","flac","320k","192k","128k","64k"})if(have.contains(q))return q;
+        return have.get(0);
     }
     /** 本平台取不到时，按「歌名+歌手」逐个平台找同一首，用各平台自己的 id 去取链。 */
     private void crossOrFail(JSONObject record,Library.Track track,JSONObject selected,String reason,Resolved complete){
@@ -256,6 +256,9 @@ final class SourcePlugins {
     }
     private void playMatched(JSONObject record,JSONObject selected,Library.Track track,String provider,JSONObject hit,String reason,Resolved complete,Runnable onFail){
         try{
+            JSONObject targetProvider=provider(record,provider);
+            String picked=chooseQuality(targetProvider);
+            Diagnostics.log("lx-play","跨平台音质 "+picked);
             String id=hit.optString("id");
             String title=hit.optString("title",track.title),artist=hit.optString("artist",track.artist);
             long seconds=hit.optLong("duration",0);
@@ -271,7 +274,7 @@ final class SourcePlugins {
                     .put("qs",new JSONObject().put("id",id)));
             JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
                 .put("args",new JSONObject().put("item",item).put("provider",provider).put("fallback",new JSONArray())
-                    .put("quality",chooseQuality(selected)));
+                    .put("quality",picked));
             Diagnostics.log("lx-play","跨平台匹配到 "+provider+": "+id+" "+title+" / "+artist);
             sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
                 JSONObject value=result.optJSONObject("value");
