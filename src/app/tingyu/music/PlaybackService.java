@@ -33,6 +33,8 @@ import java.util.Random;
 public final class PlaybackService extends Service {
     static final String LOAD = "app.tingyu.music.LOAD";
     static final String CONTROL = "app.tingyu.music.CONTROL";
+    /** 音质变了：同一首重新取链，并回到原来的播放进度。 */
+    static final String RELOAD = "app.tingyu.music.RELOAD";
     private static final int NOTICE = 197;
     private static final String CHANNEL = "audio";
     private static final String PREFS = "playback";
@@ -150,6 +152,9 @@ public final class PlaybackService extends Service {
             radio = intent.getBooleanExtra("radio",false);
             mode = radio ? PlaybackMode.ALL : savedMode(this);
             open(next);
+        } else if (RELOAD.equals(intent.getAction())) {
+            foreground();
+            reload();
         } else if (CONTROL.equals(intent.getAction())) {
             String op = intent.getStringExtra("op");
             int value = intent.getIntExtra("value", 0);
@@ -167,6 +172,22 @@ public final class PlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
+    private void reload() {
+        if (index < 0 || index >= queue.size()) return;
+        int resume = position;
+        try { if (player != null && prepared) resume = player.getCurrentPosition(); } catch (IllegalStateException ignored) {}
+        final int at = Math.max(0, resume);
+        open(index);
+        resumeAt(at, 0);
+    }
+    /** 重新取链是异步的，等播放器准备好再跳回原来的位置。 */
+    private void resumeAt(final int at, final int tries) {
+        handler.postDelayed(() -> {
+            if (active != this || index < 0) return;
+            if (prepared) { seek(at); return; }
+            if (tries < 30) resumeAt(at, tries + 1);
+        }, 300);
+    }
     private void open(int next) {
         Library.Track track = next < 0 || next >= queue.size() ? null : library.find(queue.get(next));
         if (track == null) { fail("歌曲已不可用。"); return; }

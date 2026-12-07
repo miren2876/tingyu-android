@@ -221,7 +221,7 @@ final class SourcePlugins {
             String q=declared.optString(i,"");
             if(!q.isEmpty())have.add(q);
         }
-        String want="standard".equals(mode)?"128k":"high".equals(mode)?"320k":"";
+        String want="standard".equals(mode)?"128k":"medium".equals(mode)?"192k":"high".equals(mode)?"320k":"flac".equals(mode)?"flac":"";
         if(!want.isEmpty()&&(have.isEmpty()||have.contains(want)))return want;
         if(!have.isEmpty()){
             for(String q:new String[]{"flac24bit","flac","320k","192k","128k","64k"})if(have.contains(q))return q;

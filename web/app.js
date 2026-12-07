@@ -50,11 +50,11 @@
   const hasTrial = tracks => (Array.isArray(tracks) ? tracks : []).some(trialOnly);
   const remoteTracks=new Map();
   const findTrack=id=>remoteTracks.get(id)||byId.get(id);
-  const qualityLabel=()=>({auto:'自动',high:'高',standard:'标准'})[playQuality()]||'自动';
+  const qualityLabel=()=>({auto:'自动',flac:'无损',high:'高 320k',medium:'中 192k',standard:'标准 128k'})[playQuality()]||'自动';
   // 已解析出来的音质优先；还没解析就显示设置档位。
   const currentQuality=()=>{const q=String(native?.currentQuality?.()||'').trim();return q||qualityLabel();};
   const canCache = track => track && ['file','url','netease','qishui','audius'].includes(track.kind);
-  function playQuality(){const v=String(native?.quality?.()||'auto');return ['auto','standard','high'].includes(v)?v:'auto';}
+  function playQuality(){const v=String(native?.quality?.()||'auto');return ['auto','flac','high','medium','standard'].includes(v)?v:'auto';}
   const time = ms => { const n = Math.floor(Math.max(0, Number(ms) || 0) / 1000); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2,'0')}`; };
   const parse = (raw, fallback) => { try { return JSON.parse(raw) ?? fallback; } catch { return fallback; } };
   const fromStorage = () => { try { return M.state(localStorage.getItem(KEY)); } catch { return M.state(''); } };
@@ -1385,8 +1385,11 @@
     }
     else if(op==='library-tab')setLibraryTab(val);
     else if(op==='set-quality'){
-      choiceSheet('在线播放音质',[['auto','自动','平台最高可用音质'],['high','高','优先 320k'],['standard','标准','128k，省流量']],playQuality(),id=>{
-        useNative(n=>n.setQuality(id));dialog.close();render();
+      choiceSheet('播放音质',[['auto','自动','平台最高可用音质'],['flac','无损','优先 FLAC，脚本不支持时退一档'],['high','高 320k','优先 320k'],['medium','中 192k','192k，兼顾体积'],['standard','标准 128k','128k，省流量']],playQuality(),id=>{
+        useNative(n=>n.setQuality(id));
+        // 正在放就立刻用新档位重新取流，并回到原来的进度。
+        try{if((parse(native?.player?.()||'{}',{}).status||'')==='playing')useNative(n=>n.reloadQuality());}catch(e){}
+        dialog.close();render();
         toast(id==='standard'?'在线播放将使用标准音质。':id==='high'?'在线播放将优先高音质。':'在线播放自动使用平台最高可用音质。');
       });
     }

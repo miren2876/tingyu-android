@@ -487,7 +487,11 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
         @JavascriptInterface public String currentQuality() { return sources.lastQuality(); }
-        @JavascriptInterface public void setQuality(String value) {
+        @JavascriptInterface public void reloadQuality() {
+            try { startForegroundService(new Intent(MainActivity.this, PlaybackService.class).setAction(PlaybackService.RELOAD)); }
+            catch (RuntimeException e) { toast("无法重新取流，请让听屿保持在前台后重试。"); }
+        }
+@JavascriptInterface public void setQuality(String value) {
             if (value == null || !value.matches("auto|standard|high")) return;
             getSharedPreferences("playback", MODE_PRIVATE).edit().putString("quality", value).apply();
         }
