@@ -98,6 +98,15 @@ final class SourcePlugins {
         return null;
     }
     /** complete(url, headersJson, note); empty url means the reason is in note. */
+    // 平台刚失败过就不要再花二十秒重试一遍：跨平台有更快的路。
+    private static final java.util.Map<String,Long> DEAD=new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean recentlyDead(String platform){
+        Long until=DEAD.get(platform);
+        return until!=null&&until>System.currentTimeMillis();
+    }
+    private static void markDead(String platform){
+        if(platform!=null&&!platform.isEmpty())DEAD.put(platform,System.currentTimeMillis()+5*60*1000L);
+    }
     boolean resolveEnabled(Library.Track track,Resolved complete){
         String id=enabled(),key=lxPlatform(track.kind);
         if(id.isEmpty()||key.isEmpty()||!PlatformCatalog.songId(track.source))return false;
@@ -141,10 +150,16 @@ final class SourcePlugins {
             }
             JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","lx").put("op","play")
                 .put("args",new JSONObject().put("item",item).put("provider",key).put("fallback",fallback).put("quality",selected.optString("quality","128k")));
+            if(prefs.getBoolean("cross-source",false)&&recentlyDead(key)){
+                Diagnostics.log("lx-play",key+" 最近取不到地址，直接跨平台");
+                crossOrFail(record,track,selected,"该平台最近取不到地址。",complete);
+                return true;
+            }
             sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
                 if(result.optBoolean("cancelled")){complete.done("","","");return;}
                 JSONObject value=result.optJSONObject("value");
                 if(value==null){
+                    markDead(key);
                     // The script usually wraps our refusal into its own sentence, so surface the raw reason as well:
                     // a blocked domain must stay readable ("未允许域名「…」") instead of becoming "获取令牌失败".
                     String reason=Library.label(result.optString("error"),"音源脚本未返回地址。",180);
@@ -158,6 +173,7 @@ final class SourcePlugins {
                 String candidateUrl=value.optString("url");
                 if(placeholderUrl(candidateUrl,track.source)){
                     String why="该后端对不同的歌返回了同一个文件，已跳过。";
+                    markDead(key);
                     Diagnostics.log("lx-play","× 占位地址 "+Diagnostics.safeUrl(candidateUrl));
                     send("source-error","音源未取到播放地址："+why);
                     crossOrFail(record,track,selected,why,complete);return;
