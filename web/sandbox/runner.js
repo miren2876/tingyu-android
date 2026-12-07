@@ -10,7 +10,8 @@
       finished=true; clearTimeout(timer); worker.terminate();
       port.postMessage(message);
     };
-    const timer=setTimeout(()=>done(JSON.stringify({error:'音源脚本运行超时。'})),12000);
+    // 聚合源会按平台×音质逐个试后端，几十次请求很正常；12 秒必然掐断。
+    const timer=setTimeout(()=>done(JSON.stringify({error:'音源脚本运行超时。'})),60000);
     worker.onmessage=({data})=>{
       if(typeof data!=='string'||data.length>300000) { done(JSON.stringify({error:'脚本返回的数据过大。'})); return; }
       let message;

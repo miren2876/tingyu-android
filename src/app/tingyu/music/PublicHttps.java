@@ -35,7 +35,7 @@ final class PublicHttps {
             URI uri = URI.create(value.trim());
             boolean httpOk = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
             if (!httpOk || uri.getUserInfo() != null || uri.getRawFragment() != null
-                || (uri.getPort() != -1 && uri.getPort() != 443)) throw new IllegalArgumentException();
+                || (uri.getPort() != -1 && uri.getPort() != 443 && uri.getPort() != 80)) throw new IllegalArgumentException();
             String rawHost = uri.getHost() == null ? "" : uri.getHost();
         // 公网 IP 直连是聚合源的常见做法；只拦内网/保留地址。
         boolean literal = rawHost.matches("\\d{1,3}(\\.\\d{1,3}){3}") || rawHost.startsWith("[") || rawHost.contains(":");
