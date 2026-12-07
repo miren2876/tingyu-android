@@ -379,9 +379,21 @@ async function execute(job) {
         if(typeof opts==='function'){cb=opts; opts={};}
         try{relay('log')('lx.request '+(typeof url==='string'?url.slice(0,200):String(url)));}catch{}
         const o=opts||{};
-        http(url,{method:o.method||'get',headers:o.headers,body:o.body,form:o.form,formData:o.formData,timeout:o.timeout}).then(
+        let pendingCall;
+        try{
+          pendingCall=http(url,{method:o.method||'get',headers:o.headers,body:o.body,form:o.form,formData:o.formData,timeout:o.timeout});
+        }catch(e){
+          // 同步抛错会被脚本自己的 catch 吞掉，只表现为 30 秒后超时。
+          try{relay('log')('http call throw: '+(e&&e.message));}catch{}
+          cb(e);return ()=>{};
+        }
+        if(!pendingCall||typeof pendingCall.then!=='function'){
+          try{relay('log')('http returned non-promise');}catch{}
+          cb(Error('音源请求未能发起。'));return ()=>{};
+        }
+        pendingCall.then(
           r=>cb(null,{statusCode:r.status,statusMessage:r.statusText||'',headers:r.headers,bytes:r.bytes,body:r.data},r.data),
-          e=>cb(e));
+          e=>{try{relay('log')('http reject: '+(e&&e.message));}catch{}cb(e);});
         return ()=>{};
       },
       // 脚本按桌面版写：env 与 utils 的形状必须和 lx-music-desktop 一致，否则算签名/解压的源会直接失败。
