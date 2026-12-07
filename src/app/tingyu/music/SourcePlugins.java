@@ -281,6 +281,13 @@ private String chooseQuality(JSONObject selected){
                 String url=value==null?"":value.optString("url");
                 if(url.isEmpty()||placeholderUrl(url,id)){
                     Diagnostics.log("lx-play","× 跨平台("+provider+")没取到可用地址");
+                    // 酷狗的脚本映射会把高档位发成服务器不认识的值，这里直连接口再问一次。
+                    if("kg".equals(provider)){
+                        String direct=directKgDescend(id,picked);
+                        if(!direct.isEmpty()){
+                            try{complete.done(PublicHttps.media(direct,null).toASCIIString(),"","");return;}catch(Exception ignored){}
+                        }
+                    }
                     onFail.run();return;
                 }
                 try{
@@ -417,6 +424,35 @@ private String chooseQuality(JSONObject selected){
         return hit==null?"":hit.optString("id");
     }
 
+    /** 直接问酷狗第三方接口；它的档位表是 128k/320k/flac/flac24bit/hires/atmos/atmos_plus/master（没有 192k）。 */
+    private String directKgUrl(String hash,String quality){
+        try{
+            String u="http://103.79.184.97/api/music/url?source=kg&songId="+java.net.URLEncoder.encode(hash,"UTF-8")
+                +"&quality="+java.net.URLEncoder.encode(quality,"UTF-8")+"&key=MOLAN-BAIJI";
+            PublicHttps.Data d=PublicHttps.get(u,null,128*1024,"application/json, text/plain, */*");
+            JSONObject j=new JSONObject(new String(d.bytes,java.nio.charset.StandardCharsets.UTF_8));
+            String url=j.optString("url","");
+            return url.startsWith("http")?url:"";
+        }catch(Exception e){
+            Diagnostics.log("lx-play","直连酷狗失败("+quality+"): "+PublicHttps.message(e,""));
+            return "";
+        }
+    }
+    /** 按档位逐级往下降，跳过服务器不认的 192k。 */
+    private String directKgDescend(String hash,String want){
+        java.util.List<String> ladder=new java.util.ArrayList<>();
+        if(want!=null&&!want.isEmpty()&&!"192k".equals(want))ladder.add(want);
+        for(String q:new String[]{"master","flac","320k","128k"})if(!ladder.contains(q))ladder.add(q);
+        for(String q:ladder){
+            String url=directKgUrl(hash,q);
+            if(!url.isEmpty()){
+                LAST=q;
+                Diagnostics.log("lx-play","直连酷狗 "+q+" "+Diagnostics.safeUrl(url));
+                return url;
+            }
+        }
+        return "";
+    }
     private static String kuwoField(String row,String key){
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("'"+key+"':'([^']*)'").matcher(row);
         return m.find()?m.group(1):"";
