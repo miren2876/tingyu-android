@@ -101,6 +101,17 @@ final class QishuiLogin {
                             image.setImageDrawable(null);
                             JSONObject decision=findObject(result,"decision");
                             JSONObject general=findObject(result,"general_params","generalParams");
+                            if(decision==null){
+                                // The passport 2046 answer carries an std_verify ("ato") challenge in biz_params.
+                                JSONObject biz=findObject(result,"biz_params","bizParams");
+                                if(biz!=null&&biz.has("std_verify_token")){
+                                    try{
+                                        decision=new JSONObject(biz.toString());
+                                        decision.put("verify_from","verify_center");
+                                        general=new JSONObject();
+                                    }catch(org.json.JSONException e){decision=null;}
+                                }
+                            }
                             if(decision!=null){
                                 status.setText("汽水要求二次验证，请在下面的窗口里完成。");
                                 QishuiVerify.show(activity,decision,general==null?new JSONObject():general,(ok,message)->{
@@ -127,7 +138,7 @@ final class QishuiLogin {
     /** 2046: the platform wants the second verification step. Show it in a window and retry after. */
     private void promptVerify(JSONObject data,Runnable retry){
         String url=firstUrl(data);
-        try{Diagnostics.log("qishui-login","verify "+data.toString().substring(0,Math.min(260,data.toString().length())));}
+        try{String raw=data.toString();Diagnostics.log("qishui-login","verify "+raw.substring(0,Math.min(2000,raw.length())));}
         catch(RuntimeException ignored){}
         main.post(()->{
             if(activity.isFinishing())return;
