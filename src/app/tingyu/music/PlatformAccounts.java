@@ -743,9 +743,10 @@ final class PlatformAccounts {
         JSONArray rows=(data==null?reply:data).optJSONArray("items");
         if(rows==null&&data!=null)rows=data.optJSONArray("media");
         if(rows==null)Diagnostics.log("qishui-account","personal body="+shape(reply,2));
+        else if(rows.length()>0)Diagnostics.log("qishui-account","personal row0="+shape(rows.opt(0),3));
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
         for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
-            Library.Track track=QishuiCar.track(rows.optJSONObject(i));
+            Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
         }
         return new AudiusCatalog.Result("汽水 · 按我的口味",new java.util.ArrayList<>(out.values()),0);
