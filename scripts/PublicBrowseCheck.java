@@ -23,6 +23,8 @@ public final class PublicBrowseCheck {
         check(!PlatformCatalog.trackId(PlatformCatalog.QQ,"12345678"),"do not reinterpret numeric track ID as a QQ MID");
         PlatformBrowse.Hit kgCover=PlatformBrowse.searchHit("kg",new JSONObject().put("FileHash",hash).put("SongName","Track").put("SingerName","Singer").put("Duration",210).put("Image","http://imge.kugou.com/stdmusic/{size}/cover.jpg"));
         check(kgCover!=null&&kgCover.track.json(false,false).optString("cover").startsWith("cover/"),"KuGou search row keeps its cover template");
+        check(QqSignedSearch.sign("{\"a\":1}").equals("zzc7746109xq501htmv4ipz7c8owlxfpihjm1fd695c7"),"QQ request signature matches the desktop client");
+        check(QqSignedSearch.sign("{\"comm\":{\"ct\":\"19\"},\"music.search.SearchCgiService\":{\"method\":\"DoSearchForQQMusicDesktop\"}}").equals("zzcbd62b5d4wji8ggkscniv3qzii6l3mlwxeb8f1d221"),"QQ signature over a realistic body");
         JSONObject kwArtist=PlatformBrowse.kwEntity("{'DC_TARGETID':'47','ARTIST':'陈奕迅','hts_PICPATH':'https://img2.kuwo.cn/star/starheads/240/a.jpg','SONGNUM':'1842'}",true);
         check(kwArtist!=null&&kwArtist.optString("id").equals("47")&&kwArtist.optString("kind").equals("artist")&&kwArtist.optString("artwork").startsWith("https://img2.kuwo.cn"),"Kuwo artist row keeps id, kind and cover");
         JSONObject kwListRow=PlatformBrowse.kwEntity("{'DC_TARGETID':'2849868382','name':'陈奕迅','hts_pic':'https://img1.kuwo.cn/star/a.jpg','songnum':'18'}",false);

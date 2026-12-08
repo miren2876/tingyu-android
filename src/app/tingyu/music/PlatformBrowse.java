@@ -88,15 +88,7 @@ final class PlatformBrowse {
                 entities.put(entity(id,title,true,PlatformCatalog.MG,miguImage(row),"咪咕 · "+row.optInt("followNums",0)+" 关注"));
             }
         }else if("tx".equals(code)&&artists){
-            JSONObject body=new JSONObject(get("https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key="+q+"&format=json","https://y.qq.com/",1024*1024));
-            JSONObject data=PlatformCatalog.obj(body,"data"),singer=data==null?null:data.optJSONObject("singer");
-            JSONArray rows=singer==null?null:singer.optJSONArray("itemlist");
-            for(int i=0;i<count(rows);i++){
-                JSONObject row=rows.optJSONObject(i);if(row==null)continue;
-                String id=row.optString("mid"),title=row.optString("name");
-                if(!QqMusic.mid(id)||title.isEmpty())continue;
-                entities.put(entity(id,title,true,PlatformCatalog.QQ,row.optString("pic"),"QQ 音乐歌手"));
-            }
+            entities=QqSignedSearch.artists(query,ENTITY);
         }else throw new IOException(PlatformCatalog.name(kind(code))+"暂未提供公开的"+(artists?"歌手":"歌单")+"搜索。");
         return new AudiusCatalog.Result(Library.label(query,"",100),Collections.emptyList(),0,entities).withNext(more&&entities.length()>0?page+1:0);
     }
