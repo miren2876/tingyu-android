@@ -74,7 +74,7 @@ final class PlatformBrowse {
                 JSONObject row=rows.optJSONObject(i);if(row==null)continue;
                 String id=row.optString(artists?"singerid":"specialid"),title=row.optString(artists?"singername":"specialname");
                 if(!PlatformCatalog.songId(id)||title.isEmpty())continue;
-                String cover=sizeImage(row.optString("imgurl"),240);
+                String cover=PlatformCatalog.templateArt(row.optString("imgurl"),240);
                 entities.put(entity(id,title,artists,PlatformCatalog.KG,cover,"酷狗 · "+row.optInt("songcount",row.optInt("songnum",0))+" 首"));
             }
             more=data!=null&&data.optInt("total")>page*ENTITY;
@@ -115,11 +115,6 @@ final class PlatformBrowse {
         }
         return fallback;
     }
-    /** Provider cover templates carry a {size} placeholder; the list only needs a small square. */
-    private static String sizeImage(String raw,int size){
-        if(raw==null||raw.isEmpty())return "";
-        return raw.replace("{size}",String.valueOf(size));
-    }
     static AudiusCatalog.Result artistSongs(String code,String id,String name,int limit)throws IOException,JSONException{
         if("kg".equals(code)){
             if(!PlatformCatalog.songId(id))throw new IOException("歌手 ID 无效。");
@@ -131,7 +126,9 @@ final class PlatformBrowse {
                 String file=row.optString("filename");int cut=file.indexOf(" - ");
                 Library.Track t=song(PlatformCatalog.KG,row.optString("hash").toLowerCase(Locale.ROOT),
                     cut>1?file.substring(cut+3):file,cut>1?file.substring(0,cut):"",millis(row.optLong("duration")));
-                if(t!=null)out.putIfAbsent(t.source,t);
+                if(t==null)continue;
+                String art=PlatformCatalog.templateArt(PlatformCatalog.unionArt(row),240);
+                out.putIfAbsent(t.source,art.isEmpty()?t:t.withArtwork(art));
             }
             return new AudiusCatalog.Result(Library.label(name,"酷狗歌手",100),new ArrayList<>(out.values()),0);
         }
@@ -202,7 +199,7 @@ final class PlatformBrowse {
         String hash=row.optString("FileHash").toLowerCase(Locale.ROOT);
         Library.Track track=song(PlatformCatalog.KG,hash,row.optString("SongName"),row.optString("SingerName"),millis(row.optLong("Duration")));
         if(track==null)return null;
-        String art=sizeImage(row.optString("Image",row.optString("AlbumImage")),240);
+        String art=PlatformCatalog.templateArt(row.optString("Image",row.optString("AlbumImage")),240);
         return new Hit(art.isEmpty()?track:track.withArtwork(PlatformCatalog.artUrl(art)),track.source);
     }
     static Page kuwoSearch(String text,int page,int limit){
@@ -243,7 +240,10 @@ final class PlatformBrowse {
             for(int i=0;i<rows.length()&&tracks.size()<limit;i++){
                 JSONObject r=rows.optJSONObject(i);if(r==null)continue;
                 Library.Track t=song(PlatformCatalog.KW,r.optString("id"),r.optString("name"),r.optString("artist"),millis(r.optLong("duration")));
-                if(t!=null)tracks.putIfAbsent(t.source,t);
+                if(t==null)continue;
+                // Playlist rows carry a full album-art URL, unlike the search endpoint.
+                String art=PlatformCatalog.artUrl(r.optString("albumpic"));
+                tracks.putIfAbsent(t.source,art.isEmpty()?t:t.withArtwork(art));
             }
             if(tracks.size()==before||tracks.size()>=total&&total>0||rows.length()<50)break;
         }

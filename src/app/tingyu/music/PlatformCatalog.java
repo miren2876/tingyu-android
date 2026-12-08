@@ -198,6 +198,15 @@ final class PlatformCatalog {
     static String artUrl(String raw){
         try{return PublicHttps.parse(raw==null?"":raw.replaceFirst("^http://","https://"),null).toASCIIString();}catch(IOException e){return "";}
     }
+    /** Provider cover templates carry a {size} placeholder; lists only need a small square. */
+    static String templateArt(String raw,int size){
+        return raw==null||raw.isEmpty()?"":artUrl(raw.replace("{size}",String.valueOf(size)));
+    }
+    /** Kugou puts the album cover inside each row's trans_param, not in a top-level field. */
+    static String unionArt(JSONObject row){
+        JSONObject trans=row==null?null:row.optJSONObject("trans_param");
+        return trans==null?"":trans.optString("union_cover",trans.optString("album_cover",""));
+    }
     static String qsImage(JSONObject image){
         JSONArray urls=image==null?null:image.optJSONArray("urls");if(urls==null||urls.length()==0)return "";
         String base=urls.optString(0),uri=image.optString("uri"),prefix=image.optString("template_prefix");

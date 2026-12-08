@@ -34,11 +34,12 @@ public final class PublicBrowseCheck {
         check(PlatformCatalog.idInLink(kgWeb).equals("9277467")&&PlatformCatalog.sharePlatform(kgWeb.getHost()).equals(PlatformCatalog.KG),"accept the official Kugou web playlist link");
         check(PlatformCatalog.idInLink(URI.create("https://m.kugou.com/plist/list/9277467/")).equals("9277467"),"accept the observed Kugou mobile share link");
         check(KugouPlaylists.idInLink(URI.create("https://m.kugou.com.example.com/plist/list/9277467/")).isEmpty(),"reject same-looking page on unrelated host");
-        String html="<script>var data=[{\"hash\":\""+hash.toUpperCase(java.util.Locale.ROOT)+"\",\"audio_name\":\"Song\",\"author_name\":\"Artist\",\"duration\":192000},{\"hash\":\"invalid\"}],\n specialData = {\n specialId :\"9277467\",\n specialName :\"公开试听\",\n specialImg :\"http://imge.kugou.com/cover.jpg\"\n}</script>";
+        String html="<script>var data=[{\"hash\":\""+hash.toUpperCase(java.util.Locale.ROOT)+"\",\"audio_name\":\"Song\",\"author_name\":\"Artist\",\"duration\":192000,\"trans_param\":{\"union_cover\":\"http://imge.kugou.com/stdmusic/{size}/cover.jpg\"}},{\"hash\":\"invalid\"}],\n specialData = {\n specialId :\"9277467\",\n specialName :\"公开试听\",\n specialImg :\"http://imge.kugou.com/cover.jpg\"\n}</script>";
         AudiusCatalog.Result kgList=KugouPlaylists.parse(html,"9277467",1000);
         check(kgList.title.equals("公开试听")&&kgList.tracks.size()==1&&kgList.skipped==1,"Kugou playlist static data and malformed-row accounting");
         Library.Track row=kgList.tracks.get(0);
         check(row.source.equals(hash)&&row.kind.equals(PlatformCatalog.KG)&&row.artist.equals("Artist")&&row.duration==192000,"preserve actual hash and millisecond duration");
+        check(row.json(false,false).optString("cover").startsWith("cover/"),"Kugou playlist row keeps the album cover from trans_param");
         try{KugouPlaylists.parse(html,"1234567",1000);throw new AssertionError("accepted different playlist");}catch(java.io.IOException expected){}
         System.out.println("PASS: public/authorized separation, native IDs, share domains, Kugou preview and paging");
         if(args.length!=0&&args[0].equals("--live")){
@@ -60,10 +61,14 @@ public final class PublicBrowseCheck {
             }
             AudiusCatalog.Result kwList=PlatformCatalog.detail(PlatformCatalog.KW,"3704399205","",350);
             check(kwList.tracks.size()>50,"read beyond one Kuwo page");
+            long kwCovers=kwList.tracks.stream().filter(t->t.json(false,false).optString("cover").startsWith("cover/")).count();
+            check(kwCovers*2>kwList.tracks.size(),"Kuwo playlist tracks keep album covers: "+kwCovers+"/"+kwList.tracks.size());
             System.out.println("LIVE Kuwo playlist: "+kwList.tracks.size()+", omitted="+kwList.skipped);
             AudiusCatalog.Result kgLive=PlatformCatalog.importPlaylist("https://m.kugou.com/plist/list/9277467/","auto");
             check(kgLive.tracks.size()>0&&kgLive.tracks.stream().allMatch(t->t.kind.equals(PlatformCatalog.KG)&&PlatformCatalog.trackId(t.kind,t.source)),"live KuGou open preview preserves provider-native IDs");
-            System.out.println("LIVE Kugou playlist preview: "+kgLive.tracks.size());
+            long kgCovers=kgLive.tracks.stream().filter(t->t.json(false,false).optString("cover").startsWith("cover/")).count();
+            check(kgCovers*2>kgLive.tracks.size(),"Kugou playlist tracks keep album covers: "+kgCovers+"/"+kgLive.tracks.size());
+            System.out.println("LIVE Kugou playlist preview: "+kgLive.tracks.size()+", covers="+kgCovers);
             for(String provider:new String[]{PlatformCatalog.QQ,PlatformCatalog.KW,PlatformCatalog.KG,PlatformCatalog.QS}){
                 AudiusCatalog.Result r=PlatformBrowse.recommend(provider);
                 check(r.entities.length()>0,"live public recommendation: "+provider);

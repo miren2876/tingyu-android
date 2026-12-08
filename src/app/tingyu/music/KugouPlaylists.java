@@ -58,7 +58,9 @@ final class KugouPlaylists {
             if(title.isEmpty())continue;
             String artist=TrackCredits.names(row,"singername","author_name");
             int ms=Math.max(0,Math.min(24*60*60*1000,row.optInt("duration",row.optInt("timelength"))));
-            out.putIfAbsent(hash,Library.networkTrack(PlatformCatalog.KG,hash,title,artist.isEmpty()?"未知歌手":artist,ms));
+            Library.Track track=Library.networkTrack(PlatformCatalog.KG,hash,title,artist.isEmpty()?"未知歌手":artist,ms);
+            String art=PlatformCatalog.templateArt(PlatformCatalog.unionArt(row),240);
+            out.putIfAbsent(hash,art.isEmpty()?track:track.withArtwork(art));
         }
         if(out.isEmpty())throw new IOException("酷狗歌单没有可预览的曲目。");
         // shortcut: the public page may expose only the first tracks; extend only when public pagination is verified.
