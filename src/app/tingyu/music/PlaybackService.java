@@ -192,6 +192,13 @@ public final class PlaybackService extends Service {
             else if (a < index && b >= index) index--;
             else if (a > index && b <= index) index++;
             changed();
+        } else if ("clear".equals(op)) {
+            if (index < 0 || index >= queue.size()) return;
+            String keep = queue.get(index);
+            queue.clear();
+            queue.add(keep);
+            index = 0;
+            changed();
         } else if ("remove".equals(op)) {
             if (a == index || queue.size() <= 1) return;
             queue.remove(a);
