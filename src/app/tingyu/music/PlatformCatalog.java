@@ -120,6 +120,7 @@ final class PlatformCatalog {
             }
             if(order.isEmpty())order.addAll(loaded.keySet());
             for(String key:order)if(!loaded.containsKey(key))missing.add(key);
+            Diagnostics.log("playlist","缺详情 "+missing.size()+" / 顺序 "+order.size());
             // 每 40 首一批，串行跑 200 首要往返 6 次；并发 3 路把歌单打开时间压到原来的三分之一。
             java.util.List<java.util.concurrent.Future<JSONArray>> pending=new java.util.ArrayList<>();
             for(int start=0;start<missing.size();start+=40){
@@ -138,7 +139,8 @@ final class PlatformCatalog {
                 }
                 catch(InterruptedException e){Thread.currentThread().interrupt();break;}
                 if(batch==null)continue;
-                for(int i=0;i<batch.length();i++){Library.Track t=track(platform,batch.optJSONObject(i));if(t!=null)loaded.put(t.source,t);}
+                int added=0;for(int i=0;i<batch.length();i++){Library.Track t=track(platform,batch.optJSONObject(i));if(t!=null){loaded.put(t.source,t);added++;}}
+                Diagnostics.log("playlist","详情批 "+batch.length()+" 条 → 新增 "+added+"（累计 "+loaded.size()+"）");
             }
             if(failedBatches>0)Diagnostics.log("playlist","网易云歌单有 "+failedBatches+" 批详情失败，已用摘要兜底");
             // 并发批失败通常是限流，改成串行补一次，能补多少补多少。

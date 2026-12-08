@@ -1030,8 +1030,9 @@
   const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null, area: null, startScroll: 0, armed: false };
   /** 真正刷新：拿到结果直接写回 view 并重绘，不依赖 loadBrowse 的二次请求。 */
   function refreshPlaylistNow() {
-    const view = refreshTarget();
-    if (!view || !view.request) { toast('这个歌单没有可刷新的来源'); return false; }
+    let view = refreshTarget();
+    if (!view && lastBrowseRequest) { view = browsePages.get(lastBrowseId) || { id: lastBrowseId, request: lastBrowseRequest, tracks: [], busy: false, error: '', skipped: 0 }; }
+    if (!view || !view.request) { trace('刷新无目标'); toast('这个歌单没有可刷新的来源'); return false; }
     view.busy = true;
     requestPublic(view.request.kind, view.request.value, result => {
       view.busy = false;
@@ -1121,7 +1122,7 @@
     if (!shouldRefresh) { setPull(0, '', false); return; }
     trace(`刷新触发 target=${target ? target.id : 'none'} last=${lastBrowseId || 'none'} req=${lastBrowseRequest ? lastBrowseRequest.kind : 'none'}`);
     if (!target && !lastBrowseRequest) { setPull(0, '', false); toast('这个歌单没有可刷新的来源'); return; }
-    trace(`松手刷新 dist=${Math.round(pullToRefresh.distance)} target=${target ? target.id : 'none'}`);
+    trace(`松手刷新 should=${shouldRefresh} target=${target ? target.id : 'none'}`);
     pullToRefresh.busy = true;
     const hint = pullHint();
     hint.classList.add('is-loading', 'is-visible');
