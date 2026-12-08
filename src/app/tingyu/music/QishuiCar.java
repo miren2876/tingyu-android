@@ -1,0 +1,171 @@
+package app.tingyu.music;
+
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Qishui's car-side open API: the default feed (默认模式 and its scenes) with full-length audio.
+ * Reads need only the public client token, no account and no request signature.
+ */
+final class QishuiCar {
+    private QishuiCar(){}
+    private static final String OPEN="https://open.douyin.com";
+    private static final String API="https://open.qishui.com";
+    private static final String PATH="/api/luna/v1/platform";
+    private static final String UA="LunaOpenSDK/1.0.10";
+    private static final SecureRandom RANDOM=new SecureRandom();
+    private static final String DEVICE=deviceId();
+    private static String token="";
+    private static long tokenAt=0;
+
+    static JSONArray scenes()throws IOException,JSONException{
+        JSONObject body=call("/feed/mode/","{}");
+        JSONArray blocks=body.optJSONArray("feed_mode_block");
+        JSONArray out=new JSONArray();
+        for(int i=0;i<(blocks==null?0:blocks.length());i++){
+            JSONObject block=blocks.optJSONObject(i);if(block==null)continue;
+            String group=Library.label(block.optString("title"),"",40);
+            JSONArray modes=block.optJSONArray("feed_mode");
+            for(int m=0;m<(modes==null?0:modes.length());m++){
+                JSONObject item=modes.optJSONObject(m);if(item==null)continue;
+                JSONObject entity=item.optJSONObject("entity");if(entity==null)continue;
+                JSONObject mode=entity.optJSONObject("feed_mode");if(mode==null)continue;
+                JSONObject scene=mode.optJSONObject("scene_mode");
+                String id=scene==null?"":scene.optString("scene_mode_id");
+                String name=Library.label(mode.optString("text"),"",40);
+                if(id.isEmpty()||name.isEmpty())continue;
+                out.put(new JSONObject().put("id",id).put("title",name).put("group",group));
+            }
+        }
+        return out;
+    }
+
+    /** sceneId empty/null asks for the plain default feed. */
+    static List<Library.Track> songs(String sceneId,int count)throws IOException,JSONException{
+        int want=Math.max(1,Math.min(50,count));
+        JSONObject preference=new JSONObject().put("scene_mode_id",sceneId==null||sceneId.isEmpty()?JSONObject.NULL:Integer.valueOf(sceneId))
+            .put("scene_mode_select_time",sceneId==null||sceneId.isEmpty()?JSONObject.NULL:Long.valueOf(System.currentTimeMillis()))
+            .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
+            .put("preference_mode_request_count",1).put("current_mode_request_count",1);
+        JSONObject body=new JSONObject().put("played_media",new JSONArray()).put("is_first_request",true)
+            .put("with_client_cache",false).put("is_did_first_request",false).put("count",want)
+            .put("feed_preference",preference);
+        JSONObject data=call("/feed/song-tab/",body.toString());
+        JSONArray items=data.optJSONArray("items");
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        for(int i=0;i<(items==null?0:items.length())&&out.size()<want;i++){
+            Library.Track track=track(items.optJSONObject(i));
+            if(track!=null)out.putIfAbsent(track.id,track);
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    private static Library.Track track(JSONObject item){
+        if(item==null)return null;
+        JSONObject entity=item.optJSONObject("entity");
+        JSONObject media=entity==null?null:entity.optJSONObject("media");
+        JSONObject node=media==null?null:media.optJSONObject("track_entity");
+        if(node==null)node=item.optJSONObject("track_entity");
+        if(node==null)return null;
+        JSONObject base=node.optJSONObject("base_info");
+        if(base==null)base=node;
+        String id=base.optString("id",node.optString("id"));
+        String title=base.optString("name",base.optString("title"));
+        if(id.isEmpty()||title.isEmpty())return null;
+        String artist=TrackCredits.names(base,"singer_list","singers","singer");
+        int duration=base.optInt("duration_ms",base.optInt("duration",0));
+        if(duration>0&&duration<3600)duration*=1000;
+        String url=audio(node);
+        if(url.isEmpty())return null;
+        String cover=PlatformCatalog.artUrl(base.optString("cover_url",base.optString("cover","")));
+        return new Library.Track(PlatformCatalog.QS+"-car-"+id,Library.label(title,"",160),
+            artist.isEmpty()?"未知歌手":artist,"url",url,duration,cover);
+    }
+
+    /** player_info.full.video_model_info.video_model is a JSON string holding the playable list. */
+    private static String audio(JSONObject node){
+        JSONObject player=node.optJSONObject("player_info");
+        for(String variant:new String[]{"full","preview"}){
+            JSONObject info=player==null?null:player.optJSONObject(variant);
+            JSONObject model=info==null?null:info.optJSONObject("video_model_info");
+            if(model==null)continue;
+            String raw=model.optString("video_model");
+            if(raw.isEmpty())continue;
+            try{
+                JSONObject parsed=new JSONObject(raw);
+                JSONArray list=parsed.optJSONArray("video_list");
+                String best="";int bestRate=-1;
+                for(int i=0;i<(list==null?0:list.length());i++){
+                    JSONObject row=list.optJSONObject(i);if(row==null)continue;
+                    String main=row.optString("main_url",row.optString("backup_url",""));
+                    int rate=row.optInt("br",row.optInt("bitrate",0));
+                    if(main.isEmpty())continue;
+                    if(rate>bestRate){bestRate=rate;best=main;}
+                }
+                if(!best.isEmpty())return PlatformCatalog.artUrl(best);
+            }catch(JSONException ignored){}
+        }
+        return "";
+    }
+
+    private static JSONObject call(String path,String body)throws IOException,JSONException{
+        Map<String,String> headers=new LinkedHashMap<>();
+        headers.put("Content-Type","application/json");
+        headers.put("Accept","application/json");
+        headers.put("access-token",token());
+        String url=OPEN+PATH+path+"?"+params("");
+        String response=PublicHttps.post(url,java.util.Collections.singleton("open.douyin.com"),headers,body,4*1024*1024,"application/json").utf8();
+        JSONObject root=new JSONObject(response);
+        JSONObject data=root.optJSONObject("data");
+        if(data==null){
+            String message=root.optString("status_info");
+            throw new IOException("汽水默认模式暂不可用"+(message.isEmpty()?"":("："+Library.label(message,"",80))));
+        }
+        return data;
+    }
+
+    private static synchronized String token()throws IOException,JSONException{
+        if(!token.isEmpty()&&System.currentTimeMillis()-tokenAt<30*60*1000L)return token;
+        String url=API+PATH+"/client/token/get/?"+params("&trigger_type=cold_start");
+        String response=PublicHttps.get(url,java.util.Collections.singleton("open.qishui.com"),2*1024*1024,"application/json").utf8();
+        JSONObject root=new JSONObject(response);
+        JSONObject data=root.optJSONObject("data");
+        String value=data==null?root.optString("client_token"):data.optString("client_token");
+        if(value.isEmpty())throw new IOException("汽水默认模式拿不到匿名令牌。");
+        token=value;tokenAt=System.currentTimeMillis();
+        return token;
+    }
+
+    private static String params(String extra)throws IOException{
+        Map<String,String> values=new LinkedHashMap<>();
+        values.put("aid","765213");values.put("app_id","765213");values.put("app_name","byte_autoservice_lite");
+        values.put("version_code","100010");values.put("version_name","1.0.10");values.put("channel","bydSong");
+        values.put("sdk_aid","753999");values.put("caller_name","luna_open_sdk");values.put("sdk_version_code","100000100");
+        values.put("sdk_version_name","0.0.1");values.put("sdk_channel","Test");values.put("vehicle_type","BYD");
+        values.put("device_brand","BYD");values.put("device_type","BYD");values.put("device_platform","android");
+        values.put("resolution","1920x1080");values.put("os_version","13");values.put("ac","wifi");
+        values.put("device_id",DEVICE);values.put("did",DEVICE);values.put("iid",DEVICE);
+        values.put("vehicle_id","qishui-"+DEVICE);
+        values.put("_timestamp",String.valueOf(System.currentTimeMillis()/1000));
+        values.put("_nonce",String.valueOf(RANDOM.nextInt(65536)));
+        StringBuilder out=new StringBuilder();
+        for(Map.Entry<String,String> entry:values.entrySet()){
+            if(out.length()>0)out.append('&');
+            out.append(PlatformCatalog.enc(entry.getKey())).append('=').append(PlatformCatalog.enc(entry.getValue()));
+        }
+        return out+(extra==null?"":extra);
+    }
+
+    private static String deviceId(){
+        StringBuilder id=new StringBuilder().append(9);
+        while(id.length()<19)id.append(RANDOM.nextInt(10));
+        return id.toString();
+    }
+}

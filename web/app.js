@@ -953,9 +953,10 @@
       const refresh=stored&&!verified?action('account-refresh','重新验证',id,'secondary-btn'):'';
       const disconnect=stored?action('account-disconnect','断开关联',id,'text-link'):'';
       const mine=car&&verified?action('account-tracks','我喜欢的','qishui:liked','secondary-btn')+action('account-tracks','最近播放','qishui:recent','secondary-btn'):'';
+      const feed=car?action('qishui-modes','默认模式','','secondary-btn'):'';
       const synced=(data.platformLists?.[id]||[]).length;
       const badge={netease:'云',qq:'QQ',qishui:'汽'}[id];
-      return `<article class="utility-card"><div class="card-top"><span class="format-badge${id==='qishui'?' neutral':''}">${badge}</span><div class="grow"><h2>${esc(providerNames[id])}</h2><p>${esc(caption)}</p></div><span class="status-pill${verified?' good':''}">${esc(badgeState)}</span></div><div class="connection-summary"><span>最近同步：${synced?`已同步 ${synced} 个歌单`:'尚未同步'}</span></div><div class="utility-actions">${primary}${mine}${paste}${refresh}${disconnect}</div>${verified?'':`<ol class="account-steps">${accountSteps[id].map(step=>`<li>${esc(step)}</li>`).join('')}</ol>`}</article>`;
+      return `<article class="utility-card"><div class="card-top"><span class="format-badge${id==='qishui'?' neutral':''}">${badge}</span><div class="grow"><h2>${esc(providerNames[id])}</h2><p>${esc(caption)}</p></div><span class="status-pill${verified?' good':''}">${esc(badgeState)}</span></div><div class="connection-summary"><span>最近同步：${synced?`已同步 ${synced} 个歌单`:'尚未同步'}</span></div><div class="utility-actions">${primary}${feed}${mine}${paste}${refresh}${disconnect}</div>${verified?'':`<ol class="account-steps">${accountSteps[id].map(step=>`<li>${esc(step)}</li>`).join('')}</ol>`}</article>`;
     }).join('');
     return utility('平台账号','「已保存会话」和「已验证」是两件事：后者要平台返回本人资料。','library',`${rows}<div class="surface">${group('sync','导入歌单','公开歌单、歌手页都不需要登录','plus')}</div>`);
   }
@@ -990,6 +991,20 @@
   const CLOUD_CACHE_KEY='tingyu:cloudcache:v1';
   const cloudCache=new Map(Object.entries(parse(localStorage.getItem(CLOUD_CACHE_KEY),{})));
   const saveCloudCache=()=>{try{const entries=[...cloudCache.entries()].slice(-40);localStorage.setItem(CLOUD_CACHE_KEY,JSON.stringify(Object.fromEntries(entries)));}catch(error){}};
+  function openQishuiModes(){
+    let scenes=[];
+    try{scenes=JSON.parse(native?.qishuiScenes?.()||'[]');}catch{scenes=[];}
+    const rows=[{id:'',title:'默认模式',group:'汽水默认推荐'}].concat(scenes.map(row=>({id:String(row.id),title:row.title,group:row.group||''})));
+    panel('汽水 · 播放模式',`<div class="dialog-copy">${rows.map(row=>`<button type="button" class="playlist-row" ${attrs('qishui-mode',`${row.id}|${row.title}`)}><div class="grow"><h3>${esc(row.title)}</h3><p>${esc(row.group||'汽水场景')}</p></div>${icon('chevron-right',true)}</button>`).join('')}</div>`);
+  }
+  function openQishuiFeed(scene,name){
+    const key=`qishui-feed-${scene||'default'}`;
+    const view={id:key,cacheKey:`qishui:${scene||'default'}`,title:name||'汽水 · 默认模式',label:'汽水推荐',source:providerNames.qishui,art:'',browse:true,back:'library',tracks:[],skipped:0,error:'',
+      request:{kind:'qishui-feed',value:JSON.stringify({scene:scene||''})}};
+    browsePages.set(key,view);while(browsePages.size>20)browsePages.delete(browsePages.keys().next().value);
+    go(`playlist/${key}`);
+    loadBrowse(key);
+  }
   function openAccountTracks(platform,kind,title){
     const key=`account-${kind}-${platform}`, cached=cloudCache.get(`${platform}:${kind}`);
     const tracks=Array.isArray(cached?.tracks)?cached.tracks:[];
@@ -1756,6 +1771,8 @@
     else if(op==='account-refresh')useNative(n=>n.accountRefresh(val));
     else if(op==='account-playlists')accountPlaylists(val);
     else if(op==='account-tracks'){const [platform,kind]=String(val).split(':');openAccountTracks(platform,kind,kind==='liked'?'汽水 · 我喜欢的':'汽水 · 最近播放');}
+    else if(op==='qishui-modes')openQishuiModes();
+    else if(op==='qishui-mode'){const [scene,name]=String(val).split('|');openQishuiFeed(scene,name);}
     else if(op==='account-disconnect')panel('断开账号关联？',`<div class="dialog-copy"><p>仅移除听屿保存的本机会话，不删除平台数据或已导入歌单。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','断开关联',val,'primary-btn destructive')}</div></div>`,null,id=>{dialog.close();useNative(n=>n.accountDisconnect(id));});
     else if(op==='search-history-clear'){if(store({...data,searchHistory:[]}))fillSearch();}
     else if(op==='artist'){query=val;searchTab='songs';render('#global-query');}

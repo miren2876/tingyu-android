@@ -421,6 +421,10 @@ public final class MainActivity extends Activity {
                         if(value==null||value.length()>500)throw new IOException("搜索参数无效。");
                         JSONObject selected=new JSONObject(value);
                         result=PlatformBrowse.search(selected.optString("source"),selected.optString("type"),selected.optString("query"),selected.optInt("page",1));
+                    } else if ("qishui-feed".equals(kind)) {
+                        JSONObject selection=new JSONObject(value);
+                        java.util.List<Library.Track> rows=QishuiCar.songs(selection.optString("scene"),PlatformCatalog.MAX_BROWSE_TRACKS);
+                        result=new AudiusCatalog.Result("汽水 · 默认模式",rows,0);
                     } else if ("platform-account-tracks".equals(kind)) {
                         JSONObject selection=new JSONObject(value);
                         result=accounts.accountTracks(selection.optString("platform"),selection.optString("kind"),PlatformCatalog.MAX_BROWSE_TRACKS);
@@ -505,6 +509,7 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
         @JavascriptInterface public String sourcePriority() { return sources.priority(); }
+        @JavascriptInterface public String qishuiScenes() { try { return QishuiCar.scenes().toString(); } catch (Exception e) { return "[]"; } }
         @JavascriptInterface public boolean setSourcePriority(String order) { return sources.setPriority(order); }
         @JavascriptInterface public void restorePlatformAccounts() { accounts.restore(); }
         @JavascriptInterface public void trace(String message) {

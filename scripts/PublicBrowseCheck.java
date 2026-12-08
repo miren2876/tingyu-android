@@ -64,6 +64,14 @@ public final class PublicBrowseCheck {
                 check(first.optString("id").matches("[A-Za-z0-9_-]{1,64}"),"live entity id: "+pair[0]+" "+pair[1]);
                 System.out.println("LIVE "+pair[0]+" "+pair[1]+": "+r.entities.length()+" rows, cover="+!first.optString("artwork").isEmpty());
             }
+            org.json.JSONArray carScenes=app.tingyu.music.QishuiCar.scenes();
+            check(carScenes.length()>10,"Qishui car feed exposes its scene list");
+            java.util.List<app.tingyu.music.Library.Track> carSongs=app.tingyu.music.QishuiCar.songs("",6);
+            check(carSongs.size()>=4,"Qishui default feed returns playable tracks");
+            app.tingyu.music.Library.Track carFirst=carSongs.get(0);
+            check(carFirst.source.startsWith("https://"),"Qishui feed track carries a direct audio url");
+            check(carFirst.duration>90000,"Qishui feed audio is a full track, not a preview");
+            System.out.println("LIVE Qishui car feed: "+carScenes.length()+" scenes, "+carSongs.size()+" tracks, first "+carFirst.duration/1000+"s "+carFirst.source.substring(0,40));
             String mgFound=PlatformBrowse.search("mg","lists","陈奕迅",1).entities.getJSONObject(0).optString("id");
             AudiusCatalog.Result mgList=PlatformCatalog.detail(PlatformCatalog.MG,mgFound,"",60);
             check(!mgList.tracks.isEmpty(),"open a playlist found through MiGu search");
