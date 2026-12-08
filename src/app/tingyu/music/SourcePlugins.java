@@ -36,6 +36,8 @@ final class SourcePlugins {
         return !owner.equals(songId);
     }
     /** QQ 音乐的 QMC2 加密封装：地址能给到，但 Android 播放器解不开，等于播不了。 */
+    /** 有 ekey 就能在本机解出来，不该再当失败处理。 */
+    private static boolean playableEncrypted(String url){ return looksEncrypted(url) && Qmc2.ekeyFor(url) == null; }
     private static boolean looksEncrypted(String url){
         if(url==null||url.isEmpty())return false;
         String path=url.toLowerCase(java.util.Locale.ROOT);
@@ -235,7 +237,7 @@ final class SourcePlugins {
                     LAST=Library.label(value.optString("type"),"",16);
                     String granted=PublicHttps.media(value.optString("url"),null).toASCIIString();
                     // 加密封装解不开：按失败处理，让上层继续降档或换平台，别把死地址交给播放器。
-                    if(looksEncrypted(granted)){
+                    if(playableEncrypted(granted)){
                         Diagnostics.log("lx-play","× 主链只有加密格式 "+granted.substring(granted.lastIndexOf('/')+1));
                         complete.done("","","该曲只有加密格式（.mflac / .mgg），本机播放器解不开");
                         return;
@@ -346,7 +348,7 @@ private String chooseQuality(JSONObject selected){
             sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
                 JSONObject value=result.optJSONObject("value");
                 String url=value==null?"":value.optString("url");
-                if(!url.isEmpty()&&looksEncrypted(url)){
+                if(!url.isEmpty()&&playableEncrypted(url)){
                     Diagnostics.log("lx-play","× 跨平台("+provider+")只有加密格式 "+url.substring(url.lastIndexOf('/')+1)+"，换下一家");
                     onFail.run();return;
                 }

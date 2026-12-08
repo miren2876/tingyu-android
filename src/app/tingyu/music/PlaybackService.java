@@ -207,6 +207,17 @@ public final class PlaybackService extends Service {
             changed();
         }
     }
+    /** 等解密副本就绪（最多约 90 秒），好了就按本地文件播。 */
+    private void awaitDecrypted(MediaPlayer fresh, Library.Track track, int tries) {
+        if (player != fresh) return;
+        if (PlaybackCache.get(this).has(track.id)) {
+            prepare(fresh, track, "file://" + PlaybackCache.get(this).file(track.id).getAbsolutePath(), "");
+            return;
+        }
+        if (tries > 180) { failedTrack("解密超时，请重试"); return; }
+        handler.postDelayed(() -> awaitDecrypted(fresh, track, tries + 1), 500);
+    }
+
     private void reload() {
         if (index < 0 || index >= queue.size()) return;
         int resume = position;
@@ -295,6 +306,19 @@ public final class PlaybackService extends Service {
     };
     private void prepare(MediaPlayer fresh,Library.Track track,String grantedUrl,String headersJson){
         final MediaPlayer target=fresh;
+        // 加密流不能直接交给播放器：先下载+解密，落盘后再按本地文件播。
+        if (grantedUrl != null && grantedUrl.startsWith("http") && Qmc2.looksEncryptedUrl(grantedUrl)) {
+            String ekey = Qmc2.ekeyFor(grantedUrl);
+            if (ekey == null) {
+                Diagnostics.log("qmc", "加密流没有 ekey，无法播放");
+                failedTrack("该曲只有加密格式（.mflac / .mgg），且没有可用的解密密钥");
+                return;
+            }
+            stage = "buffering"; changed();
+            PlaybackCache.get(this).save(track.id, grantedUrl, headersJson);
+            awaitDecrypted(fresh, track, 0);
+            return;
+        }
         // 网络地址播出来的同时留一份本地副本；下一首之前就绪，不阻塞播放。
         if(grantedUrl!=null&&grantedUrl.startsWith("http"))PlaybackCache.get(this).save(track.id,grantedUrl,headersJson);
         try {

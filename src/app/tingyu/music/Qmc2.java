@@ -15,7 +15,43 @@ final class Qmc2 {
     private static final byte[] V2P = "QQMusic EncV2,Key:".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     private static final byte[] MUSICEX = "musicex\u0000".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
+    /** 脚本取地址时接口若同时给了 ekey，就按 url 记下来，下载完直接解密。 */
+    private static final java.util.Map<String,String> EKEYS =
+        java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<String,String>(16,0.75f,true){
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String,String> eldest){ return size() > 32; }
+        });
+
+    static void rememberEkey(String url, String ekey){
+        if(url == null || ekey == null) return;
+        if(url.isEmpty() || ekey.trim().isEmpty()) return;
+        EKEYS.put(url.trim(), ekey.trim());
+        Diagnostics.log("qmc", "记下 ekey（" + ekey.trim().length() + " 字符）for " + Diagnostics.safeUrl(url));
+    }
+
+    static String ekeyFor(String url){
+        if(url == null) return null;
+        String direct = EKEYS.get(url.trim());
+        if(direct != null) return direct;
+        int q = url.indexOf('?');
+        return q > 0 ? EKEYS.get(url.substring(0, q)) : null;
+    }
+
     private Qmc2() {}
+
+    /** 只有文件头时无法判断 musicex（标识在尾部），这里恒为 false，保留接口便于以后扩展。 */
+    static boolean isMusicExHead(byte[] head) { return false; }
+
+    /** 只看地址扩展名判断是不是 QQ 的加密封装。 */
+    static boolean looksEncryptedUrl(String url) {
+        if (url == null || url.isEmpty()) return false;
+        String path = url.toLowerCase(java.util.Locale.ROOT);
+        int query = path.indexOf('?');
+        if (query > 0) path = path.substring(0, query);
+        return path.endsWith(".mflac") || path.endsWith(".mflac0") || path.endsWith(".mgg")
+            || path.endsWith(".mgg1") || path.endsWith(".mggl") || path.endsWith(".qmc0")
+            || path.endsWith(".qmc2") || path.endsWith(".qmcflac") || path.endsWith(".qmcogg")
+            || path.endsWith(".mmp4");
+    }
 
     static boolean isMusicEx(byte[] data) {
         if (data == null || data.length < 8) return false;

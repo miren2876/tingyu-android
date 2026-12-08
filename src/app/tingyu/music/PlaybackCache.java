@@ -90,7 +90,7 @@ final class PlaybackCache {
                         if (total > 200L * 1024 * 1024) break;
                     }
                 }
-                if (tmp.length() > 1024 && tmp.renameTo(file(id))) trim();
+                if (tmp.length() > 1024 && decryptIfNeeded(tmp, url) && tmp.renameTo(file(id))) trim();
                 else tmp.delete();
             } catch (Exception e) {
                 tmp.delete();
@@ -98,6 +98,46 @@ final class PlaybackCache {
                 RUNNING.remove(id);
             }
         });
+    }
+
+    /** 加密流（.mflac/.mgg 等）下载完就地解密；没有 ekey 就放弃，别留下不能播的文件。 */
+    private boolean decryptIfNeeded(File tmp, String url) {
+        try {
+            byte[] head = new byte[8];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(tmp)) {
+                if (in.read(head) < 4) return true;
+            }
+            String fmt = Qmc2.detectFormat(head);
+            boolean looksPlain = !"bin".equals(fmt);
+            if (looksPlain && !Qmc2.isMusicExHead(head)) return true;
+            String ekey = Qmc2.ekeyFor(url);
+            if (ekey == null) {
+                Diagnostics.log("qmc", "加密流没有 ekey，放弃缓存 " + Diagnostics.safeUrl(url));
+                tmp.delete();
+                return false;
+            }
+            if (tmp.length() > 120L * 1024 * 1024) {
+                Diagnostics.log("qmc", "文件过大，跳过解密 " + tmp.length() + "B");
+                tmp.delete();
+                return false;
+            }
+            byte[] all = java.nio.file.Files.readAllBytes(tmp.toPath());
+            byte[] audio = Qmc2.audioOnly(all);
+            byte[] plain = Qmc2.decrypt(audio, ekey);
+            String outFmt = Qmc2.detectFormat(plain);
+            if ("bin".equals(outFmt)) {
+                Diagnostics.log("qmc", "解密后仍不是音频，丢弃（ekey 可能不对）");
+                tmp.delete();
+                return false;
+            }
+            java.nio.file.Files.write(tmp.toPath(), plain);
+            Diagnostics.log("qmc", "解密成功 " + outFmt + " " + plain.length + "B");
+            return true;
+        } catch (Exception e) {
+            Diagnostics.log("qmc", "解密失败: " + PublicHttps.message(e, ""));
+            tmp.delete();
+            return false;
+        }
     }
 
     private void trim() {
