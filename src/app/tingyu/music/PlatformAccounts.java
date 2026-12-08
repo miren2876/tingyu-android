@@ -323,7 +323,17 @@ final class PlatformAccounts {
         try{filterSession(platform,cookies);return true;}catch(IOException e){return false;}
     }
     /** /luna/pc/* 只认 PC 客户端标识；用浏览器 UA 会被当成非客户端。 */
-    private static final String QS_PC_UA="LunaPC/3.0.0(290101097)";
+    private static final String QS_PC_UA="LunaPC/3.3.0(359450208)";
+    /** myMusic 的 pcAppParams：设备身份要跨请求稳定，否则服务端把每次请求都当成新设备。 */
+    private String qsPcQuery(){
+        String dev=activity.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE).getString("device","");
+        if(dev.isEmpty()||!dev.matches("[0-9]{10,20}"))dev="7398712345678901";
+        return "&aid=386088&app_name=luna_pc&region=cn&geo_region=cn&os_region=cn&sim_region="
+            +"&device_id="+dev+"&cdid=&iid="+dev+"&fp="+dev
+            +"&version_name=3.3.0&version_code=30030000&channel=official&build_mode=master"
+            +"&network_carrier=&ac=wifi&tz_name=Asia%2FShanghai&resolution="
+            +"&device_platform=windows&device_type=Windows&os_version=Windows%2011";
+    }
     void playlists(String platform,int request){
         if(!PlatformCatalog.accountPlatform(platform))return;
         IO.execute(()->{
@@ -342,7 +352,8 @@ final class PlatformAccounts {
                     entries=response.optJSONArray("playlist");
                 }else{
                     // 参考实现只用 aid + version_code；带不认识的 cursor/count 会被网关直接拒。
-                    for(String query:new String[]{"/luna/pc/me/playlist?aid=386088&version_code=30000000","/luna/pc/me/playlist?aid=386088","/luna/pc/me/playlist?cursor=0&count=50&aid=386088"}){
+                    String pc=qsPcQuery();
+                    for(String query:new String[]{"/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
                         try{
                             JSONObject reply=PlatformCatalog.get(platform,query,value,2*1024*1024,QS_PC_UA);
                             JSONArray found=reply.optJSONArray("playlists");
@@ -388,7 +399,7 @@ final class PlatformAccounts {
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
         boolean recent="recent".equals(kind);
         String path=(recent?"/luna/pc/me/recently-played-media":"/luna/pc/me/collection/mixed")
-            +(recent?"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit)):"?aid=386088&version_code=30000000");
+            +"?"+qsPcQuery()+(recent?"&cursor=0&count="+Math.max(1,Math.min(100,limit)):"");
         JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024,QS_PC_UA);
         if(!recent&&body.optJSONArray("mixed_collections")==null){
             try{body=PlatformCatalog.post(platform,path,value,"{}",2*1024*1024,QS_PC_UA);}
@@ -416,7 +427,7 @@ final class PlatformAccounts {
     private AudiusCatalog.Result qishuiDetail(String id,String value,int limit)throws Exception{
         int count=Math.max(1,Math.min(100,limit));
         String query="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)
-            +"&cursor=0&count="+count+"&aid=386088&version_code=30000000";
+            +"&cursor=0&count="+count+qsPcQuery();
         JSONObject reply=null;
         String title="汽水歌单";
         for(int attempt=0;attempt<2;attempt++){
