@@ -126,8 +126,13 @@ final class PlatformCatalog {
             for(int start=0;start<missing.size();start+=40){
                 final String ids="["+String.join(",",missing.subList(start,Math.min(missing.size(),start+40)))+"]";
                 final String sessionArg=session;
-                pending.add(DETAIL_POOL.submit(() -> get(platform,"/api/song/detail?ids="+enc(ids),sessionArg,4*1024*1024).optJSONArray("songs")));
+                try{
+                    pending.add(DETAIL_POOL.submit(() -> get(platform,"/api/song/detail?ids="+enc(ids),sessionArg,4*1024*1024).optJSONArray("songs")));
+                }catch(RuntimeException e){
+                    Diagnostics.log("playlist","批次提交失败: "+e);
+                }
             }
+            Diagnostics.log("playlist","已提交 "+pending.size()+" 批详情请求（缺 "+missing.size()+"）");
             int failedBatches=0;
             for(java.util.concurrent.Future<JSONArray> future:pending){
                 JSONArray batch=null;

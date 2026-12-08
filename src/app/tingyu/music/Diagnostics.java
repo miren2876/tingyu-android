@@ -7,7 +7,7 @@ import java.util.Locale;
 
 /** 诊断日志：只在内存里保留最近 400 行，用于把音源问题发回来定位。不记录凭据。 */
 final class Diagnostics {
-    private static final int MAX = 400;
+    private static final int MAX = 1200;
     private static final ArrayDeque<String> LINES = new ArrayDeque<>();
     private static final SimpleDateFormat TS = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
 

@@ -314,6 +314,11 @@ private String chooseQuality(JSONObject selected){
     private void playMatched(JSONObject record,JSONObject selected,Library.Track track,String provider,JSONObject hit,String reason,Resolved complete,Runnable onFail){
         try{
             JSONObject targetProvider=provider(record,provider);
+            // 拿网易云的数字 id 去问 QQ 必然失败，直接跳到下一家，省下几秒。
+            if("tx".equals(provider)&&!validTxMid(hit.optString("id"))){
+                Diagnostics.log("lx-play","跳过 tx：id 不是 mid（"+hit.optString("id")+"）");
+                onFail.run();return;
+            }
             String picked=chooseQuality(targetProvider);
             if("kg".equals(provider)){
                 // 直连优先：一次请求就能问到服务器真实支持的档位，比脚本逐个后端试快得多。
@@ -353,6 +358,10 @@ private String chooseQuality(JSONObject selected){
                     onFail.run();return;
                 }
                 if(url.isEmpty()||placeholderUrl(url,id)){
+                    if(reason!=null&&(reason.contains("404")||reason.contains("401"))){
+                        markDead(provider);
+                        Diagnostics.log("lx-play","404 记死 "+provider+"，后续直接跳过");
+                    }
                     Diagnostics.log("lx-play","× 跨平台("+provider+")没取到可用地址");
                     // 酷狗的脚本映射会把高档位发成服务器不认识的值，这里直连接口再问一次。
                     if("kg".equals(provider)){
@@ -430,6 +439,9 @@ private String chooseQuality(JSONObject selected){
             return bestScore>=70?best:null;
         }catch(Exception e){Diagnostics.log("lx-play","酷狗匹配失败: "+PublicHttps.message(e,""));return null;}
     }
+    /** QQ 的 mid 是 14 位字母数字；拿网易云的数字 id 去问必然失败。 */
+    private static boolean validTxMid(String id){ return id!=null&&id.matches("[0-9A-Za-z]{14}"); }
+
     private JSONObject txMatch(String title,String artist){
         try{
             String q=java.net.URLEncoder.encode(Library.label(title+" "+(artist==null?"":artist),"",100),"UTF-8");
@@ -515,7 +527,7 @@ private String chooseQuality(JSONObject selected){
     private String directKgDescend(String hash,String want){
         java.util.List<String> ladder=new java.util.ArrayList<>();
         if(want!=null&&!want.isEmpty()&&!"192k".equals(want))ladder.add(want);
-        for(String q:new String[]{"master","flac","320k","128k"})if(!ladder.contains(q))ladder.add(q);
+        for(String q:new String[]{"flac","320k","128k","master"})if(!ladder.contains(q))ladder.add(q);
         for(String q:ladder){
             String url=directKgUrl(hash,q);
             if(!url.isEmpty()){
