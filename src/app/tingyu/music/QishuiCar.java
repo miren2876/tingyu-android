@@ -68,6 +68,44 @@ final class QishuiCar {
         return new ArrayList<>(out.values());
     }
 
+    /** The PC feed is account-personalised once a session cookie is sent, but it carries no playable url. */
+    static List<Library.Track> pcSongs(String session,int count)throws IOException,JSONException{
+        int want=Math.max(1,Math.min(30,count));
+        JSONObject preference=new JSONObject().put("scene_mode_id",JSONObject.NULL).put("scene_mode_select_time",JSONObject.NULL)
+            .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
+            .put("preference_mode_request_count",1).put("current_mode_request_count",1);
+        JSONObject body=new JSONObject().put("played_media",new JSONArray()).put("is_first_request",true)
+            .put("with_client_cache",false).put("is_did_first_request",false).put("count",want)
+            .put("feed_preference",preference);
+        JSONObject root=PlatformCatalog.post(PlatformCatalog.QS,"/luna/pc/feed/song-tab?"+pcParams(),session,body.toString(),4*1024*1024);
+        JSONArray items=root.optJSONArray("items");
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        for(int i=0;i<(items==null?0:items.length())&&out.size()<want;i++){
+            JSONObject item=items.optJSONObject(i);if(item==null)continue;
+            JSONObject entity=item.optJSONObject("entity");if(entity==null)continue;
+            JSONObject wrapper=entity.optJSONObject("track_wrapper");
+            JSONObject row=wrapper==null?null:wrapper.optJSONObject("track");
+            if(row==null)continue;
+            Library.Track track=PlatformCatalog.track(PlatformCatalog.QS,row);
+            if(track!=null)out.putIfAbsent(track.source,track);
+        }
+        return new ArrayList<>(out.values());
+    }
+    private static String pcParams()throws IOException{
+        String device=DEVICE;
+        Map<String,String> values=new LinkedHashMap<>();
+        values.put("aid","386088");values.put("app_name","luna_pc");values.put("region","cn");
+        values.put("geo_region","cn");values.put("os_region","cn");values.put("device_platform","windows");
+        values.put("version_code","30000000");values.put("version_name","3.0.0");values.put("channel","official");
+        values.put("build_mode","master");values.put("ac","wifi");values.put("tz_name","Asia/Shanghai");
+        values.put("device_id",device);values.put("fp",device);values.put("iid",device);
+        StringBuilder out=new StringBuilder();
+        for(Map.Entry<String,String> entry:values.entrySet()){
+            if(out.length()>0)out.append('&');
+            out.append(PlatformCatalog.enc(entry.getKey())).append('=').append(PlatformCatalog.enc(entry.getValue()));
+        }
+        return out.toString();
+    }
     private static Library.Track track(JSONObject item){
         if(item==null)return null;
         JSONObject entity=item.optJSONObject("entity");

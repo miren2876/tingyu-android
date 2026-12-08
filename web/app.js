@@ -376,7 +376,8 @@
     else card=`<div class="discovery-card">${img(track)}<div class="discovery-caption"><span class="small">${esc(kind(track))}${trialBadge(track)} · ${position} / ${feed.length}</span><h2>${esc(track.title)}</h2><p>${esc(artist(track))}</p></div></div><div class="discover-actions">${glyphButton('discover-step','chevron-left','上一首推荐',-1,'soft-btn',feed.length<2?'disabled':'')}<button type="button" class="primary-btn" ${attrs('discover-play',track.id)}>${icon('player-play',true)}<span>开始连播</span></button>${glyphButton('discover-step','chevron-right','下一首推荐',1,'soft-btn',feed.length<2?'disabled':'')}</div><div class="discover-actions">${action('discover-like',liked?'取消喜欢':'喜欢',track.id,'secondary-btn','heart')}${action(online?'public-add':'song-add','加入歌单',track.id,'secondary-btn','plus')}${track.kind==='qishui'?action('open-platform-track','打开原平台',track.id,'text-link'):''}</div>`;
     const picks=online&&Array.isArray(publicFeed.entities)?publicFeed.entities:[];
     const lists=picks.length?'<section class="utility-section"><h2>平台精选歌单</h2><div class="surface">'+picks.map((row,i)=>'<button type="button" class="group-row entity-row" '+attrs('discover-list',i)+'>'+thumb(row,'entity-thumb')+'<span class="grow">'+esc(row.title)+'</span>'+icon('chevron-right',true)+'</button>').join('')+'</div></section>':'';
-    const modes=native?`<section class="utility-section"><h2>汽水播放模式</h2><div class="surface"><button type="button" class="group-row" ${attrs('qishui-modes','')}><span class="grow">默认模式与其他场景</span>${icon('chevron-right',true)}</button></div><p class="utility-note">默认模式走汽水车载推荐流，开箱即听整首，不需要登录。</p></section>`:'';
+    const qishuiSigned=String(native?.accountState?.()||'').includes('"qishui"')&&(parse(native?.accountState?.(),{}).qishui?.connected===true);
+    const modes=native?`<section class="utility-section"><h2>汽水播放模式</h2><div class="surface"><button type="button" class="group-row" ${attrs('qishui-modes','')}><span class="grow">默认模式与其他场景</span>${icon('chevron-right',true)}</button>${qishuiSigned?`<button type="button" class="group-row" ${attrs('qishui-personalised','')}><span class="grow">按我的口味推荐</span>${icon('chevron-right',true)}</button>`:''}</div><p class="utility-note">默认模式走汽水车载推荐流，整首、无限、不需要登录；登录后可以再按账号口味取一版列表（这些曲目只给试听，整首要靠音源）。</p></section>`:'';
     return `<main class="discovery-main"><header class="discovery-heading"><div><h1>随心听</h1><p>${esc(sourceNames[source])}${online?' · 公开精选':' · 根据已加入的曲目推荐'}</p></div><a href="#search" class="icon-btn soft-btn" aria-label="搜索音乐">${icon('search')}</a></header><div class="discover-toolbar">${routeLink('settings','设置推荐来源','text-link','settings')}${online?action('discover-refresh',publicFeed.busy?'刷新中…':'刷新榜单',undefined,'text-link','',publicFeed.busy?'disabled':''):''}</div>${card}${modes}${lists}</main>`;
   }
   let editingPlaylists=false;
@@ -1003,10 +1004,10 @@
   function loadMoreQishui(){
     const view=browsePages.get(listId);
     if(!view||view.request?.kind!=='qishui-feed'||view.busyMore)return;
-    let scene='';
-    try{scene=JSON.parse(view.request.value).scene||'';}catch{scene='';}
+    let scene='',source='car';
+    try{const parsed=JSON.parse(view.request.value);scene=parsed.scene||'';source=parsed.source||'car';}catch{scene='';}
     view.busyMore=true;render();
-    requestPublic('qishui-feed',JSON.stringify({scene}),result=>{
+    requestPublic('qishui-feed',JSON.stringify({scene,source}),result=>{
       view.busyMore=false;
       const fresh=(result?.tracks||[]).filter(track=>!view.tracks.some(old=>old.id===track.id));
       if(fresh.length)view.tracks=view.tracks.concat(fresh);
@@ -1014,10 +1015,10 @@
       toast(result?.error||(fresh.length?'又加了 '+fresh.length+' 首':'这一批没有新歌，稍后再试'));
     });
   }
-  function openQishuiFeed(scene,name){
-    const key=`qishui-feed-${scene||'default'}`;
+  function openQishuiFeed(scene,name,source){
+    const mode=source==='pc'?'pc':'car', key=`qishui-feed-${mode}-${scene||'default'}`;
     const view={id:key,cacheKey:`qishui:${scene||'default'}`,title:name||'汽水 · 默认模式',label:'汽水推荐',source:providerNames.qishui,art:'',browse:true,back:'library',tracks:[],skipped:0,error:'',
-      request:{kind:'qishui-feed',value:JSON.stringify({scene:scene||''})}};
+      request:{kind:'qishui-feed',value:JSON.stringify({scene:scene||'',source:mode})}};
     browsePages.set(key,view);while(browsePages.size>20)browsePages.delete(browsePages.keys().next().value);
     go(`playlist/${key}`);
     loadBrowse(key);
@@ -1791,6 +1792,7 @@
     else if(op==='qishui-modes')openQishuiModes();
     else if(op==='qishui-more')loadMoreQishui();
     else if(op==='qishui-mode'){const [scene,name]=String(val).split('|');openQishuiFeed(scene,name);}
+    else if(op==='qishui-personalised')openQishuiFeed('','汽水 · 个性化推荐','pc');
     else if(op==='account-disconnect')panel('断开账号关联？',`<div class="dialog-copy"><p>仅移除听屿保存的本机会话，不删除平台数据或已导入歌单。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','断开关联',val,'primary-btn destructive')}</div></div>`,null,id=>{dialog.close();useNative(n=>n.accountDisconnect(id));});
     else if(op==='search-history-clear'){if(store({...data,searchHistory:[]}))fillSearch();}
     else if(op==='artist'){query=val;searchTab='songs';render('#global-query');}

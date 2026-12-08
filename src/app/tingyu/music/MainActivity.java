@@ -423,8 +423,11 @@ public final class MainActivity extends Activity {
                         result=PlatformBrowse.search(selected.optString("source"),selected.optString("type"),selected.optString("query"),selected.optInt("page",1));
                     } else if ("qishui-feed".equals(kind)) {
                         JSONObject selection=new JSONObject(value);
-                        java.util.List<Library.Track> rows=QishuiCar.songs(selection.optString("scene"),PlatformCatalog.MAX_BROWSE_TRACKS);
-                        result=new AudiusCatalog.Result("汽水 · 默认模式",rows,0);
+                        java.util.List<Library.Track> rows="pc".equals(selection.optString("source"))
+                            ?accounts.qishuiFeed(PlatformCatalog.MAX_BROWSE_TRACKS)
+                            .tracks
+                            :QishuiCar.songs(selection.optString("scene"),PlatformCatalog.MAX_BROWSE_TRACKS);
+                        result=new AudiusCatalog.Result("pc".equals(selection.optString("source"))?"汽水 · 个性化推荐":"汽水 · 默认模式",rows,0);
                     } else if ("platform-account-tracks".equals(kind)) {
                         JSONObject selection=new JSONObject(value);
                         result=accounts.accountTracks(selection.optString("platform"),selection.optString("kind"),PlatformCatalog.MAX_BROWSE_TRACKS);

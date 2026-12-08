@@ -300,6 +300,12 @@ final class PlatformAccounts {
         });
     }
     /** Liked songs and recently played. Both are cookie-only endpoints, no request signing needed. */
+    /** Account-personalised Qishui feed; needs the session cookie and returns no play urls by itself. */
+    AudiusCatalog.Result qishuiFeed(int limit)throws Exception{
+        String value=session(PlatformCatalog.QS);
+        JSONObject profile=validate(PlatformCatalog.QS,value);verifiedNow(PlatformCatalog.QS,profile);
+        return new AudiusCatalog.Result("汽水 · 个性化推荐",QishuiCar.pcSongs(value,limit),0);
+    }
     AudiusCatalog.Result accountTracks(String platform,String kind,int limit)throws Exception{
         if(!PlatformCatalog.QS.equals(platform))throw new IOException("这个平台暂不支持读取收藏或最近播放。");
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
