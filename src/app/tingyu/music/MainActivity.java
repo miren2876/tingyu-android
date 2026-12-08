@@ -421,6 +421,9 @@ public final class MainActivity extends Activity {
                         if(value==null||value.length()>500)throw new IOException("搜索参数无效。");
                         JSONObject selected=new JSONObject(value);
                         result=PlatformBrowse.search(selected.optString("source"),selected.optString("type"),selected.optString("query"),selected.optInt("page",1));
+                    } else if ("platform-account-tracks".equals(kind)) {
+                        JSONObject selection=new JSONObject(value);
+                        result=accounts.accountTracks(selection.optString("platform"),selection.optString("kind"),PlatformCatalog.MAX_BROWSE_TRACKS);
                     } else if ("platform-artist".equals(kind)) {
                         JSONObject selection=new JSONObject(value);
                         result=PlatformBrowse.artistSongs(PlatformBrowse.code(selection.optString("platform")),selection.optString("id"),selection.optString("name"),PlatformCatalog.MAX_BROWSE_TRACKS);

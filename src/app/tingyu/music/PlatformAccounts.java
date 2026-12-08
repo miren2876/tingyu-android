@@ -288,7 +288,7 @@ final class PlatformAccounts {
                     JSONObject item=entries.optJSONObject(i);if(item==null)continue;
                     JSONObject row=item.optJSONObject("playlist");if(row==null)row=item;
                     String id=row.optString("id",row.optString("playlist_id",row.optString("group_id")));
-                    if(PlatformCatalog.songId(id))output.put(new JSONObject().put("id",id).put("title",Library.label(row.optString("title",row.optString("name")),"未命名歌单",100)).put("count",row.optInt("count_tracks",row.optInt("trackCount",0))).put("cover",Library.label(row.optString("coverImgUrl",row.optString("cover_url","")),"",300)).put("stamp",Library.label(row.optString("updateTime",row.optString("update_time",String.valueOf(row.optInt("count_tracks",row.optInt("trackCount",0))))),"",40)));
+                    if(PlatformCatalog.songId(id))output.put(new JSONObject().put("id",id).put("title",Library.label(row.optString("title",row.optString("name")),"未命名歌单",100)).put("count",row.optInt("count_tracks",row.optInt("trackCount",0))).put("cover",PlatformCatalog.QS.equals(platform)?PlatformCatalog.qsImage(row.optJSONObject("url_cover")):Library.label(row.optString("coverImgUrl",row.optString("cover_url","")),"",300)).put("stamp",Library.label(row.optString("updateTime",row.optString("update_time",String.valueOf(row.optInt("count_tracks",row.optInt("trackCount",0))))),"",40)));
                 }
                 send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));
             }catch(Exception e){
@@ -298,6 +298,52 @@ final class PlatformAccounts {
                     .put("error",gone?"未能读取个人歌单，请验证账号后重试。":"网络不可用，未能读取个人歌单；已保留上次的登录状态。"));}catch(Exception ignored){}
             }
         });
+    }
+    /** Liked songs and recently played. Both are cookie-only endpoints, no request signing needed. */
+    AudiusCatalog.Result accountTracks(String platform,String kind,int limit)throws Exception{
+        if(!PlatformCatalog.QS.equals(platform))throw new IOException("这个平台暂不支持读取收藏或最近播放。");
+        String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+        boolean recent="recent".equals(kind);
+        String path=(recent?"/luna/pc/me/recently-played-media":"/luna/pc/me/collection/mixed")
+            +"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit));
+        JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024);
+        Diagnostics.log("qishui-account","kind="+kind+" keys="+body.names());
+        JSONArray rows=body.optJSONArray(recent?"items":"mixed_collections");
+        if(rows==null)rows=body.optJSONArray("media_entities");
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
+            Library.Track track=sodaTrack(rows.optJSONObject(i));
+            if(track!=null)out.putIfAbsent(track.source,track);
+        }
+        return new AudiusCatalog.Result(recent?"汽水 · 最近播放":"汽水 · 我喜欢的",new java.util.ArrayList<>(out.values()),0);
+    }
+    private static JSONObject firstObj(JSONObject node,String... keys){
+        for(String key:keys){
+            Object value=node.opt(key);
+            if(value instanceof JSONObject)return (JSONObject)value;
+            if(value instanceof JSONArray){JSONObject row=((JSONArray)value).optJSONObject(0);if(row!=null)return row;}
+        }
+        return null;
+    }
+    private static Library.Track sodaTrack(JSONObject raw){
+        if(raw==null)return null;
+        JSONObject node=firstObj(raw,"track","track_entity","media");
+        if(node!=null&&node.optJSONObject("track")!=null)node=node.optJSONObject("track");
+        if(node==null)node=raw;
+        JSONObject base=firstObj(node,"base_info","baseInfo");
+        if(base==null)base=node;
+        String id=base.optString("id",node.optString("id"));
+        String title=base.optString("name",base.optString("title"));
+        if(!PlatformCatalog.trackId(PlatformCatalog.QS,id)||title.isEmpty())return null;
+        String artist=TrackCredits.names(base,"singer_list","singers","singer");
+        int duration=base.optInt("duration",0);
+        if(duration>0&&duration<3600)duration*=1000;
+        Library.Track track=Library.networkTrack(PlatformCatalog.QS,id,Library.label(title,"",160),
+            artist.isEmpty()?"未知歌手":artist,duration);
+        JSONObject cover=firstObj(base,"url_cover","urlCover");
+        if(cover==null)cover=firstObj(node,"url_cover","urlCover");
+        String art=PlatformCatalog.qsImage(cover);
+        return art.isEmpty()?track:track.withArtwork(art);
     }
     AudiusCatalog.Result detail(String platform,String id,int limit)throws Exception{
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
