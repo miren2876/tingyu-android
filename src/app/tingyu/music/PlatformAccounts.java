@@ -558,6 +558,12 @@ final class PlatformAccounts {
             artist.isEmpty()?"未知歌手":artist,duration);
         JSONObject cover=firstObj(base,"url_cover","urlCover");
         if(cover==null)cover=firstObj(node,"url_cover","urlCover");
+        if(cover==null){
+            // 歌单详情里的封面挂在专辑上（entity.track.album.url_cover），不是曲目自己。
+            JSONObject album=firstObj(base,"album","al");
+            if(album==null)album=firstObj(node,"album","al");
+            if(album!=null)cover=firstObj(album,"url_cover","urlCover","cover","cover_url");
+        }
         String art=PlatformCatalog.qsImage(cover);
         return art.isEmpty()?track:track.withArtwork(art);
     }
