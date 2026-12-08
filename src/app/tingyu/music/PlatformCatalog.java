@@ -99,7 +99,9 @@ final class PlatformCatalog {
             }
             int declared=list.optInt("trackCount",0);
             // 有的歌单只回一条摘要、trackIds 也缺：退回官方 track/all 接口把整张歌单拉全。
-            if(order.size()<=1&&declared>1){
+            // 摘要可能只回 20 条（接口默认），少于歌单声明的总数就用 track/all 补齐。
+            // 接口默认只回 20 条摘要；声明数缺失时也按「不超过 20 条」判定为可能被截断。
+            if(order.size()>0&&(declared>order.size()||order.size()<=20)){
                 try{
                     JSONObject full=get(platform,"/api/v6/playlist/track/all?id="+id+"&limit="+limit+"&offset=0",session,4*1024*1024);
                     JSONArray songs=full.optJSONArray("songs");
@@ -108,7 +110,7 @@ final class PlatformCatalog {
                         for(int i=0;i<songs.length()&&i<limit;i++){
                             JSONObject row=songs.optJSONObject(i);
                             Library.Track t=track(platform,row);
-                            if(t!=null){loaded.put(t.source,t);order.add(t.source);}
+                            if(t!=null&&!order.contains(t.source)){loaded.put(t.source,t);order.add(t.source);}
                         }
                         Diagnostics.log("playlist","track/all 补全 "+order.size()+" 首（声明 "+declared+"）");
                     }

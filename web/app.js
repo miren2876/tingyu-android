@@ -1022,7 +1022,7 @@
   const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null };
   function refreshableList() {
     if (page !== 'playlist') return null;
-    const browse = browsePages.get(listId);
+    const browse = browsePages.get(listId) || [...browsePages.values()].find(v => v && v.request && v.id === listId);
     if (browse && browse.request) return { kind: 'browse' };
     const list = getList(listId);
     if (list && list.remote) return { kind: 'list' };
@@ -1046,8 +1046,12 @@
   }
   document.addEventListener('touchstart', e => {
     if (e.touches.length !== 1 || pullToRefresh.busy || !refreshableList()) return;
+    // 歌单页自己是滚动容器，window 的 scrollTop 永远是 0，必须看它。
+    const area = e.target.closest?.('.playlist-page') || document.querySelector('.playlist-page');
+    if (!area) return;
+    const inner = area.querySelector('main') || area;
     const scroller = document.scrollingElement || document.documentElement;
-    if ((scroller.scrollTop || 0) > 0) return;
+    if ((inner.scrollTop || 0) > 0 || (scroller.scrollTop || 0) > 0) return;
     pullToRefresh.startY = e.touches[0].clientY;
     pullToRefresh.distance = 0;
   }, { passive: true });
