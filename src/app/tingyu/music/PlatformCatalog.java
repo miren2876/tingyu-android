@@ -83,7 +83,8 @@ final class PlatformCatalog {
         if(!valid(platform)||!songId(id))throw new IOException("歌单 ID 无效。");
         int limit=Math.max(1,Math.min(requested,MAX_TRACKS));
         if(WY.equals(platform)){
-            JSONObject response=get(platform,"/api/v6/playlist/detail?id="+id+"&n=1&s=0",session,4*1024*1024);
+            // n 是「返回多少条曲目摘要」，n=1 会让歌单只剩一首；取全量（上限 1000）。
+            JSONObject response=get(platform,"/api/v6/playlist/detail?id="+id+"&n=1000&s=0",session,4*1024*1024);
             JSONObject list=response.optJSONObject("playlist");
             if(list==null)throw new IOException("网易云没有返回该歌单，可能是私密或已删除。");
             JSONArray summaries=list.optJSONArray("tracks"), all=list.optJSONArray("trackIds");
