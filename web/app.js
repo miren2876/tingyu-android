@@ -933,21 +933,22 @@
       '粘贴会话：已在浏览器登录网易云时，复制登录后的会话，贴到「粘贴已有会话」，本机直接向平台核验。'
     ],
     qq:['使用手机扫码授权；请在另一台设备的 QQ 音乐 App 中扫码并确认。','手机版会话和旧网页会话分开保存。平台核验本人资料后才显示已连接。'],
-    qishui:['可使用车载扫码，但听屿当前尚未接通经过平台授权的车载客户端。','旧桌面会话不当作车载或手机版会话；公开精选仍可浏览和导入。']
+    qishui:['点「扫码登录」，用另一台设备上的汽水音乐扫码本机弹出的二维码，并在那台设备上确认。','拿到的是汽水账号会话，与车载客户端不是同一个入口，界面按会话来源如实标注。']
   };
   function accounts(){
     const state=parse(native?.accountState?.(),{});
     const rows=accountPlatforms.map(id=>{
       const row=state[id]||{},stored=Boolean(row.stored),verified=Boolean(row.connected);
       const qq=id==='qq', car=id==='qishui', mobile=qq&&row.audience==='mobile';
-      const legacy=(qq&&!mobile)||car, oldName=qq?'旧网页会话':'旧桌面会话';
-      const caption=legacy?(stored?oldName+(verified?' · '+(row.nickname||'已核验'):' · 待核验'):car?'等待车载授权':'未保存手机客户端会话')
+      const legacy=(qq&&!mobile)||car, oldName=qq?'旧网页会话':'已保存会话';
+      const caption=legacy?(stored?oldName+(verified?' · '+(row.nickname||'已核验'):' · 待核验'):car?'尚未登录汽水账号':'未保存手机客户端会话')
         :verified?`${mobile?'手机扫码已核验':'已验证'} · ${row.nickname||'平台已返回本人资料'}`:stored?'已保存会话 · 待验证':'未保存会话';
       const read=verified?action('account-playlists',legacy?'读取旧会话歌单':'读取我的歌单',id,'primary-btn','music'):'';
       const start=qq&&(!mobile||!verified)?action('account-website','手机扫码授权',id,'primary-btn','user')
+        :car&&!verified?action('account-website','扫码登录',id,'primary-btn','user')
         :id==='netease'&&!verified?action('account-website','扫码或网页登录',id,'primary-btn','user'):'';
       const primary=start+read;
-      const badgeState=car?'车载授权未接通':mobile&&verified?'手机端已连接':qq&&legacy&&stored?'旧网页会话':verified?'已连接':stored?'待验证':'未连接';
+      const badgeState=mobile&&verified?'手机端已连接':qq&&legacy&&stored?'旧网页会话':verified?'已连接':stored?'待验证':'未连接';
       const paste=id==='netease'&&!verified?action('account-login','粘贴已有会话',id,'secondary-btn','user'):'';
       const refresh=stored&&!verified?action('account-refresh','重新验证',id,'secondary-btn'):'';
       const disconnect=stored?action('account-disconnect','断开关联',id,'text-link'):'';

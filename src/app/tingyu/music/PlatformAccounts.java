@@ -192,9 +192,12 @@ final class PlatformAccounts {
     }
     void begin(String platform,boolean website){
         if(!PlatformCatalog.accountPlatform(platform))return;
-        if(PlatformCatalog.QS.equals(platform)){send("account-error","汽水车载授权尚未接通，不使用桌面登录替代。");return;}
         activity.runOnUiThread(()->{
             if(closed||activity.isFinishing()||nativeDialog!=null&&nativeDialog.isShowing())return;
+            if(PlatformCatalog.QS.equals(platform)){
+                nativeDialog=QishuiLogin.show(activity,(cookie,done)->associateResult(platform,cookie,done),()->importLocal(PlatformCatalog.QS));
+                return;
+            }
             if(PlatformCatalog.QQ.equals(platform)){
                 if(website)nativeDialog=QqMobileLogin.show(activity,(cookie,active,done)->associateResult(platform,QQ_MOBILE,cookie,active,done));
                 return;
