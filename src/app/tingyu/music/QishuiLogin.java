@@ -39,6 +39,7 @@ final class QishuiLogin {
     private static final String SITE=PlatformCatalog.QS_SITE;
     private static final SecureRandom RANDOM=new SecureRandom();
     private final Handler main=new Handler(Looper.getMainLooper());
+    private final Activity activity;
     private final SharedPreferences device;
     private final BiConsumer<String,Consumer<Boolean>> validate;
     private final AlertDialog dialog;
@@ -51,7 +52,7 @@ final class QishuiLogin {
         return new QishuiLogin(activity,validate,fallback).dialog;
     }
     private QishuiLogin(Activity activity,BiConsumer<String,Consumer<Boolean>> validate,Runnable fallback){
-        this.validate=validate;device=activity.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE);
+        this.validate=validate;this.activity=activity;device=activity.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE);
         LinearLayout body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);
         float density=activity.getResources().getDisplayMetrics().density;
         int pad=(int)(16*density);body.setPadding(pad,pad,pad,pad);
@@ -96,7 +97,7 @@ final class QishuiLogin {
                     if(!current(run))return;
                     switch(state){
                         case "expired": image.setImageDrawable(null);status.setText("二维码已过期，请刷新后重扫。");return;
-                        case "verify": image.setImageDrawable(null);status.setText("汽水要求二次验证。请先在官方汽水音乐完成验证，再刷新重扫。");return;
+                        case "verify": image.setImageDrawable(null);status.setText("汽水要求二次验证，请在下面的窗口里完成。");promptVerify(result,()->poll(run,attempt));return;
                         case "failed": image.setImageDrawable(null);status.setText("扫码授权未完成，请刷新二维码再试。");return;
                         case "scanned": status.setText("已扫码，请在汽水音乐中确认登录。");break;
                         case "limited": status.setText("平台暂时限流，稍后再检查确认状态。");break;
@@ -107,6 +108,58 @@ final class QishuiLogin {
             }catch(MissingSession e){main.post(()->{if(current(run)){image.setImageDrawable(null);status.setText("汽水已确认扫码，但没有返回可验证的登录会话。请刷新重扫。");}});}
             catch(Exception e){main.post(()->{if(current(run)){status.setText("暂时无法读取扫码状态，稍后重试…");main.postDelayed(()->poll(run,attempt),6000);}});}
         });
+    }
+    /** 2046: the platform wants the second verification step. Show it in a window and retry after. */
+    private void promptVerify(JSONObject data,Runnable retry){
+        String url=firstUrl(data);
+        try{Diagnostics.log("qishui-login","verify "+data.toString().substring(0,Math.min(260,data.toString().length())));}
+        catch(RuntimeException ignored){}
+        main.post(()->{
+            if(activity.isFinishing())return;
+            LinearLayout body=new LinearLayout(activity);
+            body.setOrientation(LinearLayout.VERTICAL);
+            float density=activity.getResources().getDisplayMetrics().density;
+            int pad=(int)(16*density);
+            body.setPadding(pad,pad,pad,pad);
+            TextView help=new TextView(activity);
+            help.setText(url.isEmpty()
+                ?"汽水要求二次验证。请在官方汽水音乐里完成验证（例如在手机上确认登录），完成后点「已完成，重新检查」。"
+                :"汽水要求二次验证，请在下面的页面里完成，然后点「已完成，重新检查」。");
+            body.addView(help);
+            if(!url.isEmpty()){
+                android.webkit.WebView page=new android.webkit.WebView(activity);
+                page.getSettings().setJavaScriptEnabled(true);
+                page.getSettings().setDomStorageEnabled(true);
+                page.getSettings().setUserAgentString("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(page,true);
+                page.loadUrl(url);
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,(int)(380*density));
+                params.topMargin=(int)(10*density);
+                body.addView(page,params);
+            }
+            new AlertDialog.Builder(activity)
+                .setTitle("需要二次验证")
+                .setView(body)
+                .setPositiveButton("已完成，重新检查",(d,w)->retry.run())
+                .setNegativeButton("关闭",null)
+                .show();
+        });
+    }
+    private static String firstUrl(JSONObject data){
+        if(data==null)return "";
+        java.util.Iterator<String> keys=data.keys();
+        while(keys.hasNext()){
+            Object value=data.opt(keys.next());
+            if(value instanceof String){
+                String text=(String)value;
+                int at=text.indexOf("http");
+                if(at==0||text.contains("://"))return text.startsWith("http")?text:"";
+            }else if(value instanceof JSONObject){
+                String inner=firstUrl((JSONObject)value);
+                if(!inner.isEmpty())return inner;
+            }
+        }
+        return "";
     }
     static String stage(JSONObject data){
         int code=data.optInt("error_code",data.has("status")?0:-1);String raw=data.optString("status").toLowerCase(Locale.ROOT);

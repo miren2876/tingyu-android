@@ -59,6 +59,10 @@ small,.small { font-size: var(--text-xs); }
 .secondary-btn { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); padding: 0 var(--space-5); border-radius: var(--radius-pill); background: var(--color-surface-alt); font-size: var(--text-sm); }
 .surface { border-radius: var(--radius-md); background: var(--color-surface); }
 .group-row { display: flex; min-height: 66px; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+/* 发现页画的是深色底，卡片里再继承就会变成白底白字；卡片自己给回正文色。 */
+.discovery-main .surface, .discovery-main .surface .group-row { color: var(--color-text); }
+.discovery-main .surface .group-row p { color: var(--color-muted); }
+button.group-row { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; }
 .group-row + .group-row { border-top: 1px solid var(--color-bg); }
 .row-icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--color-primary-soft); color: var(--color-primary); flex: 0 0 auto; }
 .grow { flex: 1; min-width: 0; }
