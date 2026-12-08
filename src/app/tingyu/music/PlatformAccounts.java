@@ -418,6 +418,15 @@ final class PlatformAccounts {
             Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
         }
+        if(!recent&&out.isEmpty()){
+            // 「我喜欢的」在汽水里就是一个歌单，收藏混排读不到时直接打开那个歌单。
+            String likedId=likedPlaylistId(value);
+            if(!likedId.isEmpty()){
+                AudiusCatalog.Result detail=qishuiDetail(likedId,value,limit);
+                Diagnostics.log("qishui-account","liked via playlist "+likedId+" rows="+detail.tracks.size());
+                return detail;
+            }
+        }
         return new AudiusCatalog.Result(recent?"汽水 · 最近播放":"汽水 · 我喜欢的",new java.util.ArrayList<>(out.values()),0);
     }
     /**
@@ -451,6 +460,39 @@ final class PlatformAccounts {
         }
         if(reply!=null)Diagnostics.log("qishui-account","detail body="+shape(reply,2));
         return new AudiusCatalog.Result(detailTitle(reply,title),new java.util.ArrayList<>(),0);
+    }
+    /** 在个人歌单里找「我喜欢的」那个歌单（名字带“喜欢”，或平台的固定 id）。 */
+    private String likedPlaylistId(String value){
+        try{
+            String pc=qsPcQuery();
+            JSONArray rows=null;
+            for(String query:new String[]{"/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
+                JSONObject reply=PlatformCatalog.get(PlatformCatalog.QS,query,value,2*1024*1024,QS_PC_UA);
+                rows=reply.optJSONArray("playlists");
+                if(rows==null)rows=reply.optJSONArray("my_playlists");
+                JSONObject inner=reply.optJSONObject("data");
+                if(rows==null&&inner!=null)rows=inner.optJSONArray("playlists");
+                if(rows!=null&&rows.length()>0)break;
+            }
+            if(rows==null)return "";
+            String first="";
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.optJSONObject(i);
+                if(row==null)continue;
+                String id=row.optString("id",row.optString("playlist_id"));
+                if(!PlatformCatalog.songId(id))continue;
+                if(first.isEmpty())first=id;
+                String name=row.optString("title",row.optString("name"));
+                if(name.contains("喜欢")){
+                    Diagnostics.log("qishui-account","liked playlist \""+name+"\" id="+id);
+                    return id;
+                }
+            }
+            return first;
+        }catch(Exception e){
+            Diagnostics.log("qishui-account","liked lookup fail "+PublicHttps.message(e,""));
+            return "";
+        }
     }
     private static JSONArray detailRows(JSONObject reply){
         if(reply==null)return null;
@@ -551,7 +593,7 @@ final class PlatformAccounts {
             title=found.optString("name",found.optString("title"));
             if(!PlatformCatalog.trackId(PlatformCatalog.QS,id)||title.isEmpty())return null;
         }
-        String artist=TrackCredits.names(base,"singer_list","singers","singer");
+        String artist=TrackCredits.names(base,"singer_list","singers","singer","artists","artist");
         int duration=base.optInt("duration",0);
         if(duration>0&&duration<3600)duration*=1000;
         Library.Track track=Library.networkTrack(PlatformCatalog.QS,id,Library.label(title,"",160),
