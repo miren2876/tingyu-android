@@ -99,20 +99,14 @@ final class QishuiLogin {
                         case "expired": image.setImageDrawable(null);status.setText("二维码已过期，请刷新后重扫。");return;
                         case "verify": {
                             image.setImageDrawable(null);
-                            JSONObject decision=findObject(result,"decision");
-                            JSONObject general=findObject(result,"general_params","generalParams");
-                            if(decision==null){
-                                // The passport 2046 answer carries an std_verify ("ato") challenge in biz_params.
-                                JSONObject biz=findObject(result,"biz_params","bizParams");
-                                if(biz!=null&&biz.has("std_verify_token")){
-                                    try{
-                                        decision=new JSONObject(biz.toString());
-                                        decision.put("verify_from","verify_center");
-                                        general=new JSONObject();
-                                    }catch(org.json.JSONException e){decision=null;}
-                                }
-                            }
-                            if(decision!=null&&decision.optString("url","").startsWith("http")){
+                            // 参考实现（myMusic SodaQrLogin）：二次验证把「整个校验响应」当决策，
+                            // 通用参数用客户端自己的参数表，然后开着窗口跑官方验证组件。
+                            JSONObject decision=null,general=attempt.clientParams();
+                            try{
+                                decision=new JSONObject(result.toString());
+                                if(!decision.has("verify_from"))decision.put("verify_from","verify");
+                            }catch(org.json.JSONException e){decision=null;}
+                            if(decision!=null){
                                 status.setText("汽水要求二次验证，请在下面的窗口里完成。");
                                 QishuiVerify.show(activity,decision,general==null?new JSONObject():general,(ok,message)->{
                                     if(ok)poll(run,attempt);
@@ -222,6 +216,18 @@ final class QishuiLogin {
         private final String deviceId,installId,portrait=UUID.randomUUID()+".login";
         private final String correlator;
         private String token="";private boolean frontier;
+        /** 客户端参数表：验证组件会把它与决策一起发给打包接口。 */
+        JSONObject clientParams(){
+            JSONObject out=new JSONObject();
+            try{
+                out.put("aid","386088");out.put("app_name","luna_pc");out.put("device_platform","windows");
+                out.put("version_code","30000000");out.put("version_name","3.0.0");out.put("channel","official");
+                out.put("region","cn");out.put("geo_region","cn");out.put("os_region","cn");
+                out.put("device_id",deviceId);out.put("did",deviceId);out.put("iid",installId);
+                out.put("msToken",correlator);
+            }catch(org.json.JSONException ignored){}
+            return out;
+        }
         Passport(SharedPreferences device){
             deviceId=installNumber(device,"device",16);installId=installNumber(device,"install",15);
             String saved=device.getString("msToken","");
