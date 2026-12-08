@@ -390,6 +390,10 @@ final class PlatformAccounts {
         String path=(recent?"/luna/pc/me/recently-played-media":"/luna/pc/me/collection/mixed")
             +(recent?"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit)):"?aid=386088&version_code=30000000");
         JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024,QS_PC_UA);
+        if(!recent&&body.optJSONArray("mixed_collections")==null){
+            try{body=PlatformCatalog.post(platform,path,value,"{}",2*1024*1024,QS_PC_UA);}
+            catch(Exception e){Diagnostics.log("qishui-account","liked post fail "+PublicHttps.message(e,""));}
+        }
         Diagnostics.log("qishui-account","kind="+kind+" keys="+body.names());
         // 最近播放回包里列表叫 media；收藏混排叫 mixed_collections；其余是历史写法的兼容。
         JSONArray rows=body.optJSONArray(recent?"media":"mixed_collections");
@@ -404,6 +408,33 @@ final class PlatformAccounts {
             if(track!=null)out.putIfAbsent(track.source,track);
         }
         return new AudiusCatalog.Result(recent?"汽水 · 最近播放":"汽水 · 我喜欢的",new java.util.ArrayList<>(out.values()),0);
+    }
+    /** 汽水歌单详情：POST /luna/playlist/detail，回包里的媒体列表按 sodaTrack 递归解析。 */
+    private AudiusCatalog.Result qishuiDetail(String id,String value,int limit)throws Exception{
+        JSONObject payload=new JSONObject().put("playlist_id",id).put("cursor",0).put("count",Math.max(1,Math.min(100,limit)));
+        JSONObject reply=PlatformCatalog.post(PlatformCatalog.QS,"/luna/playlist/detail",value,payload.toString(),2*1024*1024,QS_PC_UA);
+        Diagnostics.log("qishui-account","detail status="+reply.optString("status_code")+" keys="+reply.names());
+        String title=Library.label(reply.optString("name",reply.optString("title")),"汽水歌单",100);
+        JSONObject playlist=reply.optJSONObject("playlist");
+        if(playlist!=null)title=Library.label(playlist.optString("name",playlist.optString("title")),title,100);
+        JSONArray rows=null;
+        for(String key:new String[]{"media","medias","tracks","items"}){
+            rows=reply.optJSONArray(key);
+            if(rows!=null)break;
+        }
+        if(rows==null&&playlist!=null){
+            for(String key:new String[]{"media","medias","tracks","items"}){
+                rows=playlist.optJSONArray(key);
+                if(rows!=null)break;
+            }
+        }
+        if(rows==null)Diagnostics.log("qishui-account","detail body="+shape(reply,2));
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
+            Library.Track track=sodaTrack(rows.optJSONObject(i));
+            if(track!=null)out.putIfAbsent(track.source,track);
+        }
+        return new AudiusCatalog.Result(title,new java.util.ArrayList<>(out.values()),0);
     }
     private static JSONObject firstObj(JSONObject node,String... keys){
         for(String key:keys){
@@ -490,6 +521,7 @@ final class PlatformAccounts {
     AudiusCatalog.Result detail(String platform,String id,int limit)throws Exception{
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
         if(PlatformCatalog.QQ.equals(platform))return QqMusic.detail(id,value,profile.optString("encryptedId"),limit);
+        if(PlatformCatalog.QS.equals(platform))return qishuiDetail(id,value,limit);
         return PlatformCatalog.detail(platform,id,value,limit);
     }
 }
