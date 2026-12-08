@@ -85,6 +85,7 @@ final class PlatformCatalog {
         if(WY.equals(platform)){
             // n 是「返回多少条曲目摘要」，n=1 会让歌单只剩一首；取全量（上限 1000）。
             JSONObject response=get(platform,"/api/v6/playlist/detail?id="+id+"&n=1000&s=0",session,4*1024*1024);
+            Diagnostics.log("playlist","请求歌单 id="+id+" n=1000");
             JSONObject list=response.optJSONObject("playlist");
             if(list==null)throw new IOException("网易云没有返回该歌单，可能是私密或已删除。");
             JSONArray summaries=list.optJSONArray("tracks"), all=list.optJSONArray("trackIds");
@@ -98,6 +99,7 @@ final class PlatformCatalog {
                 if(songId(key))order.add(key);
             }
             int declared=list.optInt("trackCount",0);
+            Diagnostics.log("playlist","摘要 "+(summaries==null?0:summaries.length())+" trackIds "+(all==null?0:all.length())+" 声明 "+declared);
             // 有的歌单只回一条摘要、trackIds 也缺：退回官方 track/all 接口把整张歌单拉全。
             // 摘要可能只回 20 条（接口默认），少于歌单声明的总数就用 track/all 补齐。
             // 接口默认只回 20 条摘要；声明数缺失时也按「不超过 20 条」判定为可能被截断。

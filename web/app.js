@@ -437,7 +437,7 @@
     const playAll = action('play-list','播放全部',undefined,local?'secondary-btn':'primary-btn','player-play',list.tracks.length?'':'disabled');
     const scan = local ? routeLink('scan','扫描本机音乐','primary-btn','search') : '';
     const localTools = local ? `<div class="chips source-card local-tools">${routeLink('playlist/downloads','查看离线副本','chip','download')}${routeLink('playlist/recent','最近播放','chip','headphones')}${action('pick','手动导入','audio','chip','plus')}${data.hiddenLocal.length?action('restore-local','恢复隐藏歌曲',undefined,'chip'):''}</div>` : '';
-    return `<div class="playlist-page${selecting?' is-selecting':''}"><header class="subheader"><a href="#${back}" ${attrs('back',back)} class="icon-btn" aria-label="返回">${icon('chevron-left')}</a>${searchbar}${searchToggle}<button type="button" class="icon-btn" ${attrs('list-refresh')} aria-label="刷新歌单">${icon('repeat')}</button></header><main>
+    return `<div class="playlist-page${selecting?' is-selecting':''}"><header class="subheader"><a href="#${back}" ${attrs('back',back)} class="icon-btn" aria-label="返回">${icon('chevron-left')}</a>${searchbar}${searchToggle}</header><main>
       <section class="playlist-heading"><div class="playlist-summary">${list.glyph||(list.avatar&&!list.art&&!list.tracks[0]?.cover)?`<span class="playlist-art pl-art-icon ${list.avatar?'entity-avatar':''}">${icon(list.glyph||'user')}</span>`:img({cover:list.tracks[0]?.cover||list.art},`cover playlist-art${list.avatar?' entity-avatar':''}`,500)}<div class="grow"><p>${esc(list.source)}</p><h1>${esc(list.title)}</h1><p>${list.tracks.length} 首歌曲</p></div></div>
       ${list.desc ? `<p class="playlist-description">${esc(list.desc)}</p>` : ''}${hasTrial(list.tracks)&&!qishuiFull?`<p class="playlist-description">带「试听」标记的曲目来自汽水公开曲库，免登录只能听约 30–60 秒。启用支持汽水的 LX 音源后可整首播放。</p>`:''}<div class="playlist-actions${local?' playlist-local-actions':''}">${scan}${playAll}${extra}</div>${localTools}</section>
       <section class="tracklist" aria-label="歌单曲目"><div class="tracklist-head"><div><h2>歌曲</h2><p id="result-count" aria-live="polite"></p></div><div id="list-tools" class="playlist-tools"></div></div><p id="playlist-reorder-hint" class="playlist-reorder-hint" hidden></p><div id="list-results"></div></section></main></div>`;
@@ -1051,14 +1051,14 @@
     if (ring) ring.style.transform = distance ? `rotate(${Math.round(distance * 3)}deg)` : '';
     hint.classList.toggle('is-ready', Boolean(ready));
     hint.classList.toggle('is-visible', distance > 4);
-    const main = pullToRefresh.area && pullToRefresh.area.querySelector('main');
-    if (main) main.style.transform = distance ? `translateY(${distance * 0.5}px)` : '';
+    if (pullToRefresh.area) pullToRefresh.area.style.transform = distance ? `translateY(${distance}px)` : '';
   }
   function endPull() {
-    const main = pullToRefresh.area && pullToRefresh.area.querySelector('main');
-    if (main) main.style.transition = 'transform 220ms cubic-bezier(.2,.7,.2,1)';
-    if (main) main.style.transform = '';
-    setTimeout(() => { if (main) main.style.transition = ''; }, 260);
+    const area = pullToRefresh.area;
+    if (!area) return;
+    area.style.transition = 'transform 240ms cubic-bezier(.2,.7,.2,1)';
+    area.style.transform = '';
+    setTimeout(() => { area.style.transition = ''; }, 280);
   }
   function scrollTopAt(node, event) {
     let el = node;
@@ -1098,14 +1098,21 @@
     endPull();
     const target = refreshTarget();
     if (!shouldRefresh) { setPull(0, '', false); return; }
-    if (!target) { if (lastBrowseRequest) { requestPublic(lastBrowseRequest.kind, lastBrowseRequest.value, () => loadBrowse(lastBrowseId)); } else { setPull(0, '', false); return; } }
+    trace(`刷新触发 target=${target ? target.id : 'none'} last=${lastBrowseId || 'none'} req=${lastBrowseRequest ? lastBrowseRequest.kind : 'none'}`);
+    if (!target && !lastBrowseRequest) { setPull(0, '', false); toast('这个歌单没有可刷新的来源'); return; }
     trace(`松手刷新 dist=${Math.round(pullToRefresh.distance)} target=${target ? target.id : 'none'}`);
     pullToRefresh.busy = true;
     const hint = pullHint();
     hint.classList.add('is-loading', 'is-visible');
     hint.style.transform = 'translateY(24px)';
     hint.querySelector('.pull-label').textContent = '正在刷新…';
-    loadBrowse(target ? target.id : lastBrowseId);
+    if (target) {
+      // 直接把这次请求重发一遍，不依赖缓存里的 view 是否还挂着。
+      if (target.request) requestPublic(target.request.kind, target.request.value, () => loadBrowse(target.id));
+      else loadBrowse(target.id);
+    } else {
+      requestPublic(lastBrowseRequest.kind, lastBrowseRequest.value, () => loadBrowse(lastBrowseId));
+    }
     setTimeout(() => {
       pullToRefresh.busy = false;
       hint.classList.remove('is-loading', 'is-visible', 'is-ready');
