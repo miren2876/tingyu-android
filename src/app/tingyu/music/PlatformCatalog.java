@@ -107,6 +107,7 @@ final class PlatformCatalog {
         if(QQ.equals(platform))return QqMusic.detail(id,session,"",limit);
         if(KW.equals(platform))return PlatformBrowse.kuwoPlaylist(id,limit);
         if(KG.equals(platform))return KugouPlaylists.detail(id,limit);
+        if(MG.equals(platform))return PlatformBrowse.miguPlaylist(id,limit);
         if(!QS.equals(platform))throw new IOException("这个平台暂无可读取的公开歌单。");
         LinkedHashMap<String,Library.Track> rows=new LinkedHashMap<>();
         String cursor="", title="汽水歌单", cover="", sid=String.valueOf(System.currentTimeMillis());int total=0, omitted=0;

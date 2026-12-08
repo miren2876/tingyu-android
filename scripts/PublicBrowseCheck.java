@@ -25,6 +25,8 @@ public final class PublicBrowseCheck {
         check(kgCover!=null&&kgCover.track.json(false,false).optString("cover").startsWith("cover/"),"KuGou search row keeps its cover template");
         check(QqSignedSearch.sign("{\"a\":1}").equals("zzc7746109xq501htmv4ipz7c8owlxfpihjm1fd695c7"),"QQ request signature matches the desktop client");
         check(QqSignedSearch.sign("{\"comm\":{\"ct\":\"19\"},\"music.search.SearchCgiService\":{\"method\":\"DoSearchForQQMusicDesktop\"}}").equals("zzcbd62b5d4wji8ggkscniv3qzii6l3mlwxeb8f1d221"),"QQ signature over a realistic body");
+        check(MgSignedSearch.sign("陈奕迅","1700000000000").matches("[0-9a-f]{32}"),"MiGu signature is a lowercase md5");
+        check(!MgSignedSearch.sign("陈奕迅","1700000000000").equals(MgSignedSearch.sign("陈奕迅","1700000000001")),"MiGu signature binds the timestamp");
         JSONObject qqListRow=PlatformBrowse.qqListEntity(new JSONObject("{\"dissid\":\"2347518021\",\"dissname\":\"陈奕迅歌单\",\"song_count\":34,\"imgurl\":\"http://p.qpic.cn/music_cover/x/600\",\"creator\":{\"name\":\"龍十七\"}}"));
         check(qqListRow!=null&&qqListRow.optString("id").equals("2347518021")&&qqListRow.optString("kind").equals("playlist")&&qqListRow.optString("platform").equals("qq")&&qqListRow.optString("subtitle").contains("34 首"),"QQ playlist search row keeps id, cover and track count");
         check(PlatformBrowse.qqListEntity(new JSONObject("{\"dissid\":\"abc\",\"dissname\":\"x\"}"))==null,"reject a non-numeric QQ playlist id");
@@ -54,7 +56,7 @@ public final class PublicBrowseCheck {
                 check(b.tracks.stream().anyMatch(t->!ids.contains(t.id)),"second page contains a new song: "+code);
                 System.out.println("LIVE search "+code+": "+a.tracks.size()+" + "+b.tracks.size());
             }
-            for(String[] pair:new String[][]{{"kw","artists"},{"kw","lists"},{"kg","artists"},{"kg","lists"},{"mg","artists"},{"tx","artists"},{"tx","lists"}}){
+            for(String[] pair:new String[][]{{"kw","artists"},{"kw","lists"},{"kg","artists"},{"kg","lists"},{"mg","artists"},{"mg","lists"},{"tx","artists"},{"tx","lists"}}){
                 AudiusCatalog.Result r=PlatformBrowse.search(pair[0],pair[1],"陈奕迅",1);
                 check(r.entities.length()>0,"live "+pair[0]+" "+pair[1]+" search");
                 JSONObject first=r.entities.getJSONObject(0);
@@ -62,6 +64,11 @@ public final class PublicBrowseCheck {
                 check(first.optString("id").matches("[A-Za-z0-9_-]{1,64}"),"live entity id: "+pair[0]+" "+pair[1]);
                 System.out.println("LIVE "+pair[0]+" "+pair[1]+": "+r.entities.length()+" rows, cover="+!first.optString("artwork").isEmpty());
             }
+            String mgFound=PlatformBrowse.search("mg","lists","陈奕迅",1).entities.getJSONObject(0).optString("id");
+            AudiusCatalog.Result mgList=PlatformCatalog.detail(PlatformCatalog.MG,mgFound,"",60);
+            check(!mgList.tracks.isEmpty(),"open a playlist found through MiGu search");
+            check(mgList.tracks.get(0).json(false,false).optString("cover").startsWith("cover/"),"MiGu playlist tracks keep covers");
+            System.out.println("LIVE MiGu playlist: "+mgList.tracks.size()+" tracks, "+mgList.title);
             String qqFound=PlatformBrowse.search("tx","lists","陈奕迅",1).entities.getJSONObject(0).optString("id");
             check(!PlatformCatalog.detail(PlatformCatalog.QQ,qqFound,"",20).tracks.isEmpty(),"open a playlist found through QQ search");
             AudiusCatalog.Result kwList=PlatformCatalog.detail(PlatformCatalog.KW,"3704399205","",350);

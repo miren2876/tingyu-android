@@ -482,7 +482,7 @@
   const querySources=['all',...Object.keys(sourceCodes),'audius','local'];
   const recommendSources=['local','netease','qq','kuwo','kugou','qishui','audius'];
   const builtInSongSearch=['netease','qq','kuwo','kugou','migu'];
-  const builtInEntitySearch={artists:['netease','qq','kuwo','kugou','migu'],lists:['netease','qq','kuwo','kugou']};
+  const builtInEntitySearch={artists:['netease','qq','kuwo','kugou','migu'],lists:['netease','qq','kuwo','kugou','migu']};
   let searchSubmitted='', searchReturn=null, browseSeq=0;
   const browsePages=new Map();
   function choiceSheet(title,rows,current,choose,help=''){

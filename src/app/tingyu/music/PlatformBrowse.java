@@ -78,6 +78,10 @@ final class PlatformBrowse {
                 entities.put(entity(id,title,artists,PlatformCatalog.KG,cover,"酷狗 · "+row.optInt("songcount",row.optInt("songnum",0))+" 首"));
             }
             more=data!=null&&data.optInt("total")>page*ENTITY;
+        }else if("mg".equals(code)&&!artists){
+            entities=MgSignedSearch.playlists(query,page,ENTITY);
+            // The signed endpoint reports its own totals; keep paging while rows keep coming.
+            more=entities.length()>=ENTITY;
         }else if("mg".equals(code)&&artists){
             JSONObject body=new JSONObject(PublicHttps.get("https://app.u.nf.migu.cn/pc/resource/search/singer/v1.0?text="+q,Collections.singleton("app.u.nf.migu.cn"),1024*1024,"application/json").utf8());
             JSONArray rows=body.optJSONArray("data");
@@ -266,6 +270,35 @@ final class PlatformBrowse {
             if(tracks.size()==before||tracks.size()>=total&&total>0||rows.length()<50)break;
         }
         return new AudiusCatalog.Result(title,new ArrayList<>(tracks.values()),Math.max(omitted,total-tracks.size())).withCover(cover);
+    }
+    static AudiusCatalog.Result miguPlaylist(String id,int limit)throws IOException,JSONException{
+        if(!PlatformCatalog.trackId(PlatformCatalog.MG,id))throw new IOException("咪咕歌单 ID 无效。");
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        String title="咪咕歌单",cover="";int total=0;
+        try{
+            JSONObject info=new JSONObject(get("https://c.musicapp.migu.cn/MIGUM3.0/resource/playlist/v2.0?playlistId="+id,"https://m.music.migu.cn/",512*1024));
+            JSONObject data=info.optJSONObject("data");
+            if(data!=null){
+                title=Library.label(data.optString("title"),title,100);
+                JSONObject img=data.optJSONObject("imgItem");if(img!=null)cover=img.optString("img","");
+                total=data.optInt("musicNum",0);
+            }
+        }catch(IOException|JSONException ignored){}
+        for(int page=1;page<=30&&out.size()<limit;page++){
+            JSONObject body=new JSONObject(get("https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo="+page
+                +"&pageSize=30&playlistId="+id,"https://m.music.migu.cn/",2*1024*1024));
+            JSONObject data=body.optJSONObject("data");JSONArray rows=data==null?null:data.optJSONArray("songList");
+            if(rows==null||rows.length()==0)break;
+            total=Math.max(total,data.optInt("totalCount",0));
+            int before=out.size();
+            for(int i=0;i<rows.length()&&out.size()<limit;i++){
+                Hit hit=searchHit("mg",rows.optJSONObject(i));
+                if(hit!=null)out.putIfAbsent(hit.track.source,hit.track);
+            }
+            if(out.size()==before||rows.length()<30||(total>0&&out.size()>=total))break;
+        }
+        if(out.isEmpty())throw new IOException("咪咕没有返回该公开歌单的曲目。");
+        return new AudiusCatalog.Result(title,new ArrayList<>(out.values()),Math.max(0,total-out.size())).withCover(cover);
     }
     static AudiusCatalog.Result recommend(String kind)throws IOException,JSONException{
         LinkedHashMap<String,JSONObject> lists=new LinkedHashMap<>();
