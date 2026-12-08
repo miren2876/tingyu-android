@@ -705,12 +705,12 @@ final class PlatformAccounts {
                 .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
                 .put("preference_mode_request_count",1).put("current_mode_request_count",1));
         JSONObject reply;
-        String feedUrl="https://api.qishui.com/luna/feed/song-tab?aid=386088&app_name=luna&device_platform=android&version_name=19.1.0&version_code=19010000&channel=official&region=cn&geo_region=cn&os_region=cn";
+        String feedUrl="https://api.qishui.com/luna/pc/feed/song-tab?"+qsPcQuery()+"&version_name=3.5.2&version_code=30050200";
         if(!signerUrl().isEmpty()){
             java.util.Map<String,String> signed=signLuna(feedUrl,payload.toString(),value);
             Diagnostics.log("qishui-account","personal signed="+signed.keySet());
             reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
-                feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.8.0(467160162)",signed);
+                feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.5.2(432650163)",signed);
         }else{
             // 没有签名器：官方算法流要不到，就用账号数据 + 平台的相关推荐拼一条。
             return new AudiusCatalog.Result("汽水 · 按我的口味",localTaste(value,limit),0);
