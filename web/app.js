@@ -74,6 +74,7 @@
   let publicFeed={source:'',ready:false,busy:false,tracks:[],error:''}, dailyFeed={source:'',ready:false,busy:false,tracks:[],error:''};
   const publicRequests = new Map();
   let queueRows = [], queueKey = '';
+  let activeBrowseView = null;
   let queueBatch = false, queuePicked = new Set(), queueDrag = null;
   const names = () => M.tracksById([...byId.values()], playing.queue || []);
   const current = () => byId.get(playing.id) || catalog[0];
@@ -423,6 +424,7 @@
   const visible = () => M.filter(playlistQueue(), query);
   const picked = () => visible().filter(t=>selected.has(t.id)).map(t=>t.id);
   function playlist() {
+    activeBrowseView = browsePages.get(listId) || [...browsePages.values()].find(v => v && v.id === listId) || null;
     const list = getList(listId);
     const searchbar = searching ? `<label class="searchbox playlist-find">${icon('search',true)}<input id="list-query" type="search" maxlength="100" placeholder="搜索歌名、歌手" aria-label="在歌单中搜索" value="${esc(query)}"></label>` : `<span class="playlist-top-title">${esc(list.label)}</span>`;
     const searchToggle = searching ? action('list-search','取消',undefined,'icon-btn','','aria-label="取消搜索" aria-expanded="true"') : glyphButton('list-search','search','搜索歌单内歌曲',undefined,'','aria-expanded="false"');
@@ -1018,67 +1020,77 @@
     document.querySelectorAll('.q-row').forEach(r=>r.classList.remove('is-dragging','is-over'));
     if(to!==from){useNative(n=>n.queueEdit('move',from,to));refreshQueueSheet();}
   });
-  // 播放列表下拉刷新：平台歌单重新请求详情，本地歌单重读曲库。
-  const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null };
-  function refreshableList() {
+  // 播放列表下拉刷新：真实重新请求 + 位移动画 + 加载转圈。
+  const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null, area: null };
+  function refreshTarget() {
     if (page !== 'playlist') return null;
-    // 平台歌单的 view 用 key 存，键可能与 listId 不完全一致：两种都认。
-    if (![...browsePages.values()].some(v => v && v.request)) return { kind: 'list' };
-    const browse = browsePages.get(listId) || [...browsePages.values()].find(v => v && v.request && v.id === listId);
-    if (browse && browse.request) return { kind: 'browse' };
-    const list = getList(listId);
-    if (list && list.remote) return { kind: 'list' };
+    const view = activeBrowseView || browsePages.get(listId);
+    if (view && view.request) return view;
     return null;
-  }
-  function runListRefresh() {
-    const target = refreshableList();
-    if (!target) return false;
-    if (target.kind === 'browse') loadBrowse(listId);
-    else render();
-    return true;
   }
   function pullHint() {
     if (!pullToRefresh.hint) {
       pullToRefresh.hint = document.createElement('div');
       pullToRefresh.hint.className = 'pull-refresh';
-      pullToRefresh.hint.setAttribute('aria-live', 'polite');
+      pullToRefresh.hint.innerHTML = '<span class="pull-ring" aria-hidden="true"></span><span class="pull-label"></span>';
       document.body.appendChild(pullToRefresh.hint);
     }
     return pullToRefresh.hint;
   }
+  function setPull(distance, label, ready) {
+    const hint = pullHint();
+    hint.style.transform = `translateY(${distance}px)`;
+    hint.querySelector('.pull-label').textContent = label;
+    hint.classList.toggle('is-ready', Boolean(ready));
+    hint.classList.toggle('is-visible', distance > 4);
+    const main = pullToRefresh.area && pullToRefresh.area.querySelector('main');
+    if (main) main.style.transform = distance ? `translateY(${distance * 0.5}px)` : '';
+  }
+  function endPull() {
+    const main = pullToRefresh.area && pullToRefresh.area.querySelector('main');
+    if (main) main.style.transition = 'transform 220ms cubic-bezier(.2,.7,.2,1)';
+    if (main) main.style.transform = '';
+    setTimeout(() => { if (main) main.style.transition = ''; }, 260);
+  }
   document.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1 || pullToRefresh.busy || !refreshableList()) return;
-    // 歌单页自己是滚动容器，window 的 scrollTop 永远是 0，必须看它。
-    const area = e.target.closest?.('.playlist-page') || document.querySelector('.playlist-page');
+    if (e.touches.length !== 1 || pullToRefresh.busy) return;
+    const area = e.target.closest?.('.playlist-page');
     if (!area) return;
     const inner = area.querySelector('main') || area;
     const scroller = document.scrollingElement || document.documentElement;
     if ((inner.scrollTop || 0) > 0 || (scroller.scrollTop || 0) > 0) return;
+    if (!refreshTarget()) return;
+    pullToRefresh.area = area;
     pullToRefresh.startY = e.touches[0].clientY;
     pullToRefresh.distance = 0;
   }, { passive: true });
   document.addEventListener('touchmove', e => {
     if (pullToRefresh.startY === null) return;
     const dy = e.touches[0].clientY - pullToRefresh.startY;
-    pullToRefresh.distance = Math.max(0, Math.min(96, dy * 0.6));
-    if (pullToRefresh.distance > 8) {
-      const hint = pullHint();
-      hint.style.transform = `translateY(${pullToRefresh.distance}px)`;
-      hint.textContent = pullToRefresh.distance >= 56 ? '松开刷新' : '下拉刷新';
-      hint.classList.toggle('is-ready', pullToRefresh.distance >= 56);
+    pullToRefresh.distance = Math.max(0, Math.min(110, dy * 0.55));
+    if (pullToRefresh.distance > 4) {
+      setPull(pullToRefresh.distance, pullToRefresh.distance >= 60 ? '松开刷新' : '下拉刷新', pullToRefresh.distance >= 60);
     }
   }, { passive: true });
   document.addEventListener('touchend', () => {
     if (pullToRefresh.startY === null) return;
-    const shouldRefresh = pullToRefresh.distance >= 56;
-    pullToRefresh.startY = null; pullToRefresh.distance = 0;
-    if (pullToRefresh.hint) {
-      pullToRefresh.hint.style.transform = '';
-      pullToRefresh.hint.classList.remove('is-ready');
-      pullToRefresh.hint.textContent = '';
-    }
-    if (!shouldRefresh) return;
-    if (runListRefresh()) { pullToRefresh.busy = true; toast('正在刷新歌单…'); setTimeout(() => { pullToRefresh.busy = false; }, 1500); }
+    const shouldRefresh = pullToRefresh.distance >= 60;
+    pullToRefresh.startY = null;
+    pullToRefresh.distance = 0;
+    endPull();
+    const target = refreshTarget();
+    if (!shouldRefresh || !target) { setPull(0, '', false); return; }
+    pullToRefresh.busy = true;
+    const hint = pullHint();
+    hint.classList.add('is-loading', 'is-visible');
+    hint.style.transform = 'translateY(24px)';
+    hint.querySelector('.pull-label').textContent = '正在刷新…';
+    loadBrowse(target.id);
+    setTimeout(() => {
+      pullToRefresh.busy = false;
+      hint.classList.remove('is-loading', 'is-visible', 'is-ready');
+      hint.querySelector('.pull-label').textContent = '';
+    }, 1200);
   });
   window.addEventListener('popstate',locationRoute);
 
