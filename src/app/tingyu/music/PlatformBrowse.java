@@ -89,10 +89,28 @@ final class PlatformBrowse {
             }
         }else if("tx".equals(code)&&artists){
             entities=QqSignedSearch.artists(query,ENTITY);
+        }else if("tx".equals(code)&&!artists){
+            JSONObject body=new JSONObject(get("https://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no="+(page-1)+"&num_per_page="+ENTITY+"&format=json&query="+q+"&remoteplace=txt.yqq.playlist&inCharset=utf8&outCharset=utf-8","https://y.qq.com/portal/search.html",1024*1024));
+            JSONObject data=PlatformCatalog.obj(body,"data");JSONArray rows=data==null?null:data.optJSONArray("list");
+            for(int i=0;i<count(rows);i++){
+                JSONObject row=qqListEntity(rows.optJSONObject(i));
+                if(row!=null)entities.put(row);
+            }
+            more=data!=null&&data.optInt("sum")>page*ENTITY;
         }else throw new IOException(PlatformCatalog.name(kind(code))+"暂未提供公开的"+(artists?"歌手":"歌单")+"搜索。");
         return new AudiusCatalog.Result(Library.label(query,"",100),Collections.emptyList(),0,entities).withNext(more&&entities.length()>0?page+1:0);
     }
     private static final int ENTITY=24;
+    /** QQ's public songlist search returns the playlist id, cover and track count directly. */
+    static JSONObject qqListEntity(JSONObject row)throws JSONException{
+        if(row==null)return null;
+        String id=row.optString("dissid"),name=row.optString("dissname");
+        if(!QqMusic.playlistId(id)||name.trim().isEmpty())return null;
+        JSONObject creator=PlatformCatalog.obj(row,"creator");
+        String author=creator==null?"":creator.optString("name");
+        String subtitle="QQ 音乐 · "+row.optInt("song_count",0)+" 首"+(author.isEmpty()?"":" · "+Library.label(author,"",40));
+        return entity(id,name,false,PlatformCatalog.QQ,row.optString("imgurl"),subtitle);
+    }
     static JSONObject kwEntity(String row,boolean artist)throws JSONException{
         String id=field(row,"DC_TARGETID"),title=field(row,artist?"ARTIST":"name");
         if(!PlatformCatalog.songId(id)||title.isEmpty())return null;
