@@ -154,15 +154,24 @@ final class QishuiCar {
             try{
                 JSONObject parsed=new JSONObject(raw);
                 JSONArray list=parsed.optJSONArray("video_list");
-                String best="";int bestRate=-1;
+                // The list mixes renditions: the video one has no audio track, so playing it looks like
+                // "progress moves, no sound". Prefer an audio_mp4 rendition and only then fall back.
+                String audioPick="",anyPick="";int audioRate=-1;
                 for(int i=0;i<(list==null?0:list.length());i++){
                     JSONObject row=list.optJSONObject(i);if(row==null)continue;
                     String main=row.optString("main_url",row.optString("backup_url",""));
-                    int rate=row.optInt("br",row.optInt("bitrate",0));
                     if(main.isEmpty())continue;
-                    if(rate>bestRate){bestRate=rate;best=main;}
+                    if(anyPick.isEmpty())anyPick=main;
+                    boolean audio=main.contains("mime_type=audio")||main.contains("audio_mp4");
+                    if(!audio)continue;
+                    int rate=row.optInt("br",row.optInt("bitrate",0));
+                    if(rate>audioRate){audioRate=rate;audioPick=main;}
                 }
-                if(!best.isEmpty())return PlatformCatalog.artUrl(best);
+                String best=audioPick.isEmpty()?anyPick:audioPick;
+                if(!best.isEmpty()){
+                    Diagnostics.log("qishui-feed","audio="+(!audioPick.isEmpty())+" "+best.substring(0,Math.min(60,best.length())));
+                    return PlatformCatalog.artUrl(best);
+                }
             }catch(JSONException ignored){}
         }
         return "";
