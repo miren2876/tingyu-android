@@ -138,29 +138,36 @@ final class PlatformAccounts {
             catch(Exception e){if(sessionGone(e))invalidate(platform);}
         });
     }
-    /** 汽水核验：这条网关 GET/POST 行为不一致，两条都试并记录服务端状态。 */
+    /**
+     * 汽水核验：同一个会话在 /luna/pc/* 上是否被接受取决于客户端标识与请求方式，
+     * 一次把组合试完（UA × GET/POST），取第一个真的返回 my_info 的，其余记进日志。
+     */
     private JSONObject validateQishui(String value)throws Exception{
         String route="/luna/pc/me?aid=386088";
-        JSONObject profile=null;
-        String firstProblem="";
-        try{
-            JSONObject data=PlatformCatalog.get(PlatformCatalog.QS,route,value,512*1024);
-            profile=data.optJSONObject("my_info");
-            if(profile==null)profile=PlatformCatalog.obj(data.optJSONObject("data"),"my_info");
-            Diagnostics.log("qishui-login","me get status="+data.optString("status_code")+" profile="+(profile!=null));
-        }catch(Exception e){firstProblem=PublicHttps.message(e,"");Diagnostics.log("qishui-login","me get fail "+firstProblem);}
-        if(profile==null){
-            try{
-                JSONObject posted=PlatformCatalog.post(PlatformCatalog.QS,route,value,"{}",512*1024);
-                profile=posted.optJSONObject("my_info");
-                if(profile==null)profile=PlatformCatalog.obj(posted.optJSONObject("data"),"my_info");
-                Diagnostics.log("qishui-login","me post status="+posted.optString("status_code")+" profile="+(profile!=null));
-            }catch(Exception e){Diagnostics.log("qishui-login","me post fail "+PublicHttps.message(e,""));}
+        String[] agents={"LunaPC/3.0.0(290101097)","Luna/19.1.0 Android",null};
+        for(String agent:agents){
+            for(int verb=0;verb<2;verb++){
+                String label=(verb==0?"get":"post")+" ua="+(agent==null?"default":agent.split("[/(]")[0]);
+                try{
+                    JSONObject reply=verb==0
+                        ?PlatformCatalog.get(PlatformCatalog.QS,route,value,512*1024,agent)
+                        :PlatformCatalog.post(PlatformCatalog.QS,route,value,"{}",512*1024,agent);
+                    JSONObject profile=reply.optJSONObject("my_info");
+                    if(profile==null)profile=PlatformCatalog.obj(reply.optJSONObject("data"),"my_info");
+                    Diagnostics.log("qishui-login","me "+label+" status="+reply.optString("status_code")+" profile="+(profile!=null));
+                    if(profile!=null)return profileOf(profile);
+                }catch(Exception e){
+                    Diagnostics.log("qishui-login","me "+label+" fail "+PublicHttps.message(e,""));
+                }
+            }
         }
-        if(profile==null)throw new SessionGone(firstProblem.isEmpty()?"平台未确认登录，会话可能已失效。":firstProblem);
+        throw new SessionGone("平台未确认登录，会话可能已失效。");
+    }
+    private JSONObject profileOf(JSONObject profile)throws Exception{
         String id=profile.optString("uid",profile.optString("id"));
         if(!PlatformCatalog.songId(id))throw new SessionGone("平台未确认登录，会话可能已失效。");
-        return new JSONObject().put("id",id).put("nickname",Library.label(profile.optString("nickname"),PlatformCatalog.name(PlatformCatalog.QS)+"用户",40));
+        return new JSONObject().put("id",id)
+            .put("nickname",Library.label(profile.optString("nickname"),PlatformCatalog.name(PlatformCatalog.QS)+"用户",40));
     }
     private JSONObject validate(String platform,String value)throws Exception{
         if(PlatformCatalog.QQ.equals(platform))return QqMusic.profile(value);
@@ -220,6 +227,8 @@ final class PlatformAccounts {
         activity.runOnUiThread(()->{
             if(closed||activity.isFinishing()||nativeDialog!=null&&nativeDialog.isShowing())return;
             if(PlatformCatalog.QS.equals(platform)){
+                // 网页登录：在 WebView 里走一遍官方网页（含验证），再从 cookie jar 取会话。
+                if(website){openWebsite(platform);return;}
                 nativeDialog=QishuiLogin.show(activity,(cookie,done)->associateResult(platform,cookie,done),()->importLocal(PlatformCatalog.QS));
                 return;
             }
@@ -253,11 +262,13 @@ final class PlatformAccounts {
     static boolean loginHost(String platform,String host){
         if(host==null)return false;
         if(PlatformCatalog.QQ.equals(platform))return host.matches("(?i)y\\.qq\\.com|graph\\.qq\\.com|open\\.weixin\\.qq\\.com|(?:[a-z0-9-]+\\.)*ptlogin2?\\.qq\\.com");
+        if(PlatformCatalog.QS.equals(platform))return host.matches("(?i)(?:[a-z0-9-]+\\.)*(?:qishui|douyin|iesdouyin|snssdk|amemv)\\.com");
         return PlatformCatalog.WY.equals(platform)&&host.matches("(?i)(?:[a-z0-9-]+\\.)*(?:163|126|127)\\.(?:com|net)");
     }
     private void openWebsite(String platform){
         boolean qq=PlatformCatalog.QQ.equals(platform);
-        String address=qq?QqMusic.LOGIN:PlatformCatalog.WY_SITE+"/login";
+        boolean qs=PlatformCatalog.QS.equals(platform);
+        String address=qq?QqMusic.LOGIN:qs?"https://music.douyin.com/":PlatformCatalog.WY_SITE+"/login";
         Dialog box=new Dialog(activity,android.R.style.Theme_Material_Light_NoActionBar);nativeDialog=box;
         LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(Color.WHITE);
         LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证登录");bar.addView(close);bar.addView(verify);layout.addView(bar);
@@ -279,6 +290,17 @@ final class PlatformAccounts {
         close.setOnClickListener(v->box.dismiss());
         verify.setOnClickListener(v->{
             String cookie=empty(webCookies.getCookie(address));
+            if(qs){
+                // 会话可能落在任一个域上，把几个都拼起来再交给平台判断。
+                StringBuilder all=new StringBuilder(cookie);
+                for(String url:new String[]{"https://api.qishui.com/","https://www.qishui.com/","https://qishui.com/","https://www.douyin.com/"}){
+                    String more=webCookies.getCookie(url);
+                    if(more==null||more.isEmpty()||all.indexOf(more)>=0)continue;
+                    if(all.length()>0)all.append("; ");
+                    all.append(more);
+                }
+                cookie=all.toString();
+            }
             if(!hasSession(platform,cookie)){
                 Toast.makeText(activity,"请先在平台网页完成登录，再点「验证登录」。",Toast.LENGTH_LONG).show();return;
             }

@@ -433,8 +433,11 @@ final class PlatformCatalog {
     static final class Rejected extends IOException{Rejected(String message){super(message);}}
     static String enc(String text)throws IOException{return URLEncoder.encode(text,"UTF-8");}
     static JSONObject post(String platform,String route,String session,String body,int max)throws IOException,JSONException{
+        return post(platform,route,session,body,max,null);
+    }
+    static JSONObject post(String platform,String route,String session,String body,int max,String userAgent)throws IOException,JSONException{
         if(!accountPlatform(platform)||route==null||!route.startsWith("/luna/"))throw new IOException("平台请求类型无效。");
-        HttpsURLConnection c=connection(URI.create(site(platform)+route),"application/json",session);
+        HttpsURLConnection c=connection(URI.create(site(platform)+route),"application/json",session,userAgent);
         try{
             c.setRequestMethod("POST");
             c.setDoOutput(true);
@@ -449,9 +452,12 @@ final class PlatformCatalog {
         }finally{c.disconnect();}
     }
     static JSONObject get(String platform,String route,String session,int max)throws IOException,JSONException{
+        return get(platform,route,session,max,null);
+    }
+    static JSONObject get(String platform,String route,String session,int max,String userAgent)throws IOException,JSONException{
         if(!accountPlatform(platform)||route==null||!route.startsWith("/api/")&&!route.startsWith("/luna/"))throw new IOException("平台请求类型无效。");
         URI uri=URI.create(site(platform)+route);
-        HttpsURLConnection c=connection(uri,"application/json",session);
+        HttpsURLConnection c=connection(uri,"application/json",session,userAgent);
         try{
             int code=c.getResponseCode();
             if(code==401||code==403)throw new Rejected("平台拒绝访问，可能需要重新登录或该资源不可读取。");
@@ -460,9 +466,13 @@ final class PlatformCatalog {
         }finally{c.disconnect();}
     }
     private static HttpsURLConnection connection(URI uri,String accept,String session)throws IOException{
+        return connection(uri,accept,session,null);
+    }
+    private static HttpsURLConnection connection(URI uri,String accept,String session,String userAgent)throws IOException{
         HttpsURLConnection c=(HttpsURLConnection)uri.toURL().openConnection();
         c.setUseCaches(false);c.setInstanceFollowRedirects(false);c.setConnectTimeout(6500);c.setReadTimeout(8500);
-        c.setRequestProperty("Accept",accept);c.setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 14) Tingyu/0.1.5");
+        String ua=userAgent==null||userAgent.isEmpty()?"Mozilla/5.0 (Linux; Android 14) Tingyu/0.1.5":userAgent;
+        c.setRequestProperty("Accept",accept);c.setRequestProperty("User-Agent",ua);
         if(session!=null&&!session.isEmpty())c.setRequestProperty("Cookie",session);
         return c;
     }

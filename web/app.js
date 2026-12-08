@@ -949,18 +949,19 @@
         :verified?`${mobile?'手机扫码已核验':'已验证'} · ${row.nickname||'平台已返回本人资料'}`:stored?'已保存会话 · 待验证':'未保存会话';
       const read=verified?action('account-playlists',legacy?'读取旧会话歌单':'读取我的歌单',id,'primary-btn','music'):'';
       const start=qq&&(!mobile||!verified)?action('account-website','手机扫码授权',id,'primary-btn','user')
-        :car&&!verified?action('account-website','扫码登录',id,'primary-btn','user')
+        :car&&!verified?action('account-login','扫码登录',id,'primary-btn','user')
         :id==='netease'&&!verified?action('account-website','扫码或网页登录',id,'primary-btn','user'):'';
       const primary=start+read;
       const badgeState=mobile&&verified?'手机端已连接':qq&&legacy&&stored?'旧网页会话':verified?'已连接':stored?'待验证':'未连接';
       const paste=id==='netease'&&!verified?action('account-login','粘贴已有会话',id,'secondary-btn','user'):'';
+      const webLogin=car&&!verified?action('account-website','网页登录',id,'secondary-btn','user'):'';
       const refresh=stored&&!verified?action('account-refresh','重新验证',id,'secondary-btn'):'';
       const disconnect=stored?action('account-disconnect','断开关联',id,'text-link'):'';
       const mine=car&&verified?action('account-tracks','我喜欢的','qishui:liked','secondary-btn')+action('account-tracks','最近播放','qishui:recent','secondary-btn'):'';
       const feed=car?action('qishui-modes','默认模式','','secondary-btn'):'';
       const synced=(data.platformLists?.[id]||[]).length;
       const badge={netease:'云',qq:'QQ',qishui:'汽'}[id];
-      return `<article class="utility-card"><div class="card-top"><span class="format-badge${id==='qishui'?' neutral':''}">${badge}</span><div class="grow"><h2>${esc(providerNames[id])}</h2><p>${esc(caption)}</p></div><span class="status-pill${verified?' good':''}">${esc(badgeState)}</span></div><div class="connection-summary"><span>最近同步：${synced?`已同步 ${synced} 个歌单`:'尚未同步'}</span></div><div class="utility-actions">${primary}${feed}${mine}${paste}${refresh}${disconnect}</div>${verified?'':`<ol class="account-steps">${accountSteps[id].map(step=>`<li>${esc(step)}</li>`).join('')}</ol>`}</article>`;
+      return `<article class="utility-card"><div class="card-top"><span class="format-badge${id==='qishui'?' neutral':''}">${badge}</span><div class="grow"><h2>${esc(providerNames[id])}</h2><p>${esc(caption)}</p></div><span class="status-pill${verified?' good':''}">${esc(badgeState)}</span></div><div class="connection-summary"><span>最近同步：${synced?`已同步 ${synced} 个歌单`:'尚未同步'}</span></div><div class="utility-actions">${primary}${webLogin}${feed}${mine}${paste}${refresh}${disconnect}</div>${verified?'':`<ol class="account-steps">${accountSteps[id].map(step=>`<li>${esc(step)}</li>`).join('')}</ol>`}</article>`;
     }).join('');
     return utility('平台账号','「已保存会话」和「已验证」是两件事：后者要平台返回本人资料。','library',`${rows}<div class="surface">${group('sync','导入歌单','公开歌单、歌手页都不需要登录','plus')}</div>`);
   }
