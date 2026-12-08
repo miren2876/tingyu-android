@@ -48,6 +48,8 @@ final class SourcePlugins {
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static SourcePlugins instance;
     private final SharedPreferences prefs;
+    /** 播放失败降档重试时指定的档位；空表示按设置走。 */
+    private volatile String forcedQuality="";
     private final Library library;
     private final SourceSandbox sandbox;
     private final Context context;
@@ -130,7 +132,10 @@ final class SourcePlugins {
     private static void markDead(String platform){
         if(platform!=null&&!platform.isEmpty())DEAD.put(platform,System.currentTimeMillis()+5*60*1000L);
     }
-    boolean resolveEnabled(Library.Track track,Resolved complete){
+    boolean resolveEnabled(Library.Track track,Resolved complete){ return resolveEnabled(track,"",complete); }
+    /** forced 非空表示这次必须用指定档位（播放失败后降档重试用）。 */
+    boolean resolveEnabled(Library.Track track,String forced,Resolved complete){
+        forcedQuality=forced==null?"":forced;
         String id=enabled(),key=lxPlatform(track.kind);
         if(id.isEmpty()||key.isEmpty()||!PlatformCatalog.songId(track.source))return false;
         try{
@@ -250,6 +255,11 @@ private String chooseQuality(JSONObject selected){
             if(!q.isEmpty())have.add(q);
         }
         String fallback=selected==null?"128k":selected.optString("quality","128k");
+        String forced=forcedQuality;
+        if(forced!=null&&!forced.isEmpty()){
+            if(have.isEmpty()||have.contains(forced))return forced;
+            return fallback;
+        }
         // 自动：从脚本声明的首选（通常最高档）开始，worker 会逐级往下降直到能出流。
         if("auto".equals(mode))return fallback==null||fallback.isEmpty()?"128k":fallback;
         String want="standard".equals(mode)?"128k":"medium".equals(mode)?"192k":"high".equals(mode)?"320k":"flac".equals(mode)?"flac":"";

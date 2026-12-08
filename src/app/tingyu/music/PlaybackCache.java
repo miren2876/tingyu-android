@@ -45,6 +45,9 @@ final class PlaybackCache {
         return files == null ? 0 : files.length;
     }
 
+    /** 缓存文件坏了或地址失效时删掉它，让下次重新联网取。 */
+    void remove(String id) { if (id != null) file(id).delete(); }
+
     void clear() {
         File[] files = dir().listFiles();
         if (files != null) for (File file : files) file.delete();

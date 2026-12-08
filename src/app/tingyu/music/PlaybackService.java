@@ -93,6 +93,10 @@ public final class PlaybackService extends Service {
     private android.graphics.Bitmap trackArtwork;
     private int index = -1, duration, position, consecutiveFailures;
     private boolean preparedCache;
+    /** 播放失败降档重试用：非空表示本次强制用该档位。 */
+    private String forceQuality = "";
+    private int downgrades = 0;
+    private boolean retrying = false;
     private String status = "idle", error = "", notice = "";
     private PlaybackMode mode = PlaybackMode.ALL;
     private boolean prepared, wantsPlay, hasFocus, resumeOnGain, foreground, radio;
@@ -217,6 +221,8 @@ public final class PlaybackService extends Service {
         playbackSources.cancelPlayback();releasePlayer();
         handler.removeCallbacks(prepareGuard);
         stage = PlatformCatalog.isReference(track) ? "resolve" : "";
+        if (!retrying) { downgrades = 0; forceQuality = ""; }
+        retrying = false;
         index = next; position = 0; duration = track.duration; wantsPlay = true; resumeOnGain = false;
         error = ""; notice = ""; status = "loading";
         MediaPlayer fresh=new MediaPlayer();
@@ -236,7 +242,7 @@ public final class PlaybackService extends Service {
         }
         // An enabled script source tries first; when it yields no usable URL the platform's own address is
         // still fetched (even if only a trial clip), so a failing script never leaves the user with silence.
-        if(playbackSources.resolveEnabled(track,(grant,headers,reason)->handler.post(()->{
+        if(playbackSources.resolveEnabled(track,forceQuality,(grant,headers,reason)->handler.post(()->{
             if(player!=fresh||active!=this)return;
             if(!grant.isEmpty()){prepare(fresh,track,grant,headers);return;}
             platformMedia(fresh,track,reason);
@@ -291,13 +297,28 @@ public final class PlaybackService extends Service {
                 handler.removeCallbacks(prepareGuard);
                 stage="";
                 prepared = true; duration = Math.max(0, p.getDuration());
+                downgrades = 0; forceQuality = "";
                 if (wantsPlay) resume(); else { status = "paused"; changed(); }
             });
             fresh.setOnCompletionListener(p -> { if (p == player) step(1, true); });
             fresh.setOnErrorListener((p, what, extra) -> {
                 if (p == player) {
                     handler.removeCallbacks(prepareGuard);
-                    failedTrack(track.kind.matches("url|audius|script|netease|qishui") ? "无法播放在线音源，请检查链接、账号状态和网络。" : "无法播放文件，请重新选择或检查格式。");
+                    boolean online = track.kind.matches("url|audius|script|netease|qishui");
+                    // 本地副本坏了先删掉，免得下次还用它。
+                    if (PlaybackCache.get(PlaybackService.this).has(track.id)) {
+                        PlaybackCache.get(PlaybackService.this).remove(track.id);
+                    }
+                    // 在线取流失败就降档再试：320k → 128k，两次为止。
+                    if (online && downgrades < 2) {
+                        downgrades++;
+                        forceQuality = downgrades == 1 ? "320k" : "128k";
+                        retrying = true;
+                        Diagnostics.log("play", "× 播放失败，降到 " + forceQuality + " 重试");
+                        open(index);
+                        return true;
+                    }
+                    failedTrack(online ? "无法播放在线音源，请检查链接、账号状态和网络。" : "无法播放文件，请重新选择或检查格式。");
                 }
                 return true;
             });
