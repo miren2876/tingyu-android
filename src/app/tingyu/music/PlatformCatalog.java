@@ -165,6 +165,10 @@ final class PlatformCatalog {
             if(rows.isEmpty())throw new IOException("网易云没有返回可读取的曲目，请稍后重试。");
             int total=Math.max(list.optInt("trackCount",0),all==null?loaded.size():all.length());
             Diagnostics.log("playlist","载入 "+rows.size()+" 首 / 声明 "+total+" (摘要 "+(summaries==null?0:summaries.length())+" trackIds "+(all==null?0:all.length())+")");
+            if(rows.size()<=1){
+                String raw=response.toString();
+                Diagnostics.log("playlist","响应片段 "+(raw.length()>320?raw.substring(0,320)+"…":raw));
+            }
             return new AudiusCatalog.Result(Library.label(list.optString("name"),"网易云歌单",100),rows,Math.max(0,total-rows.size())).withCover(list.optString("coverImgUrl"));
         }
         LinkedHashMap<String,Library.Track> rows=new LinkedHashMap<>();
