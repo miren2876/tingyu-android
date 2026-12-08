@@ -105,15 +105,42 @@ final class PlatformCatalog {
                 final String sessionArg=session;
                 pending.add(DETAIL_POOL.submit(() -> get(platform,"/api/song/detail?ids="+enc(ids),sessionArg,4*1024*1024).optJSONArray("songs")));
             }
+            int failedBatches=0;
             for(java.util.concurrent.Future<JSONArray> future:pending){
-                JSONArray batch;
+                JSONArray batch=null;
+                // 某一批详情取不到不该让整个歌单失败：先记下来，能读多少显示多少。
                 try{batch=future.get();}
-                catch(java.util.concurrent.ExecutionException e){throw new IOException("网易云未返回完整曲目详情，请重试。");}
-                catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("读取歌单已中断。");}
-                if(batch==null)throw new IOException("网易云未返回完整曲目详情，请重试。");
+                catch(java.util.concurrent.ExecutionException e){failedBatches++;
+                    Throwable cause=e.getCause();
+                    Diagnostics.log("playlist","详情批失败: "+(cause==null?e.toString():cause.getMessage()));
+                }
+                catch(InterruptedException e){Thread.currentThread().interrupt();break;}
+                if(batch==null)continue;
                 for(int i=0;i<batch.length();i++){Library.Track t=track(platform,batch.optJSONObject(i));if(t!=null)loaded.put(t.source,t);}
             }
+            if(failedBatches>0)Diagnostics.log("playlist","网易云歌单有 "+failedBatches+" 批详情失败，已用摘要兜底");
+            // 并发批失败通常是限流，改成串行补一次，能补多少补多少。
+            if(failedBatches>0){
+                for(int start=0;start<missing.size();start+=40){
+                    List<String> chunk=new ArrayList<>();
+                    for(int i=start;i<Math.min(missing.size(),start+40);i++){String key=missing.get(i);if(!loaded.containsKey(key))chunk.add(key);}
+                    if(chunk.isEmpty())continue;
+                    try{
+                        JSONArray batch2=get(platform,"/api/song/detail?ids="+enc("["+String.join(",",chunk)+"]"),session,4*1024*1024).optJSONArray("songs");
+                        if(batch2!=null)for(int i=0;i<batch2.length();i++){Library.Track t=track(platform,batch2.optJSONObject(i));if(t!=null)loaded.put(t.source,t);}
+                    }catch(Exception e){
+                        Diagnostics.log("playlist","详情串行补取失败: "+e.getMessage());
+                        break;
+                    }
+                }
+            }
+            // 详情补全失败的曲目，退回歌单自带的摘要行（通常也带歌名、歌手、封面）。
+            for(int i=0;summaries!=null&&i<summaries.length();i++){
+                Library.Track t=track(platform,summaries.optJSONObject(i));
+                if(t!=null&&!loaded.containsKey(t.source))loaded.put(t.source,t);
+            }
             List<Library.Track> rows=new ArrayList<>();for(String key:order)if(loaded.containsKey(key))rows.add(loaded.get(key));
+            if(rows.isEmpty())throw new IOException("网易云没有返回可读取的曲目，请稍后重试。");
             int total=Math.max(list.optInt("trackCount",0),all==null?loaded.size():all.length());
             return new AudiusCatalog.Result(Library.label(list.optString("name"),"网易云歌单",100),rows,Math.max(0,total-rows.size())).withCover(list.optString("coverImgUrl"));
         }
