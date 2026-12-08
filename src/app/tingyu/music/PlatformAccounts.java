@@ -632,14 +632,15 @@ final class PlatformAccounts {
             .putString("token",Library.label(token.trim(),"",200)).apply();
     }
     /**
-     * 问签名器要一组签名头。契约见 libresoda docs/SIGNER-SERVICE.md：
-     * 汽水的应用签名覆盖「URL + 这次请求的全部请求头」，所以必须把即将发送的头交过去，
-     * 回包里的头再原样写回真实请求。
+     * 问签名器要一组签名头。支持两种服务：
+     *  - 自带契约（本机 signer.cjs）：{"url","method","body","headers"} → {"ok","headers"}
+     *  - openhongguo（unidbg 跑安卓 libmetasec_ml.so）：{"url","body_hex"} → {"headers"}
+     * 汽水签名覆盖「URL + 请求头」，所以必须把即将发送的头交给第一类服务；第二类只吃 URL 与 body。
      */
     private java.util.Map<String,String> signLuna(String url,String body,String cookie)throws Exception{
         String endpoint=signerUrl().trim();
         if(endpoint.isEmpty())throw new IOException("还没有配置签名器地址。");
-        String agent="LunaPC/3.8.0(467160162)";
+        String agent="LunaPC/3.5.2(432650163)";
         java.util.Map<String,String> sent=new java.util.LinkedHashMap<>();
         sent.put("User-Agent",agent);
         sent.put("Content-Type","application/json; charset=utf-8");
@@ -648,26 +649,35 @@ final class PlatformAccounts {
         sent.put("x-luna-background-type","foreground");
         sent.put("x-luna-is-background-req","0");
         sent.put("x-luna-is-local-user","1");
-        JSONObject headerPayload=new JSONObject();
-        for(java.util.Map.Entry<String,String> e:sent.entrySet())headerPayload.put(e.getKey(),e.getValue());
-        JSONObject request=new JSONObject()
-            .put("url",url).put("method","POST").put("body",body)
-            .put("ts_ms",System.currentTimeMillis()).put("headers",headerPayload);
+        boolean openhongguo=endpoint.contains("/feature-hash");
+        JSONObject request=new JSONObject();
+        if(openhongguo){
+            request.put("url",url);
+            if(body!=null&&!body.isEmpty())request.put("body_hex",hexOf(body));
+        }else{
+            JSONObject headerPayload=new JSONObject();
+            for(java.util.Map.Entry<String,String> e:sent.entrySet())headerPayload.put(e.getKey(),e.getValue());
+            request.put("url",url).put("method","POST").put("body",body==null?"":body)
+                .put("ts_ms",System.currentTimeMillis()).put("headers",headerPayload);
+        }
         java.net.HttpURLConnection conn=(java.net.HttpURLConnection)java.net.URI.create(endpoint).toURL().openConnection();
-        conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(15000);
+        conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(25000);
         conn.setRequestMethod("POST");conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
-        String token=signerToken();
-        if(!token.isEmpty())conn.setRequestProperty("Authorization","Bearer "+token);
+        String token=signerToken().trim();
+        if(!token.isEmpty()){
+            conn.setRequestProperty("Authorization","Bearer "+token);
+            conn.setRequestProperty("X-Signer-Token",token);
+        }
         byte[] payload=request.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         conn.setFixedLengthStreamingMode(payload.length);
         try(java.io.OutputStream stream=conn.getOutputStream()){stream.write(payload);}
         int code=conn.getResponseCode();
-        if(code!=200)throw new IOException("签名器返回 HTTP "+code+"。");
         String text;
-        try(java.io.InputStream in=conn.getInputStream()){
-            text=new String(LyricsLookup.readBounded(in,256*1024),java.nio.charset.StandardCharsets.UTF_8);
+        try(java.io.InputStream in=code>=200&&code<300?conn.getInputStream():conn.getErrorStream()){
+            text=in==null?"":new String(LyricsLookup.readBounded(in,256*1024),java.nio.charset.StandardCharsets.UTF_8);
         }finally{conn.disconnect();}
+        if(code!=200)throw new IOException("签名器返回 HTTP "+code+(text.isEmpty()?"":"："+Library.label(text,"",160)));
         JSONObject root=new JSONObject(text);
         if(root.has("ok")&&!root.optBoolean("ok")){
             throw new IOException("签名器拒绝签名："+root.optString("error",root.optString("message","未知原因")));
@@ -679,7 +689,9 @@ final class PlatformAccounts {
             while(keys.hasNext()){
                 String key=keys.next();
                 String value=headers.optString(key);
-                if(!key.isEmpty()&&!value.isEmpty()&&!"Cookie".equalsIgnoreCase(key))out.put(key,value);
+                if(key.isEmpty()||value.isEmpty()||"Cookie".equalsIgnoreCase(key))continue;
+                if("X-Neptune".equalsIgnoreCase(key))continue;
+                out.put(key,value);
             }
         }
         boolean signed=false;
@@ -688,6 +700,11 @@ final class PlatformAccounts {
                 if(key.equalsIgnoreCase(name)&&!out.get(key).isEmpty())signed=true;
         if(!signed)throw new IOException("签名器没有返回签名头。");
         return out;
+    }
+    private static String hexOf(String text){
+        StringBuilder out=new StringBuilder();
+        for(byte b:text.getBytes(java.nio.charset.StandardCharsets.UTF_8))out.append(String.format("%02x",b));
+        return out.toString();
     }
     private static String md5Upper(String text){
         try{
