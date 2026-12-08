@@ -112,7 +112,7 @@ final class QishuiLogin {
                                     }catch(org.json.JSONException e){decision=null;}
                                 }
                             }
-                            if(decision!=null){
+                            if(decision!=null&&decision.optString("url","").startsWith("http")){
                                 status.setText("汽水要求二次验证，请在下面的窗口里完成。");
                                 QishuiVerify.show(activity,decision,general==null?new JSONObject():general,(ok,message)->{
                                     if(ok)poll(run,attempt);
@@ -224,7 +224,13 @@ final class QishuiLogin {
         private String token="";private boolean frontier;
         Passport(SharedPreferences device){
             deviceId=installNumber(device,"device",16);installId=installNumber(device,"install",15);
-            byte[] key=new byte[88];RANDOM.nextBytes(key);correlator=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)+"==";
+            String saved=device.getString("msToken","");
+        if(saved.length()<80||!saved.matches("[A-Za-z0-9_-]+")){
+            byte[] key=new byte[88];RANDOM.nextBytes(key);
+            saved=java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key);
+            device.edit().putString("msToken",saved).apply();
+        }
+        correlator=saved;
         }
         private static String installNumber(SharedPreferences prefs,String key,int length){
             String value=prefs.getString(key,"");
