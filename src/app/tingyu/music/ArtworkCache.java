@@ -18,21 +18,27 @@ final class ArtworkCache {
         @Override protected int sizeOf(String key,byte[] data) { return Math.max(1024,data.length); }
     };
     private static ArtworkCache shared;
+    /** 失败结果的冷却时间：冷启动那批请求失败过不能永久当作没有封面。 */
+    private static final java.util.Map<String,Long> EMPTY_AT=new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long EMPTY_TTL_MS=20_000L;
+    /** 一屏几百张封面同时打平台接口会被限流，这里限制同时进行的数量。 */
+    private static final java.util.concurrent.Semaphore GATE=new java.util.concurrent.Semaphore(6);
     private ArtworkCache(Context context) { this.context=context.getApplicationContext(); }
     static synchronized ArtworkCache get(Context context){if(shared==null)shared=new ArtworkCache(context);return shared;}
     Bitmap thumbnail(Library.Track track){byte[] bytes=load(track);return bytes==null||bytes.length==0?null:BitmapFactory.decodeByteArray(bytes,0,bytes.length);}
     /** 封面按「曲目 + 封面地址」落盘，进程重启后第一帧就能显示，不必先看到占位图。 */
     private static final java.util.concurrent.Executor DISK=java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.io.File coverDir(){return new java.io.File(context.getFilesDir(),"covers");}
-    private java.io.File diskFor(Library.Track t){
+    private java.io.File diskForKey(String key){
         try{
             java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
-            byte[] digest=md.digest((t.id+"|"+(t.artwork==null?"":t.artwork)).getBytes("UTF-8"));
+            byte[] digest=md.digest(key.getBytes("UTF-8"));
             StringBuilder name=new StringBuilder();
             for(int i=0;i<12;i++)name.append(String.format(java.util.Locale.ROOT,"%02x",digest[i]&255));
             return new java.io.File(coverDir(),name+".img");
         }catch(Exception e){return null;}
     }
+    private java.io.File diskFor(Library.Track t){ return diskForKey(t.id+"|"+(t.artwork==null?"":t.artwork)); }
     long diskBytes(){
         long total=0;
         java.io.File[] files=coverDir().listFiles();
@@ -49,6 +55,11 @@ final class ArtworkCache {
         if (track != null) {
             String key = track.id + ':' + track.artwork.hashCode();
             cover = cache.get(key);
+            if (cover != null && cover.length == 0) {
+                Long failedAt = EMPTY_AT.get(key);
+                if (failedAt != null && System.currentTimeMillis() - failedAt < EMPTY_TTL_MS) return cover;
+                cache.remove(key); EMPTY_AT.remove(key); cover = null;
+            }
             if (cover == null) {
                 java.io.File saved = diskFor(track);
                 if (saved != null && saved.isFile() && saved.length() > 0) {
@@ -57,8 +68,11 @@ final class ArtworkCache {
                 }
                 if (cover == null) {
                     try {
-                        cover = fromTrack(track);
-                        cache.put(key,cover==null?NONE:cover);
+                        boolean entered = false;
+                        try { entered = GATE.tryAcquire(3, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                        try { cover = fromTrack(track); } finally { if (entered) GATE.release(); }
+                        if (cover == null) { cache.put(key, NONE); EMPTY_AT.put(key, System.currentTimeMillis()); }
+                        else { cache.put(key, cover); EMPTY_AT.remove(key); }
                         if (cover != null && cover.length > 0 && saved != null) {
                             final byte[] data = cover;
                             final java.io.File target = saved;
@@ -114,13 +128,28 @@ final class ArtworkCache {
         if(url==null||url.isEmpty())return render(null);
         String key="u:"+url;
         byte[] bytes=cache.get(key);
+        if(bytes!=null&&bytes.length==0){
+            Long failedAt=EMPTY_AT.get(key);
+            if(failedAt!=null&&System.currentTimeMillis()-failedAt<EMPTY_TTL_MS)return render(bytes);
+            cache.remove(key);EMPTY_AT.remove(key);bytes=null;
+        }
+        java.io.File saved=diskForKey(key);
+        if(bytes==null&&saved!=null&&saved.isFile()&&saved.length()>0){
+            try{bytes=java.nio.file.Files.readAllBytes(saved.toPath());cache.put(key,bytes);}catch(Exception ignored){bytes=null;}
+        }
         if(bytes==null){
-            // 冷启动并发抓图时第一批常常超时；重试一次再判定失败，否则前几张会一直是占位图。
             for(int attempt=0;attempt<2&&(bytes==null||bytes.length==0);attempt++){
                 try{bytes=normalize(PublicHttps.get(url,null,3*1024*1024,"image/*").bytes);}
                 catch(Exception ignored){bytes=null;}
             }
-            cache.put(key,bytes==null?NONE:bytes);
+            if(bytes==null||bytes.length==0){cache.put(key,NONE);EMPTY_AT.put(key,System.currentTimeMillis());}
+            else{
+                cache.put(key,bytes);EMPTY_AT.remove(key);
+                if(saved!=null){
+                    final byte[] data=bytes;final java.io.File target=saved;
+                    DISK.execute(()->{try{java.io.File dir=target.getParentFile();if(dir!=null&&!dir.isDirectory())dir.mkdirs();java.nio.file.Files.write(target.toPath(),data);}catch(Exception ignored){}});
+                }
+            }
         }
         return render(bytes);
     }
