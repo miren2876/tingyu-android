@@ -671,7 +671,9 @@ final class PlatformAccounts {
             }
         }
         boolean signed=false;
-        for(String name:new String[]{"x-helios","x-medusa"})if(out.containsKey(name))signed=true;
+        for(String name:new String[]{"x-helios","x-medusa"})
+            for(String key:out.keySet())
+                if(key.equalsIgnoreCase(name)&&!out.get(key).isEmpty())signed=true;
         if(!signed)throw new IOException("签名器没有返回签名头。");
         return out;
     }
