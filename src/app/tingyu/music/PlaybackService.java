@@ -183,7 +183,8 @@ public final class PlaybackService extends Service {
 
     /** op=move(a→b) / remove(a)。正在播放的那首不允许删，避免播放中与队列脱节。 */
     private void edit(String op, int a, int b) {
-        if (a < 0 || a >= queue.size()) return;
+        Diagnostics.log("queue", "队列操作 " + op + " a=" + a + " b=" + b + " size=" + queue.size());
+        if (a < 0 || (a >= queue.size() && !"clear".equals(op))) return;
         if ("move".equals(op)) {
             if (b < 0 || b >= queue.size() || a == b) return;
             String item = queue.remove(a);

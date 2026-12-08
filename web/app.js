@@ -1016,7 +1016,7 @@
     if(!queueDrag)return;
     const {from,to}=queueDrag;queueDrag=null;
     document.querySelectorAll('.q-row').forEach(r=>r.classList.remove('is-dragging','is-over'));
-    if(to!==from){useNative(n=>n.queueEdit('move',from,to));setTimeout(()=>queue(),150);}
+    if(to!==from){useNative(n=>n.queueEdit('move',from,to));refreshQueueSheet();}
   });
   // 播放列表下拉刷新：平台歌单重新请求详情，本地歌单重读曲库。
   const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null };
@@ -1222,6 +1222,9 @@
     const track=findTrack(id);if(!track)return;
     panel(track.title,`<div class="quality-options">${action('like',data.liked.includes(id)?'取消喜欢':'加入喜欢',id,'quality-option','heart')}${action('song-add','加入歌单',id,'quality-option','plus')}${reference(track)?action('platform-lyric','查看平台歌词',id,'quality-option','music')+action('open-platform-track','打开原平台',id,'quality-option','chevron-right'):''}${!canCache(track)?'':action(track.offline?'song-uncache':'song-cache',track.offline?'移除离线副本':'离线保存',id,'quality-option','download')}${action('track-info',kind(track)+' · '+(track.duration?time(track.duration):'时长待加载')+(trialOnly(track)?' · 免登录仅能试听':'')+(usesScript(track)?' · 已交给音源':''),id,'quality-option','music','disabled')}</div>`);
   }
+  function refreshQueueSheet() {
+    setTimeout(() => { render(); if (page === 'player' || true) queue(); }, 160);
+  }
   function queue() {
     const tracks = names();
     const listName = (() => {
@@ -1415,7 +1418,8 @@
     }
     event.preventDefault();
     const op=button.dataset.op, val=button.dataset.value;
-    if(op==='back')back(val);
+    if(op==='queue-grip'){/* 拖动由 pointer 事件处理，点击不做事 */}
+    else if(op==='back')back(val);
     else if(op==='close-panel')dialog.close();
     else if(op==='panel-action'){try { panelAction?.(val); } catch(error) { toast(error.message||'操作失败，请重试。'); }}
     else if(op==='pick')useNative(n=>n.pick(val,''));
@@ -1537,13 +1541,13 @@
     }
     else if(op==='queue-batch'){queueBatch=!queueBatch;queuePicked.clear();queue();}
     else if(op==='queue-mark'){queuePicked.has(val)?queuePicked.delete(val):queuePicked.add(val);queue();}
-    else if(op==='queue-clear'){useNative(n=>n.queueEdit('clear',0,0));dialog.close();}
+    else if(op==='queue-clear'){useNative(n=>n.queueEdit('clear',0,0));refreshQueueSheet();}
     else if(op==='queue-like'){[...queuePicked].forEach(id=>{if(!data.liked.includes(id))toggleLiked(id);});toast('已加入喜欢');queuePicked.clear();queue();}
     else if(op==='queue-add'){choosePlaylist([...queuePicked]);}
     else if(op==='queue-dl'){offline([...queuePicked],true);toast('已加入下载');queuePicked.clear();queue();}
-    else if(op==='queue-up'){useNative(n=>n.queueEdit('move',Number(val),Number(val)-1));dialog.close();}
-    else if(op==='queue-down'){useNative(n=>n.queueEdit('move',Number(val),Number(val)+1));dialog.close();}
-    else if(op==='queue-remove'){useNative(n=>n.queueEdit('remove',Number(val),-1));dialog.close();}
+    else if(op==='queue-up'){useNative(n=>n.queueEdit('move',Number(val),Number(val)-1));refreshQueueSheet();}
+    else if(op==='queue-down'){useNative(n=>n.queueEdit('move',Number(val),Number(val)+1));refreshQueueSheet();}
+    else if(op==='queue-remove'){useNative(n=>n.queueEdit('remove',Number(val),-1));refreshQueueSheet();}
     else if(op==='queue-song'){dialog.close();play(names(),val);}
     else if(op==='song-menu')songMenu(val);
     else if(op==='song-add')try{choosePlaylist(catalog.some(t=>t.id===val)?[val]:rememberNetwork('keepPublic',[val]));}catch(error){toast(error.message);}
