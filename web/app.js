@@ -988,6 +988,7 @@
   }
   function back(fallback = 'home') {
     if(dialog.open) { dialog.close(); return true; }
+    if(page==='storage') { go('settings',true); return true; }
     if(page==='playlist' && searching) { toggleFind(); return true; }
     if(selecting) { selecting=false; selected.clear(); render('[data-op="select"]'); return true; }
     if(history.state?.depth>0) { history.back(); return true; }
@@ -1404,7 +1405,7 @@
       const songs=scope==='playlist'?playlistQueue():scope==='search'?M.filter(catalog,query):scope==='sources'?catalog.filter(t=>t.kind==='url'):scope==='recent'?getList('recent').tracks:catalog;
       play(songs,id,true);
     }
-    else if(op==='open-storage'){location.hash='#storage';}
+    else if(op==='open-storage'){go('storage');}
     else if(op==='cache-limit'){
       const current=Number(parse(native?.cacheStats?.(),{}).limitMb)||800;
       choiceSheet('音乐缓存上限',[[300,'300 MB','占位小，适合存储紧张'],[500,'500 MB',''],[800,'800 MB','默认'],[1536,'1.5 GB','常听常缓存'],[0,'不限制','只在你手动清理时释放']].map(([v,l,h])=>[String(v),l,h]),String(current),id=>{useNative(n=>n.setCacheLimit(Number(id)));dialog.close();render();});
