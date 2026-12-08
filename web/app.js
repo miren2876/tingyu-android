@@ -75,6 +75,8 @@
   const publicRequests = new Map();
   let queueRows = [], queueKey = '';
   let activeBrowseView = null;
+  let lastBrowseId = '';
+  let lastBrowseRequest = null;
   let queueBatch = false, queuePicked = new Set(), queueDrag = null;
   const names = () => M.tracksById([...byId.values()], playing.queue || []);
   const current = () => byId.get(playing.id) || catalog[0];
@@ -638,6 +640,7 @@
     const view={id,title:row.title,label:avatar?'歌手':'歌单详情',source:sourceNames[row.platform]||'已加入曲目',art:row.cover||'',avatar,browse:true,back:'search',tracks:row.local||[],busy:!row.local,error:'',skipped:0};
     const kind=row.kind==='artist'?(row.platform==='netease'?'wy-artist-tracks':'artist-tracks'):row.platform==='audius'?'playlist-id':'platform-detail';
     view.request={kind,value:kind==='platform-detail'?JSON.stringify({platform:row.platform,id:row.id}):row.id};
+    lastBrowseId=id;lastBrowseRequest=view.request;
     browsePages.set(id,view);while(browsePages.size>20)browsePages.delete(browsePages.keys().next().value);
     go(`playlist/${id}`);
     if(!row.local)loadBrowse(id);
@@ -900,12 +903,14 @@
     if(cached&&cached.stamp===stamp){
       view.tracks=cached.tracks;view.skipped=cached.skipped;view.art=cached.cover||'';view.busy=false;
       browsePages.set(key,view);while(browsePages.size>20)browsePages.delete(browsePages.keys().next().value);
+      lastBrowseId=key;lastBrowseRequest={kind:'platform-detail',value:JSON.stringify({platform,id,mine:true})};
       go(`playlist/${key}`);
       // 本地有缓存不代表原生认识这些曲目：后台再请求一次，把候选填上（失败就算了，不影响看列表）。
       requestPublic('platform-detail',JSON.stringify({platform,id,mine:true}),()=>{});
       return;
     }
     browsePages.set(key,view);while(browsePages.size>20)browsePages.delete(browsePages.keys().next().value);
+    lastBrowseId=key;lastBrowseRequest={kind:'platform-detail',value:JSON.stringify({platform,id,mine:true})};
     go(`playlist/${key}`);
     requestPublic('platform-detail',JSON.stringify({platform,id,mine:true}),result=>{
       view.busy=false;view.error=result.error;view.tracks=result.tracks;view.skipped=result.skipped||0;
@@ -1041,6 +1046,8 @@
     const hint = pullHint();
     hint.style.transform = `translateY(${distance}px)`;
     hint.querySelector('.pull-label').textContent = label;
+    const ring = hint.querySelector('.pull-ring');
+    if (ring) ring.style.transform = distance ? `rotate(${Math.round(distance * 3)}deg)` : '';
     hint.classList.toggle('is-ready', Boolean(ready));
     hint.classList.toggle('is-visible', distance > 4);
     const main = pullToRefresh.area && pullToRefresh.area.querySelector('main');
@@ -1059,7 +1066,6 @@
     const inner = area.querySelector('main') || area;
     const scroller = document.scrollingElement || document.documentElement;
     if ((inner.scrollTop || 0) > 0 || (scroller.scrollTop || 0) > 0) return;
-    if (!refreshTarget()) return;
     pullToRefresh.area = area;
     pullToRefresh.startY = e.touches[0].clientY;
     pullToRefresh.distance = 0;
@@ -1079,13 +1085,14 @@
     pullToRefresh.distance = 0;
     endPull();
     const target = refreshTarget();
-    if (!shouldRefresh || !target) { setPull(0, '', false); return; }
+    if (!shouldRefresh) { setPull(0, '', false); return; }
+    if (!target) { if (lastBrowseRequest) { requestPublic(lastBrowseRequest.kind, lastBrowseRequest.value, () => loadBrowse(lastBrowseId)); } else { setPull(0, '', false); return; } }
     pullToRefresh.busy = true;
     const hint = pullHint();
     hint.classList.add('is-loading', 'is-visible');
     hint.style.transform = 'translateY(24px)';
     hint.querySelector('.pull-label').textContent = '正在刷新…';
-    loadBrowse(target.id);
+    loadBrowse(target ? target.id : lastBrowseId);
     setTimeout(() => {
       pullToRefresh.busy = false;
       hint.classList.remove('is-loading', 'is-visible', 'is-ready');
