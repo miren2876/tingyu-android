@@ -121,11 +121,12 @@ final class QishuiCar {
         String artist=sodaArtists(node.optJSONObject("related_info"));
         int duration=base.optInt("duration_ms",base.optInt("duration",0));
         if(duration>0&&duration<3600)duration*=1000;
-        String url=audio(node);
-        if(url.isEmpty())return null;
+        // The car feed's own audio url is CENC-encrypted (sample entry "enca"), so playing it is silence.
+        // Keep the row as a normal Qishui reference: playback then goes through the usual chain —
+        // enabled LX/source scripts first, otherwise the public preview — instead of a dead direct url.
         String cover=PlatformCatalog.qsImage(node.optJSONObject("display_info")==null?null:node.optJSONObject("display_info").optJSONObject("cover_url"));
-        return new Library.Track(PlatformCatalog.QS+"-car-"+id,Library.label(title,"",160),
-            artist.isEmpty()?"未知歌手":artist,"url",url,duration,cover);
+        return Library.networkTrack(PlatformCatalog.QS,id,Library.label(title,"",160),
+            artist.isEmpty()?"未知歌手":artist,duration).withArtwork(cover);
     }
 
     /** Car tracks carry performers in related_info.artist_links, not in base_info. */
