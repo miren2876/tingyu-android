@@ -279,7 +279,7 @@ final class SourcePlugins {
                 URI url=PublicHttps.parse(address,null);
                 Set<String> hosts=PublicHttps.hosts(allowed);
                 addHost(hosts,url.getHost());
-                PublicHttps.Data downloaded=PublicHttps.get(url.toString(),null,256*1024,"application/javascript, text/plain, application/json, */*");
+                PublicHttps.Data downloaded=PublicHttps.get(url.toString(),null,4*1024*1024,"application/javascript, text/plain, application/json, */*");
                 addHost(hosts,downloaded.uri.getHost());
                 String code=downloaded.utf8().replaceFirst("^\uFEFF", "").trim();
                 if(code.isEmpty()||code.startsWith("<"))throw new IOException("链接返回的是网页或空内容，请复制 JS／JSON 的直链。");
@@ -302,7 +302,7 @@ final class SourcePlugins {
     void installText(String text,String name){
         try{
             if(text==null||text.trim().isEmpty())throw new IOException("文件是空的。");
-            if(text.length()>1024*1024)throw new IOException("脚本超过 1MB，未导入。");
+            if(text.length()>4*1024*1024)throw new IOException("脚本超过 4MB，未导入。");
             Set<String> hosts=new java.util.TreeSet<>();
             for(String declared:declaredHosts(text))addHost(hosts,declared);
             Draft draft=new Draft(text,detectProtocol(text),Library.label(name,"本地文件",120),hosts,digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)),declaredUpdate(text,hosts),"","","");
