@@ -712,14 +712,8 @@ final class PlatformAccounts {
             reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
                 feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.8.0(467160162)",signed);
         }else{
-            QishuiSigner page=QishuiSigner.of(activity);
-            page.cookies(value);
-            try{
-                reply=page.request(feedUrl,payload.toString(),25000);
-            }catch(Exception e){
-                Diagnostics.log("qishui-account","personal fail "+PublicHttps.message(e,""));
-                throw new IOException("没有配置签名器，这条流取不到。");
-            }
+            // 没有签名器：官方算法流要不到，就用账号数据 + 平台的相关推荐拼一条。
+            return new AudiusCatalog.Result("汽水 · 按我的口味",localTaste(value,limit),0);
         }
         Diagnostics.log("qishui-account","personal status="+reply.optString("status_code")+" keys="+reply.names());
         JSONObject data=reply.optJSONObject("data");
@@ -732,6 +726,54 @@ final class PlatformAccounts {
             if(track!=null)out.putIfAbsent(track.source,track);
         }
         return new AudiusCatalog.Result("汽水 · 按我的口味",new java.util.ArrayList<>(out.values()),0);
+    }
+    /**
+     * 不用签名的口味流：最近播放当种子去问「相关推荐」，再混进我喜欢的与个人歌单。
+     * 相关推荐（/luna/playlist/related_media）只要求登录会话，不要求应用签名。
+     */
+    private java.util.List<Library.Track> localTaste(String value,int limit){
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        String seed="";
+        try{
+            for(Library.Track track:accountTracks(PlatformCatalog.QS,"recent",8).tracks){
+                out.putIfAbsent(track.source,track);
+                if(seed.isEmpty())seed=track.source;
+            }
+        }catch(Exception e){Diagnostics.log("qishui-account","taste recent fail "+PublicHttps.message(e,""));}
+        if(!seed.isEmpty()){
+            try{
+                String body=new JSONObject().put("track_id",seed).put("count",Math.max(10,Math.min(30,limit))).toString();
+                JSONObject reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
+                    "/luna/playlist/related_media?"+qsPcQuery(),value,body,2*1024*1024,QS_PC_UA,null);
+                JSONArray rows=detailRows(reply);
+                Diagnostics.log("qishui-account","taste related seed="+seed+" keys="+reply.names()+" rows="+(rows==null?-1:rows.length()));
+                if(rows==null)Diagnostics.log("qishui-account","taste related body="+shape(reply,2));
+                for(int i=0;rows!=null&&i<rows.length()&&out.size()<limit;i++){
+                    Library.Track track=sodaTrack(rows.optJSONObject(i));
+                    if(track!=null)out.putIfAbsent(track.source,track);
+                }
+            }catch(Exception e){Diagnostics.log("qishui-account","taste related fail "+PublicHttps.message(e,""));}
+        }
+        try{
+            for(Library.Track track:accountTracks(PlatformCatalog.QS,"liked",Math.max(10,limit)).tracks){
+                if(out.size()>=limit)break;
+                out.putIfAbsent(track.source,track);
+            }
+        }catch(Exception ignored){}
+        try{
+            String pc=qsPcQuery();
+            JSONObject reply=PlatformCatalog.get(PlatformCatalog.QS,"/luna/pc/me/playlist?aid=386088&version_code=30000000",value,2*1024*1024,QS_PC_UA);
+            JSONArray rows=reply.optJSONArray("playlists");
+            for(int i=0;rows!=null&&i<rows.length()&&out.size()<limit;i++){
+                String id=rows.optJSONObject(i)==null?"":rows.optJSONObject(i).optString("id");
+                if(!PlatformCatalog.songId(id))continue;
+                for(Library.Track track:qishuiDetail(id,value,Math.min(10,limit)).tracks){
+                    if(out.size()>=limit)break;
+                    out.putIfAbsent(track.source,track);
+                }
+            }
+        }catch(Exception e){Diagnostics.log("qishui-account","taste playlists fail "+PublicHttps.message(e,""));}
+        return new java.util.ArrayList<>(out.values());
     }
     AudiusCatalog.Result detail(String platform,String id,int limit)throws Exception{
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
