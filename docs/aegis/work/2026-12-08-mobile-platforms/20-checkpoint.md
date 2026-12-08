@@ -26,6 +26,16 @@
 - 汽水车载版扫码（尚未实现）协议已确认：`GET https://open.douyin.com/oauth/get_qrcode/?aid=1128&client_key=aw4bbxfujo741d09&device_platform=android&app_identity=md5("com.luna.music.car")&signature=cf9024ea72d9c71813238b13ea107a3d&...` → `data.data.{token,qrcode(base64 png)}`；`check_qrcode` 轮询 `status: new|scanned|confirmed|expired|refused`，confirmed 带 `code/auth_code`；再 `open.qishui.com/api/luna/v1/platform/access/code/get/?auth_code=` 换 access_code，最后 `open-client.douyin.com/passport/open/get_access_ticket/` 需要 **bd-ticket-guard**：ECDSA P-256 生成密钥对、拼 PKCS#10 CSR（DER）、以 `bd-ticket-guard-client-csr` 发出，回包 `bd-ticket-guard-server-data` 解出 `guardCert/guardTsSign`，之后每个业务请求都要签名。这一步比现有 PC passport 扫码重得多（DER + 每请求签名），单独作为一个切片做。
 - 0.2.5（版本代码 28）实现汽水「默认模式」推荐：走车载开放接口，**免登录、免签名**。`GET https://open.qishui.com/api/luna/v1/platform/client/token/get/?…&trigger_type=cold_start` 拿匿名 `client_token`（实测固定短串），再 `POST https://open.douyin.com/api/luna/v1/platform/feed/mode/` 与 `/feed/song-tab/`，请求头带 `access-token`、query 带车载 COMMON（`aid=765213&app_name=byte_autoservice_lite&channel=bydSong&caller_name=luna_open_sdk&vehicle_type=BYD…`）+ 设备号。实测 45 个场景（默认/熟悉/新鲜/DJ/深夜EMO/驾车/图书馆…），每场景 6–20 首；曲目 `player_info.full.video_model_info.video_model` 是 JSON 字符串，解出 `video_list[].main_url`，**是整首**（实测 282 秒，不是 30 秒试听）。歌单条目按 URL 曲目（`kind=url`、`source=` 直链）落库，播放沿用现有直链路径。界面：汽水卡片新增「默认模式」按钮（未登录也有），选场景后进歌单页；浏览器 stub 验证过按钮、场景面板与 `qishui-feed {scene}` 请求。
 - 0.2.5（版本代码 29）把默认模式接进「发现」板块：发现页新增「汽水播放模式」入口（`native` 存在即显示，不依赖当前推荐源），点开是场景面板（默认模式 + 45 个场景），列表页对 `qishui-feed` 显示「再听一批」，追加下一批并把结果并进列表。续播实测：连发 5 次请求，每次 10 首、50 首**无重复**且 `has_more` 恒为 true —— 车载流是无限电台；单批上限实测 30（count=50 只回 6 首），因此批量固定 30。二次验证（error_code 2046）改为窗口内完成：读响应里的 `decision` 与 `general_params`，把 `web/soda/security/` 下的官方验证组件以 `https://api.qishui.com/` 为基址装进 WebView，调 `window.__runSecondVerify(decision,{generalParams})`，组件回调 `__qishuiAndroidVerify.complete` 后继续登录轮询；没有 decision 时退回提示+重试。
+- 
+## 汽水扫码登录已打通（0.2.5 / versionCode 49 实测）
+
+真机上扫码直接登录成功，未触发二次验证。整条链路的关键点：
+
+1. `msToken` 必须是合法的 88 字节 base64url 且**持久化**（同一台设备复用）。之前每次登录随机生成并拼了非法后缀 `==`，服务端把每次登录都当成新设备，于是 2046/mfa 反复触发。
+2. 会话核验 `/luna/pc/me` 按「UA × GET/POST」组合尝试（`LunaPC/3.0.0(290101097)` / `Luna/19.1.0 Android` / 默认 × GET、POST），第一个返回 `my_info` 的判定成功，其余写日志。
+3. 二次验证路径（2046）保留但不再是必经：决策传整个校验响应 + 客户端参数表，验证完成后带 `biz_params`、`isResend=true` 重发 `check_qrconnect`，并从 WebView 的 cookie jar 取会话；验证窗口需显式设置软键盘模式，否则输入框点不弹输入法。
+4. 兜底入口：汽水卡的「网页登录」在手机视口的 WebView 里跑官方网页，登录/验证由官方页面完成，再从 cookie jar 取会话。
+
 - 已知限制：匿名车载通道是公共偏好流，`common_params.user_id` 为空，登录汽水账号不会改变默认模式内容；账号个性化要 car 的 bd-ticket-guard 凭据。
 - 0.2.5（版本代码 30）修默认模式的三个显示/播放问题：歌手原来从 `base_info.singer_list` 取（车载轨根本没有这个字段，歌手在 `related_info.artist_links[].name`）；封面原来读 `base_info.cover_url`（实际在 `display_info.cover_url`，用 `qsImage` 拼 `urls[0]+uri+"~前缀-image.webp"`）；最致命的是 `publicCatalog` 用 `track.json(false,false)` 序列化，`source` 被剥掉，前端拿到的直链曲目没有地址，播放时被判「匹配不上」。改成 `track.json("url".equals(track.kind),false)`，只对直链曲目放行 `source`。
 - 0.2.5（版本代码 31）接上「登录后按账号口味」：`POST /luna/pc/feed/song-tab`（PC 渠道参数，带会话 Cookie）匿名也能通，登录后是账号个性化；曲目在 `items[].entity.track_wrapper.track`，形状与公开歌单一致，直接复用 `PlatformCatalog.track` 映射，因此播放走既有汽水试听/音源路径（这条流不给 `player_info`，整首仍需签名）。为此给 `PlatformCatalog` 加了带 Cookie 的 `post(...)`。界面在发现页「汽水播放模式」里多一个「按我的口味推荐」，仅登录后出现；「再听一批」会把 `source=pc` 一起带上。`PublicBrowseCheck --live` 增加 PC 流解析断言（5 首、歌手非空）。
