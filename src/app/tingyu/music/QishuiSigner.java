@@ -31,9 +31,23 @@ final class QishuiSigner {
     private final AtomicInteger ids=new AtomicInteger(1);
     private volatile CountDownLatch loaded;
 
-    static synchronized QishuiSigner of(Activity activity){
-        if(instance==null||instance.activity!=activity)instance=new QishuiSigner(activity);
-        return instance;
+    /** WebView 只能在有 Looper 的线程上创建，所以统一在主线程建好再交回去。 */
+    static QishuiSigner of(Activity activity){
+        QishuiSigner ready=instance;
+        if(ready!=null&&ready.activity==activity)return ready;
+        final QishuiSigner[] holder=new QishuiSigner[1];
+        final CountDownLatch latch=new CountDownLatch(1);
+        activity.runOnUiThread(()->{
+            synchronized(QishuiSigner.class){
+                if(instance==null||instance.activity!=activity)instance=new QishuiSigner(activity);
+                holder[0]=instance;
+            }
+            latch.countDown();
+        });
+        try{latch.await(20,TimeUnit.SECONDS);}
+        catch(InterruptedException e){Thread.currentThread().interrupt();}
+        if(holder[0]==null)throw new IllegalStateException("签名页初始化超时。");
+        return holder[0];
     }
     private QishuiSigner(Activity activity){
         this.activity=activity;

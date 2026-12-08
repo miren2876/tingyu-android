@@ -328,7 +328,7 @@ final class PlatformAccounts {
     private String qsPcQuery(){
         String dev=activity.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE).getString("device","");
         if(dev.isEmpty()||!dev.matches("[0-9]{10,20}"))dev="7398712345678901";
-        return "&aid=386088&app_name=luna_pc&region=cn&geo_region=cn&os_region=cn&sim_region="
+        return "aid=386088&app_name=luna_pc&region=cn&geo_region=cn&os_region=cn&sim_region="
             +"&device_id="+dev+"&cdid=&iid="+dev+"&fp="+dev
             +"&version_name=3.3.0&version_code=30030000&channel=official&build_mode=master"
             +"&network_carrier=&ac=wifi&tz_name=Asia%2FShanghai&resolution="
@@ -353,7 +353,7 @@ final class PlatformAccounts {
                 }else{
                     // 参考实现只用 aid + version_code；带不认识的 cursor/count 会被网关直接拒。
                     String pc=qsPcQuery();
-                    for(String query:new String[]{"/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
+                    for(String query:new String[]{"/luna/pc/me/playlist?aid=386088&version_code=30000000","/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
                         try{
                             JSONObject reply=PlatformCatalog.get(platform,query,value,2*1024*1024,QS_PC_UA);
                             JSONArray found=reply.optJSONArray("playlists");
@@ -436,14 +436,16 @@ final class PlatformAccounts {
     private AudiusCatalog.Result qishuiDetail(String id,String value,int limit)throws Exception{
         int count=Math.max(1,Math.min(100,limit));
         String query="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)
-            +"&cursor=0&count="+count+qsPcQuery();
+            +"&cursor=0&count="+count+"&aid=386088&version_code=30000000";
+        String richQuery="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)
+            +"&cursor=0&count="+count+"&"+qsPcQuery();
         JSONObject reply=null;
         String title="汽水歌单";
-        for(int attempt=0;attempt<2;attempt++){
+        for(int attempt=0;attempt<3;attempt++){
             try{
-                if(attempt==0){
-                    reply=PlatformCatalog.get(PlatformCatalog.QS,query,value,2*1024*1024,QS_PC_UA);
-                }else{
+                if(attempt==0)reply=PlatformCatalog.get(PlatformCatalog.QS,query,value,2*1024*1024,QS_PC_UA);
+                else if(attempt==1)reply=PlatformCatalog.get(PlatformCatalog.QS,richQuery,value,2*1024*1024,QS_PC_UA);
+                else{
                     JSONObject payload=new JSONObject().put("playlist_id",id).put("cursor",0).put("count",count);
                     reply=PlatformCatalog.post(PlatformCatalog.QS,"/luna/playlist/detail",value,payload.toString(),2*1024*1024,QS_PC_UA);
                 }
