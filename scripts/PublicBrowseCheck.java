@@ -71,6 +71,8 @@ public final class PublicBrowseCheck {
             app.tingyu.music.Library.Track carFirst=carSongs.get(0);
             check(carFirst.source.startsWith("https://"),"Qishui feed track carries a direct audio url");
             check(carFirst.duration>90000,"Qishui feed audio is a full track, not a preview");
+            check(!carFirst.artist.contains("未知歌手"),"Qishui car feed maps performers from artist_links");
+            check(carFirst.cover.startsWith("https://"),"Qishui car feed maps the cover template url");
             System.out.println("LIVE Qishui car feed: "+carScenes.length()+" scenes, "+carSongs.size()+" tracks, first "+carFirst.duration/1000+"s "+carFirst.source.substring(0,40));
             String mgFound=PlatformBrowse.search("mg","lists","陈奕迅",1).entities.getJSONObject(0).optString("id");
             AudiusCatalog.Result mgList=PlatformCatalog.detail(PlatformCatalog.MG,mgFound,"",60);

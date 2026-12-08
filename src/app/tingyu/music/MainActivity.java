@@ -463,7 +463,7 @@ public final class MainActivity extends Activity {
                         }
                         for (Library.Track track : result.tracks) {
                             onlineCandidates.remove(track.id); onlineCandidates.put(track.id, track);
-                            tracks.put(track.json(false, false));
+                            tracks.put(track.json("url".equals(track.kind), false));
                         }
                         while(onlineCandidates.size()>4000)onlineCandidates.remove(onlineCandidates.keySet().iterator().next());
                     }

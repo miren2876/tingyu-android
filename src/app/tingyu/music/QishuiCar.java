@@ -80,16 +80,30 @@ final class QishuiCar {
         String id=base.optString("id",node.optString("id"));
         String title=base.optString("name",base.optString("title"));
         if(id.isEmpty()||title.isEmpty())return null;
-        String artist=TrackCredits.names(base,"singer_list","singers","singer");
+        String artist=sodaArtists(node.optJSONObject("related_info"));
         int duration=base.optInt("duration_ms",base.optInt("duration",0));
         if(duration>0&&duration<3600)duration*=1000;
         String url=audio(node);
         if(url.isEmpty())return null;
-        String cover=PlatformCatalog.artUrl(base.optString("cover_url",base.optString("cover","")));
+        String cover=PlatformCatalog.qsImage(node.optJSONObject("display_info")==null?null:node.optJSONObject("display_info").optJSONObject("cover_url"));
         return new Library.Track(PlatformCatalog.QS+"-car-"+id,Library.label(title,"",160),
             artist.isEmpty()?"未知歌手":artist,"url",url,duration,cover);
     }
 
+    /** Car tracks carry performers in related_info.artist_links, not in base_info. */
+    private static String sodaArtists(JSONObject related){
+        if(related==null)return "";
+        JSONArray links=related.optJSONArray("artist_links");
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<(links==null?0:links.length())&&out.length()<80;i++){
+            JSONObject row=links.optJSONObject(i);if(row==null)continue;
+            String name=Library.label(row.optString("name",row.optString("simple_display_name")),"",40);
+            if(name.isEmpty())continue;
+            if(out.length()>0)out.append('、');
+            out.append(name);
+        }
+        return out.toString();
+    }
     /** player_info.full.video_model_info.video_model is a JSON string holding the playable list. */
     private static String audio(JSONObject node){
         JSONObject player=node.optJSONObject("player_info");
