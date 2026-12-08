@@ -1018,6 +1018,62 @@
     document.querySelectorAll('.q-row').forEach(r=>r.classList.remove('is-dragging','is-over'));
     if(to!==from){useNative(n=>n.queueEdit('move',from,to));setTimeout(()=>queue(),150);}
   });
+  // 播放列表下拉刷新：平台歌单重新请求详情，本地歌单重读曲库。
+  const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null };
+  function refreshableList() {
+    if (page !== 'playlist') return null;
+    const browse = browsePages.get(listId);
+    if (browse && browse.request) return { kind: 'browse' };
+    const list = getList(listId);
+    if (list && list.remote) return { kind: 'list' };
+    return null;
+  }
+  function runListRefresh() {
+    const target = refreshableList();
+    if (!target) return false;
+    if (target.kind === 'browse') loadBrowse(listId);
+    else render();
+    return true;
+  }
+  function pullHint() {
+    if (!pullToRefresh.hint) {
+      pullToRefresh.hint = document.createElement('div');
+      pullToRefresh.hint.className = 'pull-refresh';
+      pullToRefresh.hint.setAttribute('aria-live', 'polite');
+      document.body.appendChild(pullToRefresh.hint);
+    }
+    return pullToRefresh.hint;
+  }
+  document.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || pullToRefresh.busy || !refreshableList()) return;
+    const scroller = document.scrollingElement || document.documentElement;
+    if ((scroller.scrollTop || 0) > 0) return;
+    pullToRefresh.startY = e.touches[0].clientY;
+    pullToRefresh.distance = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (pullToRefresh.startY === null) return;
+    const dy = e.touches[0].clientY - pullToRefresh.startY;
+    pullToRefresh.distance = Math.max(0, Math.min(96, dy * 0.6));
+    if (pullToRefresh.distance > 8) {
+      const hint = pullHint();
+      hint.style.transform = `translateY(${pullToRefresh.distance}px)`;
+      hint.textContent = pullToRefresh.distance >= 56 ? '松开刷新' : '下拉刷新';
+      hint.classList.toggle('is-ready', pullToRefresh.distance >= 56);
+    }
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (pullToRefresh.startY === null) return;
+    const shouldRefresh = pullToRefresh.distance >= 56;
+    pullToRefresh.startY = null; pullToRefresh.distance = 0;
+    if (pullToRefresh.hint) {
+      pullToRefresh.hint.style.transform = '';
+      pullToRefresh.hint.classList.remove('is-ready');
+      pullToRefresh.hint.textContent = '';
+    }
+    if (!shouldRefresh) return;
+    if (runListRefresh()) { pullToRefresh.busy = true; toast('正在刷新歌单…'); setTimeout(() => { pullToRefresh.busy = false; }, 1500); }
+  });
   window.addEventListener('popstate',locationRoute);
 
   function panel(title, html, submit = null, press = null) {

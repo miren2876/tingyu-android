@@ -294,3 +294,8 @@ button.playlist-row .grow { text-align:left; }
 .q-tick.is-on{background:var(--color-primary);border-color:var(--color-primary)}
 .q-tip{margin:var(--space-2) 0 0;font-size:var(--text-xs);color:var(--color-muted);text-align:center}
 .q-batch{margin-top:var(--space-3)}
+
+/* 下拉刷新指示器 */
+.pull-refresh{position:fixed;top:56px;left:0;right:0;text-align:center;font-size:var(--text-xs);color:var(--color-muted);pointer-events:none;opacity:0;transition:opacity var(--dur-fast) var(--ease)}
+.pull-refresh:not(:empty){opacity:1}
+.pull-refresh.is-ready{color:var(--color-primary);font-weight:600}

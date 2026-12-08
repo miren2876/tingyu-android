@@ -97,6 +97,23 @@ final class PlatformCatalog {
                 JSONObject row=all.optJSONObject(i);String key=row==null?"":row.optString("id");
                 if(songId(key))order.add(key);
             }
+            int declared=list.optInt("trackCount",0);
+            // 有的歌单只回一条摘要、trackIds 也缺：退回官方 track/all 接口把整张歌单拉全。
+            if(order.size()<=1&&declared>1){
+                try{
+                    JSONObject full=get(platform,"/api/v6/playlist/track/all?id="+id+"&limit="+limit+"&offset=0",session,4*1024*1024);
+                    JSONArray songs=full.optJSONArray("songs");
+                    if(songs!=null&&songs.length()>0){
+                        order.clear();
+                        for(int i=0;i<songs.length()&&i<limit;i++){
+                            JSONObject row=songs.optJSONObject(i);
+                            Library.Track t=track(platform,row);
+                            if(t!=null){loaded.put(t.source,t);order.add(t.source);}
+                        }
+                        Diagnostics.log("playlist","track/all 补全 "+order.size()+" 首（声明 "+declared+"）");
+                    }
+                }catch(Exception e){Diagnostics.log("playlist","track/all 兜底失败: "+e.getMessage());}
+            }
             if(order.isEmpty())order.addAll(loaded.keySet());
             for(String key:order)if(!loaded.containsKey(key))missing.add(key);
             // 每 40 首一批，串行跑 200 首要往返 6 次；并发 3 路把歌单打开时间压到原来的三分之一。
