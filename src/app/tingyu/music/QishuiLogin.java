@@ -108,17 +108,29 @@ final class QishuiLogin {
                             }catch(org.json.JSONException e){decision=null;}
                             if(decision!=null){
                                 status.setText("汽水要求二次验证，请在下面的窗口里完成。");
-                                QishuiVerify.show(activity,decision,general,(ok,message,cookies)->{
-                                    if(ok){
-                                        // 验证过程中产生的会话 cookie 才是有效会话，先并进来再继续轮询。
-                                        if(cookies!=null&&!cookies.isEmpty())attempt.addCookieList(cookies);
-                                        poll(run,attempt);
-                                    }else{
-                                        main.post(()->{if(current(run))status.setText(message.isEmpty()?"二次验证未通过，请刷新二维码重试。":"二次验证未通过："+message);});
+                                final JSONObject sent=decision;
+                            QishuiVerify.show(activity,decision,general,(ok,message,cookies)->{
+                                if(!ok){
+                                    main.post(()->{if(current(run))status.setText(message.isEmpty()?"二次验证未通过，请刷新二维码重试。":"二次验证未通过："+message);});
+                                    return;
+                                }
+                                if(cookies!=null&&!cookies.isEmpty())attempt.addCookieList(cookies);
+                                status.setText("验证已提交，等待汽水确认…");
+                                IO.execute(()->{
+                                    try{
+                                        JSONObject reply=attempt.confirmAfterVerify(sent);
+                                        String settled=stage(reply);
+                                        if("confirmed".equals(settled)){
+                                            String session=attempt.confirmedSession(reply);
+                                            main.post(()->{if(current(run)){image.setImageDrawable(null);status.setText("验证完成，正在核验本人资料…");validate.accept(session,done->{if(current(run)){if(done)dialog.dismiss();else status.setText("验证完成，但账号核验失败。请在账号页重新验证。");}});}});
+                                        }else{
+                                            main.post(()->{if(current(run)){status.setText("验证已提交，等待汽水确认…");poll(run,attempt);}});
+                                        }
+                                    }catch(Exception e){
+                                        main.post(()->{if(current(run))poll(run,attempt);});
                                     }
                                 });
-                            }else{
-                                status.setText("汽水要求二次验证，请在下面的窗口里完成。");
+                            });
                                 promptVerify(result,()->poll(run,attempt));
                             }
                             return;
@@ -257,8 +269,26 @@ final class QishuiLogin {
             return reply;
         }
         JSONObject check()throws Exception{
-            String form="need_logo=false&need_short_url=false&is_frontier="+frontier+"&token="+PlatformCatalog.enc(token)+"&is_new_login=1&next="+PlatformCatalog.enc(SITE);
-            return call("/passport/web/check_qrconnect/","",form);
+            return call("/passport/web/check_qrconnect/","",form(""));
+        }
+        /** 二次验证完成后要带着 biz_params 重发一次，否则服务端不会把会话发下来。 */
+        JSONObject confirmAfterVerify(JSONObject decision)throws Exception{
+            StringBuilder extra=new StringBuilder();
+            JSONObject biz=decision==null?null:decision.optJSONObject("biz_params");
+            if(biz!=null){
+                java.util.Iterator<String> keys=biz.keys();
+                while(keys.hasNext()){
+                    String key=keys.next();
+                    Object value=biz.opt(key);
+                    if(value==null||value==JSONObject.NULL)continue;
+                    extra.append('&').append(PlatformCatalog.enc(key)).append('=').append(PlatformCatalog.enc(String.valueOf(value)));
+                }
+            }
+            return call("/passport/web/check_qrconnect/","&isResend=true",form(extra.toString()));
+        }
+        private String form(String extra)throws IOException{
+            return "need_logo=false&need_short_url=false&is_frontier="+frontier+"&token="+PlatformCatalog.enc(token)
+                +"&is_new_login=1&next="+PlatformCatalog.enc(SITE)+extra;
         }
         private JSONObject call(String path,String extra,String form)throws Exception{
             String trace=UUID.randomUUID().toString().replace("-","");
