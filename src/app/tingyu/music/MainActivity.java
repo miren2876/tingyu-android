@@ -488,6 +488,12 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
         @JavascriptInterface public String currentQuality() { return sources.lastQuality(); }
+        @JavascriptInterface public void setQqCredentials(String uin, String authst) {
+            QqEkey.save(MainActivity.this, uin, authst);
+            toast(uin == null || uin.trim().isEmpty() ? "已清除 QQ 音乐登录态" : "已保存 QQ 音乐登录态");
+        }
+        @JavascriptInterface public boolean qqConfigured() { return QqEkey.configured(MainActivity.this); }
+        @JavascriptInterface public String qqUin() { return QqEkey.uin(MainActivity.this); }
         @JavascriptInterface public void trace(String message) {
             Diagnostics.log("ui", message == null ? "" : message);
         }

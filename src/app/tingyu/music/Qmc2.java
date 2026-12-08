@@ -42,6 +42,16 @@ final class Qmc2 {
     static boolean isMusicExHead(byte[] head) { return false; }
 
     /** 只看地址扩展名判断是不是 QQ 的加密封装。 */
+    /** 从加密地址里取文件名，GetEVkey 要求带 .mflac/.mgg 后缀。 */
+    static String filenameOf(String url) {
+        if (url == null) return "";
+        String path = url;
+        int query = path.indexOf('?');
+        if (query > 0) path = path.substring(0, query);
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
+    }
+
     static boolean looksEncryptedUrl(String url) {
         if (url == null || url.isEmpty()) return false;
         String path = url.toLowerCase(java.util.Locale.ROOT);

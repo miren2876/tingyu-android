@@ -725,7 +725,7 @@
   }
   const downloadFolder = () => native?.downloadDirectory?.() || '应用专用目录';
   function settings() {
-    return utility('设置','让每一次聆听，都更合心意。','library',`<section class="utility-section"><h2>连接与音源</h2><div class="surface">${group('accounts','平台账号与歌单备份','网易云音乐 · 汽水音乐','user')}${group('sources','音源','导入链接或本地清单','music')}</div></section>
+    return utility('设置','让每一次聆听，都更合心意。','library',`<section class="utility-section"><h2>连接与音源</h2><div class="surface">${group('accounts','平台账号与歌单备份','网易云音乐 · 汽水音乐','user')}${group('sources','音源','导入链接或本地清单','music')}${group('qq-login','QQ 音乐登录态',native?.qqConfigured?.()?'已配置，可本机解密加密曲目':'未配置 · 加密曲目无法播放','user')}</div></section>
       <section class="utility-section"><h2>推荐来源</h2><div class="surface preferences-fields">${preferenceRow('每日推荐来源',data.dailySource,'daily')}${preferenceRow('在线发现来源',data.discoverSource,'discover')}</div></section>
       <section class="utility-section"><h2>播放与下载</h2><div class="surface preferences-fields"><button type="button" class="control-row destination-row" data-op="set-quality" aria-haspopup="dialog"><span>在线播放音质</span><span class="quality-value">${esc(qualityLabel())}${icon('chevron-right',true)}</span></button><div class="control-row"><span>离线音质</span><span class="muted">保存平台给出的原始流，不转码</span></div><label class="toggle-row">仅在 Wi-Fi 下下载<input id="wifi" type="checkbox" ${data.wifiOnly?'checked':''} aria-label="仅在 Wi-Fi 下下载"></label><label class="toggle-row">允许跨平台换源<input id="cross-source" type="checkbox" ${native?.crossSource?.()?'checked':''} aria-label="允许跨平台换源"></label><p class="utility-note">本平台取不到时，按歌名和歌手去酷我找同一首，只有精确匹配才会用；伴奏、现场、翻唱一律不采用，找不到就如实失败。</p><button type="button" class="control-row destination-row" data-op="download-menu" aria-haspopup="dialog"><span>下载保存目录</span><span class="muted">${esc(downloadFolder())}</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="sleep" aria-haspopup="dialog"><span>睡眠定时</span><span id="sleep-state" class="muted">${esc(sleepStatus())}</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="diagnostics" aria-haspopup="dialog"><span>诊断日志</span><span class="muted">音源问题的定位记录</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="about" aria-haspopup="dialog"><span>关于</span><span class="muted">版本与音源协议</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="open-storage"><span>清理缓存</span><span class="muted">${esc(fmtBytes((Number(parse(native?.cacheStats?.(),{}).audio)||0)+(Number(parse(native?.cacheStats?.(),{}).covers)||0)+(Number(parse(native?.cacheStats?.(),{}).offline)||0)))}</span>${icon('chevron-right',true)}</button></div></section><p class="utility-note">听屿 ${esc(native?.version?.()||'0.2.0')} · Android 内测版</p>`);
   }
@@ -1556,6 +1556,24 @@
       const songs=pools.find(list=>Array.isArray(list)&&list.some(t=>t.id===id))||catalog;
       play(songs,id,true);
     }
+    else if(op==='qq-login'){
+      const on=native?.qqConfigured?.();
+      panel('QQ 音乐登录态',`<p class="sheet-note">QQ 音乐的 .mflac / .mgg 是加密音频，需要 ekey 才能在本机解密。填入 QQ 音乐客户端的 uin 与 authst 后，App 会自行向官方接口取 ekey。</p>
+        <div class="preferences-fields">
+          <label class="control-row"><span>uin</span><input id="qq-uin" inputmode="numeric" value="${esc(native?.qqUin?.()||'')}" placeholder="QQ 号或音乐号"></label>
+          <label class="control-row"><span>authst</span><input id="qq-authst" type="password" placeholder="${on?'已保存，留空保持不变':'登录凭据 authst'}"></label>
+        </div>
+        <div class="utility-actions">${action('qq-save','保存',undefined,'primary-btn')}${on?action('qq-clear','清除登录态',undefined,'secondary-btn'):''}</div>`);
+    }
+    else if(op==='qq-save'){
+      const uin=document.getElementById('qq-uin')?.value.trim()||'';
+      const authst=document.getElementById('qq-authst')?.value.trim()||'';
+      if(!uin){toast('请填写 uin');return;}
+      if(!authst&&!native?.qqConfigured?.()){toast('请填写 authst');return;}
+      if(authst)useNative(n=>n.setQqCredentials(uin,authst));
+      dialog.close();render();
+    }
+    else if(op==='qq-clear'){useNative(n=>n.setQqCredentials('',''));dialog.close();render();}
     else if(op==='open-storage'){go('storage');}
     else if(op==='cache-limit'){
       const current=Number(parse(native?.cacheStats?.(),{}).limitMb)||800;

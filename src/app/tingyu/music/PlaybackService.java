@@ -310,8 +310,16 @@ public final class PlaybackService extends Service {
         if (grantedUrl != null && grantedUrl.startsWith("http") && Qmc2.looksEncryptedUrl(grantedUrl)) {
             String ekey = Qmc2.ekeyFor(grantedUrl);
             if (ekey == null) {
+                // 脚本接口没给钥匙时，用配置好的 QQ 音乐登录态向官方接口要一次。
+                String fetched = QqEkey.fetch(this, track.source, Qmc2.filenameOf(grantedUrl));
+                if (!fetched.isEmpty()) {
+                    Qmc2.rememberEkey(grantedUrl, fetched);
+                    ekey = fetched;
+                }
+            }
+            if (ekey == null || ekey.isEmpty()) {
                 Diagnostics.log("qmc", "加密流没有 ekey，无法播放");
-                failedTrack("该曲只有加密格式（.mflac / .mgg），且没有可用的解密密钥");
+                failedTrack("该曲只有加密格式（.mflac / .mgg）；在设置里填入 QQ 音乐登录态后可本机解密");
                 return;
             }
             stage = "buffering"; changed();
