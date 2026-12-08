@@ -235,6 +235,7 @@ public final class PlaybackService extends Service {
         }, 300);
     }
     private void open(int next) {
+        Diagnostics.log("play", "open index=" + next + " queue=" + queue.size());
         Library.Track track = next < 0 || next >= queue.size() ? null : library.find(queue.get(next));
         if (track == null) { fail("歌曲已不可用。"); return; }
         playbackSources.cancelPlayback();releasePlayer();
@@ -306,6 +307,9 @@ public final class PlaybackService extends Service {
     };
     private void prepare(MediaPlayer fresh,Library.Track track,String grantedUrl,String headersJson){
         final MediaPlayer target=fresh;
+        try {
+            Diagnostics.log("play", "prepare track=" + track.id + " kind=" + track.kind + " url=" + Diagnostics.safeUrl(grantedUrl == null ? "(library)" : grantedUrl));
+        } catch (RuntimeException ignored) {}
         // 加密流不能直接交给播放器：先下载+解密，落盘后再按本地文件播。
         if (grantedUrl != null && grantedUrl.startsWith("http") && Qmc2.looksEncryptedUrl(grantedUrl)) {
             String ekey = Qmc2.ekeyFor(grantedUrl);
@@ -345,6 +349,7 @@ public final class PlaybackService extends Service {
                 if (p == player) {
                     handler.removeCallbacks(prepareGuard);
                     boolean online = track.kind.matches("url|audius|script|netease|qishui");
+                    Diagnostics.log("play", "播放器报错 what=" + what + " extra=" + extra + " online=" + online + " downgrades=" + downgrades);
                     // 本地副本坏了先删掉，免得下次还用它。
                     if (PlaybackCache.get(PlaybackService.this).has(track.id)) {
                         PlaybackCache.get(PlaybackService.this).remove(track.id);

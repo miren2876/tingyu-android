@@ -52,6 +52,10 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         library = Library.get(this);
         artwork = ArtworkCache.get(this);
+        try {
+            String ver; try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { ver = "?"; }
+            Diagnostics.log("boot", "启动自检 版本=" + ver + " 缓存上限=" + PlaybackCache.get(this).limitMb() + "MB");
+        } catch (RuntimeException ignored) {}
         // 播放状态变化时推给页面：省掉前端 400ms 一次的跨桥轮询。
         PlaybackService.onChanged = () -> runOnUiThread(() -> {
             String snap = PlaybackService.stateText();
