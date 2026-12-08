@@ -65,6 +65,17 @@ final class QishuiSigner {
         },"TingyuSigner");
         final String html=asset("security_host.html");
         page.setWebViewClient(new WebViewClient(){
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view,android.webkit.WebResourceRequest request){
+                String name=request.getUrl().getLastPathSegment();
+                if(name==null)return null;
+                if(!("sdk-glue.js".equals(name)||"bdms.js".equals(name)||"react.js".equals(name)
+                    ||"react-dom.js".equals(name)||"security_host.html".equals(name)))return null;
+                try{
+                    java.io.InputStream in=activity.getAssets().open("web/soda/security/"+name);
+                    return new android.webkit.WebResourceResponse(name.endsWith(".html")?"text/html; charset=utf-8":"text/javascript; charset=utf-8",
+                        null,in);
+                }catch(java.io.IOException e){return null;}
+            }
             @Override public void onPageFinished(WebView view,String url){loaded.countDown();}
         });
         loaded=new CountDownLatch(1);
@@ -85,13 +96,14 @@ final class QishuiSigner {
         String script="(function(){try{window.__qishuiRequest({method:'POST',url:"+JSONObject.quote(url)
             +",headers:{'Content-Type':'application/json; charset=utf-8'},body:"+JSONObject.quote(body==null?"{}":body)
             +",timeout:20000}).then(function(r){TingyuSigner.resolved("+id+",r&&r.status||0,r&&r.body||'');})"
-            +".catch(function(e){TingyuSigner.resolved("+id+",0,'');});}catch(e){TingyuSigner.resolved("+id+",0,'');}})();";
+            +".catch(function(e){TingyuSigner.resolved("+id+",-1,String((e&&e.message)||e));});}catch(e){TingyuSigner.resolved("+id+",-1,String(e));}})();";
         page.post(()->page.evaluateJavascript(script,null));
         if(!done.await(timeoutMs,TimeUnit.MILLISECONDS)){
             waiting.remove(id);
             throw new java.io.IOException("签名请求超时。");
         }
         int status=holder[0]==null?0:Integer.parseInt(holder[0]);
+        if(status==-1)throw new java.io.IOException(holder[1]==null?"签名页请求失败。":holder[1]);
         if(status<200||status>=300)throw new java.io.IOException("签名请求返回 HTTP "+status+"。");
         String text=holder[1]==null?"":holder[1];
         try{return new JSONObject(text);}catch(JSONException e){throw new java.io.IOException("签名请求返回的不是 JSON。");}

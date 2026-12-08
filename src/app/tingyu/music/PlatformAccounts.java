@@ -633,7 +633,13 @@ final class PlatformAccounts {
                 .put("scene_mode_id",JSONObject.NULL).put("scene_mode_select_time",JSONObject.NULL)
                 .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
                 .put("preference_mode_request_count",1).put("current_mode_request_count",1));
-        JSONObject reply=signer.request("https://beta-luna.douyin.com/luna/feed/song-tab?"+lunaQuery(),payload.toString(),25000);
+        JSONObject reply;
+        try{
+            reply=signer.request("https://api.qishui.com/luna/feed/song-tab?"+lunaQuery(),payload.toString(),25000);
+        }catch(Exception e){
+            Diagnostics.log("qishui-account","personal fail "+PublicHttps.message(e,""));
+            throw e;
+        }
         Diagnostics.log("qishui-account","personal status="+reply.optString("status_code")+" keys="+reply.names());
         JSONObject data=reply.optJSONObject("data");
         JSONArray rows=(data==null?reply:data).optJSONArray("items");
