@@ -274,6 +274,15 @@ final class PlatformAccounts {
         LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证登录");bar.addView(close);bar.addView(verify);layout.addView(bar);
         WebView login=new WebView(activity);WebSettings s=login.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setSupportMultipleWindows(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         if(qq){s.setUserAgentString(QqMusic.BROWSER_UA);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setSupportZoom(true);s.setBuiltInZoomControls(true);}
+        else if(qs){
+            // 抖音音乐网页是桌面排版，手机 UA + 概览模式才能看到登录入口。
+            s.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+            s.setUseWideViewPort(false);
+            s.setLoadWithOverviewMode(true);
+            s.setSupportZoom(true);
+            s.setBuiltInZoomControls(true);
+            s.setTextZoom(100);
+        }
         else s.setSupportZoom(false);
         s.setDisplayZoomControls(false);
         CookieManager webCookies=CookieManager.getInstance();webCookies.setAcceptThirdPartyCookies(login,true);
