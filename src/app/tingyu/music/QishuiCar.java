@@ -106,7 +106,7 @@ final class QishuiCar {
         }
         return out.toString();
     }
-    private static Library.Track track(JSONObject item){
+    static Library.Track track(JSONObject item){
         if(item==null)return null;
         JSONObject entity=item.optJSONObject("entity");
         JSONObject media=entity==null?null:entity.optJSONObject("media");

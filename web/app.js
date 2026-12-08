@@ -1030,7 +1030,7 @@
     loadMoreQishui(view);
   }
   function openQishuiFeed(scene,name,source){
-    const mode=source==='pc'?'pc':'car', key=`qishui-feed-${mode}-${scene||'default'}`;
+    const mode=source==='personal'?'personal':source==='pc'?'pc':'car', key=`qishui-feed-${mode}-${scene||'default'}`;
     const view={id:key,cacheKey:`qishui:${scene||'default'}`,title:name||'汽水 · 默认模式',label:'汽水推荐',source:providerNames.qishui,art:'',browse:true,back:'library',tracks:[],skipped:0,error:'',
       request:{kind:'qishui-feed',value:JSON.stringify({scene:scene||'',source:mode})}};
     browsePages.set(key,view);while(browsePages.size>20)browsePages.delete(browsePages.keys().next().value);
@@ -1806,7 +1806,7 @@
     else if(op==='qishui-modes')openQishuiModes();
     else if(op==='qishui-more')loadMoreQishui();
     else if(op==='qishui-mode'){const [scene,name]=String(val).split('|');openQishuiFeed(scene,name);}
-    else if(op==='qishui-personalised')openQishuiFeed('','汽水 · 个性化推荐','pc');
+    else if(op==='qishui-personalised')openQishuiFeed('','汽水 · 按我的口味','personal');
     else if(op==='account-disconnect')panel('断开账号关联？',`<div class="dialog-copy"><p>仅移除听屿保存的本机会话，不删除平台数据或已导入歌单。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','断开关联',val,'primary-btn destructive')}</div></div>`,null,id=>{dialog.close();useNative(n=>n.accountDisconnect(id));});
     else if(op==='search-history-clear'){if(store({...data,searchHistory:[]}))fillSearch();}
     else if(op==='artist'){query=val;searchTab='songs';render('#global-query');}

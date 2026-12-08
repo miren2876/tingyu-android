@@ -609,6 +609,41 @@ final class PlatformAccounts {
         String art=PlatformCatalog.qsImage(cover);
         return art.isEmpty()?track:track.withArtwork(art);
     }
+    /** luna 网关参数（App 客户端口径）。 */
+    private static String lunaQuery(){
+        return "&aid=386088&app_name=luna&device_platform=android&version_name=19.1.0&version_code=19010000&channel=official&region=cn&geo_region=cn&os_region=cn";
+    }
+    /**
+     * 账号个性化推荐：走 beta-luna 的 feed/song-tab，但请求由签名页发出——
+     * 这条接口对非客户端设备直接回 1000006，只有签名页那套身份才认。
+     */
+    AudiusCatalog.Result personalFeed(String platform,int limit)throws Exception{
+        String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+        QishuiSigner signer=QishuiSigner.of(activity);
+        signer.cookies(value);
+        JSONObject payload=new JSONObject()
+            .put("played_media",new org.json.JSONArray())
+            .put("is_first_request",true)
+            .put("with_client_cache",false)
+            .put("is_did_first_request",false)
+            .put("count",Math.max(1,Math.min(30,limit)))
+            .put("feed_preference",new JSONObject()
+                .put("scene_mode_id",JSONObject.NULL).put("scene_mode_select_time",JSONObject.NULL)
+                .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
+                .put("preference_mode_request_count",1).put("current_mode_request_count",1));
+        JSONObject reply=signer.request("https://beta-luna.douyin.com/luna/feed/song-tab?"+lunaQuery(),payload.toString(),25000);
+        Diagnostics.log("qishui-account","personal status="+reply.optString("status_code")+" keys="+reply.names());
+        JSONObject data=reply.optJSONObject("data");
+        JSONArray rows=(data==null?reply:data).optJSONArray("items");
+        if(rows==null&&data!=null)rows=data.optJSONArray("media");
+        if(rows==null)Diagnostics.log("qishui-account","personal body="+shape(reply,2));
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
+            Library.Track track=QishuiCar.track(rows.optJSONObject(i));
+            if(track!=null)out.putIfAbsent(track.source,track);
+        }
+        return new AudiusCatalog.Result("汽水 · 按我的口味",new java.util.ArrayList<>(out.values()),0);
+    }
     AudiusCatalog.Result detail(String platform,String id,int limit)throws Exception{
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
         if(PlatformCatalog.QQ.equals(platform))return QqMusic.detail(id,value,profile.optString("encryptedId"),limit);
