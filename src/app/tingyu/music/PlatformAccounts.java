@@ -526,12 +526,22 @@ final class PlatformAccounts {
     private static JSONObject firstObj(JSONObject node,String... keys){
         for(String key:keys){
             Object value=node.opt(key);
-            if(value instanceof JSONObject)return (JSONObject)value;
+            JSONObject direct=asObject(value);
+            if(direct!=null)return direct;
             if(value instanceof JSONArray){JSONObject row=((JSONArray)value).optJSONObject(0);if(row!=null)return row;}
         }
         return null;
     }
     /** 找一个带 id、带标题的对象（限深，避免在回包上乱走）。 */
+    /** 回包里常见「字段值是 JSON 字符串」，这里统一拆成对象。 */
+    private static JSONObject asObject(Object value){
+        if(value instanceof JSONObject)return (JSONObject)value;
+        if(value instanceof String){
+            String text=((String)value).trim();
+            if(text.startsWith("{"))try{return new JSONObject(text);}catch(org.json.JSONException ignored){return null;}
+        }
+        return null;
+    }
     private static JSONObject deepTrack(Object value,int depth){
         if(value==null||depth<=0)return null;
         if(value instanceof JSONArray){
@@ -542,8 +552,8 @@ final class PlatformAccounts {
             }
             return null;
         }
-        if(!(value instanceof JSONObject))return null;
-        JSONObject obj=(JSONObject)value;
+        JSONObject obj=asObject(value);
+        if(obj==null)return null;
         String id=obj.optString("id"), title=obj.optString("name",obj.optString("title"));
         if(!"".equals(id)&&!"".equals(title)&&PlatformCatalog.trackId(PlatformCatalog.QS,id))return obj;
         JSONObject base=obj.optJSONObject("base_info");
