@@ -10,8 +10,8 @@ import java.util.Comparator;
 
 /** 播放过的音频在本地留一份；下次同一首直接用文件，不再走网络。 */
 final class PlaybackCache {
-    /** 上限 800MB，超了按最旧的先删。 */
-    private static final long LIMIT = 800L * 1024 * 1024;
+    /** 上限存在设置里（MB），0 表示不限制。 */
+    private static final int DEFAULT_LIMIT_MB = 800;
     private static final java.util.concurrent.Executor IO = java.util.concurrent.Executors.newSingleThreadExecutor();
     private static final java.util.Set<String> RUNNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static PlaybackCache shared;
@@ -24,6 +24,13 @@ final class PlaybackCache {
         return shared;
     }
 
+    int limitMb() {
+        return context.getSharedPreferences("playback", Context.MODE_PRIVATE).getInt("cache-limit", DEFAULT_LIMIT_MB);
+    }
+    void setLimitMb(int mb) {
+        context.getSharedPreferences("playback", Context.MODE_PRIVATE).edit().putInt("cache-limit", Math.max(0, mb)).apply();
+        trim();
+    }
     private File dir() { return new File(context.getFilesDir(), "cache-audio"); }
 
     File file(String id) { return new File(dir(), id + ".audio"); }
@@ -94,13 +101,16 @@ final class PlaybackCache {
     }
 
     private void trim() {
+        int mb = limitMb();
+        if (mb <= 0) return;
+        long limit = (long) mb * 1024 * 1024;
         long total = bytes();
-        if (total <= LIMIT) return;
+        if (total <= limit) return;
         File[] files = dir().listFiles();
         if (files == null) return;
         Arrays.sort(files, Comparator.comparingLong(File::lastModified));
         for (File file : files) {
-            if (total <= LIMIT) break;
+            if (total <= limit) break;
             long size = file.length();
             if (file.delete()) total -= size;
         }

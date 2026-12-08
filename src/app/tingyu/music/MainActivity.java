@@ -493,10 +493,14 @@ public final class MainActivity extends Activity {
                 return new org.json.JSONObject()
                     .put("audio", audio.bytes())
                     .put("audioCount", audio.count())
+                    .put("limitMb", audio.limitMb())
                     .put("covers", ArtworkCache.get(MainActivity.this).diskBytes())
                     .put("offline", library.offlineBytes())
                     .toString();
             } catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface public void setCacheLimit(int mb) {
+            try { PlaybackCache.get(MainActivity.this).setLimitMb(mb); } catch (RuntimeException ignored) {}
         }
         @JavascriptInterface public void clearCache(String kind) {
             try {

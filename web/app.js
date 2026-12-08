@@ -720,7 +720,36 @@
   function settings() {
     return utility('设置','让每一次聆听，都更合心意。','library',`<section class="utility-section"><h2>连接与音源</h2><div class="surface">${group('accounts','平台账号与歌单备份','网易云音乐 · 汽水音乐','user')}${group('sources','音源','导入链接或本地清单','music')}</div></section>
       <section class="utility-section"><h2>推荐来源</h2><div class="surface preferences-fields">${preferenceRow('每日推荐来源',data.dailySource,'daily')}${preferenceRow('在线发现来源',data.discoverSource,'discover')}</div></section>
-      <section class="utility-section"><h2>播放与下载</h2><div class="surface preferences-fields"><button type="button" class="control-row destination-row" data-op="set-quality" aria-haspopup="dialog"><span>在线播放音质</span><span class="quality-value">${esc(qualityLabel())}${icon('chevron-right',true)}</span></button><div class="control-row"><span>离线音质</span><span class="muted">保存平台给出的原始流，不转码</span></div><label class="toggle-row">仅在 Wi-Fi 下下载<input id="wifi" type="checkbox" ${data.wifiOnly?'checked':''} aria-label="仅在 Wi-Fi 下下载"></label><label class="toggle-row">允许跨平台换源<input id="cross-source" type="checkbox" ${native?.crossSource?.()?'checked':''} aria-label="允许跨平台换源"></label><p class="utility-note">本平台取不到时，按歌名和歌手去酷我找同一首，只有精确匹配才会用；伴奏、现场、翻唱一律不采用，找不到就如实失败。</p><button type="button" class="control-row destination-row" data-op="download-menu" aria-haspopup="dialog"><span>下载保存目录</span><span class="muted">${esc(downloadFolder())}</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="sleep" aria-haspopup="dialog"><span>睡眠定时</span><span id="sleep-state" class="muted">${esc(sleepStatus())}</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="diagnostics" aria-haspopup="dialog"><span>诊断日志</span><span class="muted">音源问题的定位记录</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="about" aria-haspopup="dialog"><span>关于</span><span class="muted">版本与音源协议</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="cache-menu" aria-haspopup="dialog"><span>清理缓存</span><span class="muted">播放、封面、离线与歌词</span>${icon('chevron-right',true)}</button></div></section><p class="utility-note">听屿 ${esc(native?.version?.()||'0.2.0')} · Android 内测版</p>`);
+      <section class="utility-section"><h2>播放与下载</h2><div class="surface preferences-fields"><button type="button" class="control-row destination-row" data-op="set-quality" aria-haspopup="dialog"><span>在线播放音质</span><span class="quality-value">${esc(qualityLabel())}${icon('chevron-right',true)}</span></button><div class="control-row"><span>离线音质</span><span class="muted">保存平台给出的原始流，不转码</span></div><label class="toggle-row">仅在 Wi-Fi 下下载<input id="wifi" type="checkbox" ${data.wifiOnly?'checked':''} aria-label="仅在 Wi-Fi 下下载"></label><label class="toggle-row">允许跨平台换源<input id="cross-source" type="checkbox" ${native?.crossSource?.()?'checked':''} aria-label="允许跨平台换源"></label><p class="utility-note">本平台取不到时，按歌名和歌手去酷我找同一首，只有精确匹配才会用；伴奏、现场、翻唱一律不采用，找不到就如实失败。</p><button type="button" class="control-row destination-row" data-op="download-menu" aria-haspopup="dialog"><span>下载保存目录</span><span class="muted">${esc(downloadFolder())}</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="sleep" aria-haspopup="dialog"><span>睡眠定时</span><span id="sleep-state" class="muted">${esc(sleepStatus())}</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="diagnostics" aria-haspopup="dialog"><span>诊断日志</span><span class="muted">音源问题的定位记录</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="about" aria-haspopup="dialog"><span>关于</span><span class="muted">版本与音源协议</span>${icon('chevron-right',true)}</button><button type="button" class="control-row destination-row" data-op="open-storage"><span>清理缓存</span><span class="muted">${esc(fmtBytes((Number(parse(native?.cacheStats?.(),{}).audio)||0)+(Number(parse(native?.cacheStats?.(),{}).covers)||0)+(Number(parse(native?.cacheStats?.(),{}).offline)||0)))}</span>${icon('chevron-right',true)}</button></div></section><p class="utility-note">听屿 ${esc(native?.version?.()||'0.2.0')} · Android 内测版</p>`);
+  }
+  function storagePage() {
+    const stats=parse(native?.cacheStats?.(),{});
+    const audio=Number(stats.audio)||0, covers=Number(stats.covers)||0, offline=Number(stats.offline)||0;
+    const limitMb=Number(stats.limitMb)||800, limitBytes=limitMb>0?limitMb*1024*1024:0;
+    const total=audio+covers+offline;
+    const lyricsCount=Object.keys(data.lyrics||{}).length;
+    const pct=v=>limitBytes?Math.min(100,Math.max(v>0?1:0,Math.round(v*100/limitBytes))):0;
+    const seg=(cls,v)=>v>0?`<span class="storage-seg ${cls}" style="width:${pct(v)}%"></span>`:'';
+    const dot=(cls,label,v)=>`<span><i class="dot ${cls}"></i>${esc(label)} ${esc(fmtBytes(v))}</span>`;
+    const row=(key,label,detail)=>`<div class="control-row cache-row"><div class="grow"><h3>${esc(label)}</h3><p>${detail}</p></div><button type="button" class="secondary-btn" ${attrs('cache-clear',key)}>清理</button></div>`;
+    const limitText=limitMb>0?`${limitMb} MB`:'不限制';
+    return utility('清理缓存','占了多少、清哪一类，一眼看清。','settings',
+      `<section class="utility-section"><h2>存储占用</h2><div class="surface storage-card">
+        <div class="storage-total"><strong>${esc(fmtBytes(total))}</strong><span>已用 · 上限 ${esc(limitText)}</span></div>
+        <div class="storage-bar" role="img" aria-label="缓存占用分布">${seg('audio',audio)}${seg('covers',covers)}${seg('offline',offline)}</div>
+        <div class="storage-legend">${dot('audio','播放缓存',audio)}${dot('covers','封面缓存',covers)}${dot('offline','离线文件',offline)}<span><i class="dot lyrics"></i>歌词 ${lyricsCount} 首</span></div>
+        <p class="utility-note" style="margin:0">播过的歌会自动留一份本地副本，再次播放直接读本地；超出上限时按最久未播放的先清理。</p>
+      </div></section>
+      <section class="utility-section"><h2>分类清理</h2><div class="surface preferences-fields">
+        ${row('audio','播放缓存',`${esc(fmtBytes(audio))} · ${Number(stats.audioCount)||0} 首`)}
+        ${row('covers','封面缓存',`${esc(fmtBytes(covers))} · 歌单与曲目封面`)}
+        ${row('offline','离线文件',`${esc(fmtBytes(offline))} · 手动保存的曲目`)}
+        ${row('lyrics','歌词',`${lyricsCount} 首`)}
+      </div><p class="utility-note">离线文件是你主动保存的，删掉后需要重新下载；播放缓存删掉只影响下次是否需要联网取流。</p></section>
+      <section class="utility-section"><h2>上限</h2><div class="surface preferences-fields">
+        <button type="button" class="control-row destination-row" data-op="cache-limit"><span>音乐缓存上限</span><span class="quality-value">${esc(limitText)}${icon('chevron-right',true)}</span></button>
+        <div class="control-row"><span>当前占用</span><span class="muted">${esc(fmtBytes(total))}</span></div>
+      </div><p class="utility-note">调整上限后，超出部分会按最久未播放的顺序自动清理，不会动你手动保存的离线文件。</p></section>`);
   }
   const scripts=()=>parse(native?.scripts?.(),[]);
   let scriptView={request:0,q:'',busy:false,tracks:[],error:''}, scriptSearch=null;
@@ -913,7 +942,7 @@
     const dark = page==='player' || page==='discover';
     document.body.className = `${native?'native-app ':''}${dark?'night ':''}${page==='playlist'&&selecting?'is-selecting':''}`.trim();
     native?.theme(dark);
-    const views = {home,discover,library,playlist,search:searchPage,player,settings,sources,accounts,sync,scan:scanPage,script:scriptPage};
+    const views = {home,discover,library,playlist,search:searchPage,player,settings,sources,accounts,sync,scan:scanPage,script:scriptPage,storage:storagePage};
     root.innerHTML = `${native?'':'<div class="web-status" aria-hidden="true"><span>9:41</span><span>▴ 5G</span></div>'}${views[page]()}`;
     chrome.innerHTML = ['home','discover','library','search','playlist'].includes(page) && !selecting ? mini()+nav() : '';
     if (page==='playlist') fillPlaylist();
@@ -1373,6 +1402,11 @@
       const songs=scope==='playlist'?playlistQueue():scope==='search'?M.filter(catalog,query):scope==='sources'?catalog.filter(t=>t.kind==='url'):scope==='recent'?getList('recent').tracks:catalog;
       play(songs,id,true);
     }
+    else if(op==='open-storage'){location.hash='#storage';}
+    else if(op==='cache-limit'){
+      const current=Number(parse(native?.cacheStats?.(),{}).limitMb)||800;
+      choiceSheet('音乐缓存上限',[[300,'300 MB','占位小，适合存储紧张'],[500,'500 MB',''],[800,'800 MB','默认'],[1536,'1.5 GB','常听常缓存'],[0,'不限制','只在你手动清理时释放']].map(([v,l,h])=>[String(v),l,h]),String(current),id=>{useNative(n=>n.setCacheLimit(Number(id)));dialog.close();render();});
+    }
     else if(op==='cache-menu'){
       const stats=parse(native?.cacheStats?.(),{});
       const row=(key,label,size)=>`<button type="button" class="quality-option cache-row" ${attrs('cache-clear',key)}><span>${esc(label)}<small>${esc(size)}</small></span>${icon('trash',true)}</button>`;
@@ -1388,8 +1422,9 @@
     }
     else if(op==='cache-clear'){
       if(val==='lyrics'){const pruned=pruneLyrics();toast(pruned?`已清理 ${pruned} 首歌词`:'没有可清理的歌词');}
-      else{useNative(n=>n.clearCache(val));}
-      dialog.close();render();
+      else{useNative(n=>n.clearCache(val));toast('已清理');}
+      if(dialog&&dialog.open)dialog.close();
+      render();
     }
     else if(op==='queue-up'){useNative(n=>n.queueEdit('move',Number(val),Number(val)-1));dialog.close();}
     else if(op==='queue-down'){useNative(n=>n.queueEdit('move',Number(val),Number(val)+1));dialog.close();}
