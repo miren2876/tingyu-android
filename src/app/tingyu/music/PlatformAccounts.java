@@ -322,6 +322,8 @@ final class PlatformAccounts {
     static boolean hasSession(String platform,String cookies){
         try{filterSession(platform,cookies);return true;}catch(IOException e){return false;}
     }
+    /** /luna/pc/* 只认 PC 客户端标识；用浏览器 UA 会被当成非客户端。 */
+    private static final String QS_PC_UA="LunaPC/3.0.0(290101097)";
     void playlists(String platform,int request){
         if(!PlatformCatalog.accountPlatform(platform))return;
         IO.execute(()->{
@@ -333,7 +335,7 @@ final class PlatformAccounts {
                     send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));return;
                 }
                 boolean wy=platform.equals(PlatformCatalog.WY);
-                JSONObject response=PlatformCatalog.get(platform,wy?"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0":"/luna/pc/me/playlist?cursor=0&count=50",value,2*1024*1024);
+                JSONObject response=PlatformCatalog.get(platform,wy?"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0":"/luna/pc/me/playlist?cursor=0&count=50",value,2*1024*1024,QS_PC_UA);
                 JSONArray entries=response.optJSONArray(wy?"playlist":"playlists");
                 if(entries==null&&!wy)entries=response.optJSONArray("my_playlists");
                 JSONObject body=response.optJSONObject("data");
@@ -348,6 +350,7 @@ final class PlatformAccounts {
                 }
                 send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));
             }catch(Exception e){
+                Diagnostics.log("qishui-account","playlist fail "+PublicHttps.message(e,""));
                 final boolean gone=sessionGone(e);
                 if(gone)invalidate(platform);
                 try{send("account-playlists",new JSONObject().put("request",request).put("platform",platform)
@@ -368,7 +371,7 @@ final class PlatformAccounts {
         boolean recent="recent".equals(kind);
         String path=(recent?"/luna/pc/me/recently-played-media":"/luna/pc/me/collection/mixed")
             +"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit));
-        JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024);
+        JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024,QS_PC_UA);
         Diagnostics.log("qishui-account","kind="+kind+" keys="+body.names());
         // 最近播放回包里列表叫 media；收藏混排叫 mixed_collections；其余是历史写法的兼容。
         JSONArray rows=body.optJSONArray(recent?"media":"mixed_collections");
@@ -377,6 +380,7 @@ final class PlatformAccounts {
         if(rows==null&&!recent)rows=body.optJSONArray("media");
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
         if(rows!=null&&rows.length()>0)Diagnostics.log("qishui-account","row0="+shape(rows.opt(0),2));
+        if(rows==null)Diagnostics.log("qishui-account","body="+shape(body,2));
         for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
             Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
