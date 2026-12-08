@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -62,6 +63,31 @@ final class SourcePlugins {
             send("source-changed",id.isEmpty()?"已切回原平台播放。":"已设为兼容曲目的播放音源。");
         }catch(Exception e){fail(e,"无法启用音源。");}});
     }
+    void enableMusicFree(String id,boolean on){
+        IO.execute(()->{try{
+            if(!"musicfree".equals(mode(read(id))))throw new IOException("不是 MusicFree 插件。");
+            if(!prefs.edit().putBoolean("mf-enabled-"+id,on).commit())throw new IOException("无法保存插件状态。");
+            send("source-changed",on?"已启用 MusicFree 搜索与播放。":"已停用 MusicFree，不影响其他插件与 LX。");
+        }catch(Exception e){fail(e,"无法切换 MusicFree。");}});
+    }
+    List<JSONObject> musicFreeSources(){
+        List<JSONObject> out=new java.util.ArrayList<>();
+        for(String id:prefs.getAll().keySet())if(id.matches("js-[0-9a-f]{24}")&&prefs.getBoolean("mf-enabled-"+id,false))try{
+            JSONObject record=read(id);if("musicfree".equals(mode(record)))out.add(record);
+        }catch(Exception ignored){}
+        String order=prefs.getString("mf-order","");java.util.List<String> ids=java.util.Arrays.asList(order.split(","));
+        out.sort((a,b)->{String x=a.optJSONObject("view").optString("id"),y=b.optJSONObject("view").optString("id");int i=ids.indexOf(x),j=ids.indexOf(y);return i<0&&j<0?x.compareTo(y):Integer.compare(i<0?Integer.MAX_VALUE:i,j<0?Integer.MAX_VALUE:j);});
+        return out;
+    }
+    void moveMusicFree(String id,int delta){
+        IO.execute(()->{try{
+            if(delta!=-1&&delta!=1)throw new IOException("排序方向无效。");
+            List<JSONObject> rows=musicFreeSources();List<String> ids=new java.util.ArrayList<>();for(JSONObject r:rows)ids.add(r.getJSONObject("view").getString("id"));
+            int at=ids.indexOf(id),to=at+delta;if(at<0||to<0||to>=ids.size())return;
+            Collections.swap(ids,at,to);if(!prefs.edit().putString("mf-order",String.join(",",ids)).commit())throw new IOException("排序保存失败。");
+            send("source-changed","已保存 MusicFree 播放顺序，下次取流生效。");
+        }catch(Exception e){fail(e,"排序失败。");}});
+    }
     void setCrossSource(boolean on){ prefs.edit().putBoolean("cross-source",on).apply(); }
     boolean crossSource(){ return prefs.getBoolean("cross-source",false); }
     void setDomains(String id,String raw){
@@ -104,7 +130,7 @@ final class SourcePlugins {
         JSONObject record=activePlaybackSource();Set<String> allow=null;
         if(record!=null)try{allow=hosts(record);}
         catch(Exception e){record=null;Diagnostics.log("lx-play","已启用脚本无法读取，尝试原平台。");}
-        return new PlaybackResolver(context,track,preference,storedPriority(),crossSource(),record,allow);
+        return new PlaybackResolver(context,track,preference,storedPriority(),crossSource(),record,allow,musicFreeSources());
     }
 
     private void send(String key,Object val){
@@ -131,17 +157,19 @@ final class SourcePlugins {
     }
     String catalog(){
         JSONArray rows=new JSONArray();
+        List<String> mfOrder=new java.util.ArrayList<>();for(JSONObject record:musicFreeSources())mfOrder.add(record.optJSONObject("view").optString("id"));
         for(String id:prefs.getAll().keySet()) try{
             if(!id.matches("js-[0-9a-f]{24}"))continue;
             JSONObject rec=read(id), view=rec.getJSONObject("view");
             Update update=updates.get(id);
             String address=updateAddress(rec);
-            rows.put(view.put("active",id.equals(enabled())).put("hosts",rec.optJSONArray("hosts"))
+            rows.put(view.put("active","musicfree".equals(view.optString("mode"))?prefs.getBoolean("mf-enabled-"+id,false):id.equals(enabled())).put("playOrder",mfOrder.indexOf(id)).put("hosts",rec.optJSONArray("hosts"))
                 .put("updateState",update!=null?update.status:address.isEmpty()?"no-url":checking.get()?"checking":"ready")
                 .put("updateVersion",update==null?"":update.version).put("updateHost",address.isEmpty()?"":URI.create(address).getHost()));
         }catch(Exception ignored){}
         return rows.toString();
     }
+    static Set<String> playbackHosts(JSONObject record)throws Exception{return hosts(record);}
     private JSONObject read(String id)throws Exception {
         if(id==null||!id.matches("js-[0-9a-f]{24}")||!prefs.contains(id))throw new IOException("该音源未导入或已移除。");
         return new JSONObject(prefs.getString(id,"{}"));
@@ -394,6 +422,7 @@ final class SourcePlugins {
     void search(String id,String query,int request){
         try{
             JSONObject record=read(id);
+            if(!prefs.getBoolean("mf-enabled-"+id,false))throw new IOException("请先启用这个 MusicFree 插件。");
             if(!mode(record).equals("musicfree")||query==null||query.trim().isEmpty()||query.length()>100)throw new IOException("请输入单曲关键词并选择 MusicFree 音源。");
             invoke(record,"search",new JSONObject().put("query",query.trim()),value->{
                 try{
@@ -451,7 +480,7 @@ final class SourcePlugins {
     void playResult(String id,Consumer<String> start){
         Item item; synchronized(results){item=results.get(id);}
         if(item==null){send("source-error","请重新搜索这个曲目。");return;}
-        try{JSONObject record=read(item.plugin); play(record,item.view,new JSONObject().put("item",item.raw),record.getJSONObject("view").optBoolean("lyric"),start);}
+        try{JSONObject record=read(item.plugin); if(!prefs.getBoolean("mf-enabled-"+item.plugin,false))throw new IOException("这个插件已停用。");play(record,item.view,new JSONObject().put("item",item.raw),record.getJSONObject("view").optBoolean("lyric"),start);}
         catch(Exception e){fail(e,"无法播放这个 JS 音源曲目。");}
     }
     private void play(JSONObject record,Library.Track track,JSONObject args,boolean hasLyrics,Consumer<String> start)throws Exception{

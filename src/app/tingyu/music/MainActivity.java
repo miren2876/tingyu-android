@@ -757,6 +757,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void installScriptText(String text,String name) { sources.installText(text,name); }
         @JavascriptInterface public void removeScript(String id) { sources.remove(id); }
         @JavascriptInterface public void searchScript(String id,String query,int request) { sources.search(id,query,request); }
+        @JavascriptInterface public void enableMusicFree(String id,boolean on){sources.enableMusicFree(id,on);}
+        @JavascriptInterface public void moveMusicFree(String id,int delta){sources.moveMusicFree(id,delta);}
         @JavascriptInterface public void activateSource(String id){sources.activate(id==null?"":id);}
         @JavascriptInterface public void sourceDomains(String id,String raw){if(raw!=null&&raw.length()<=1800)sources.setDomains(id,raw);}
         @JavascriptInterface public boolean crossSource() { return sources.crossSource(); }

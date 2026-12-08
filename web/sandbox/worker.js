@@ -507,7 +507,7 @@ async function execute(job) {
   if(job.mode==='musicfree') {
     const plugin=module.exports?.default||module.exports;
     if(!bounded(plugin?.platform,80) || typeof plugin?.search!=='function')throw Error('此 MusicFree 脚本没有可用的单曲搜索接口。');
-    if(job.op==='inspect')return {name:bounded(plugin.platform,80),platform:bounded(plugin.platform,80),version:bounded(plugin.version,32),lyric:typeof plugin.getLyric==='function'};
+    if(job.op==='inspect')return {name:bounded(plugin.name||plugin.platform,80),platform:bounded(plugin.platform,80),version:bounded(plugin.version,32),lyric:typeof plugin.getLyric==='function'};
     if(job.op==='search') {
       const result=await plugin.search(args.query,1,'music');
       if(!Array.isArray(result?.data))throw Error('MusicFree 搜索结果未返回 data 数组。');
@@ -519,7 +519,10 @@ async function execute(job) {
     }
     const item=args.item;
     if(job.op==='lyric')return lyric(typeof plugin.getLyric==='function'?await plugin.getLyric(item):'');
-    if(job.op==='play')return audio(typeof plugin.getMediaSource==='function'?await plugin.getMediaSource(item,'standard'):item.qualities?.standard||item.url);
+    if(job.op==='play'){
+      const quality=['low','standard','high','super'].includes(args.quality)?args.quality:'standard';
+      return audio(typeof plugin.getMediaSource==='function'?await plugin.getMediaSource(item,quality):item.qualities?.[quality]||item.url);
+    }
   }
   if(job.mode==='lx') {
     const info=await initialized;

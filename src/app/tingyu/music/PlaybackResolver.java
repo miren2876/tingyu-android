@@ -35,6 +35,8 @@ final class PlaybackResolver {
     private final ArrayDeque<Step> steps=new ArrayDeque<>();
     private final Map<String,Candidate> deferred=new HashMap<>();
     private final Map<String,String> sessions=new HashMap<>();
+    private final Map<String,JSONObject> mfRecords=new java.util.LinkedHashMap<>(),mfMatches=new HashMap<>();
+    private final Set<String> mfSearched=new HashSet<>();
     private final Set<String> seenUrls=new HashSet<>();
     private final ArrayDeque<Candidate> unclassified=new ArrayDeque<>();
     private final PlaybackCache.Entry cache;
@@ -64,7 +66,7 @@ final class PlaybackResolver {
         Step(StreamQuality.Slot slot,String adapter,String type){this.slot=slot;this.adapter=adapter;this.type=type;}
         String key(StreamQuality grade){return slot.platform+":"+adapter+":"+grade.key;}
     }
-    PlaybackResolver(Context context,Library.Track track,String mode,String priority,boolean cross,JSONObject record,Set<String> allowed){
+    PlaybackResolver(Context context,Library.Track track,String mode,String priority,boolean cross,JSONObject record,Set<String> allowed,List<JSONObject> musicFree){
         this.context=context;this.track=track;this.mode=mode;this.allowed=allowed;
         origin=SourcePlugins.lxPlatform(track.kind);code=record==null?"":record.optString("code");
         sandbox=new SourceSandbox(context);cache=PlaybackCache.get(context).entry(track.id);
@@ -76,7 +78,11 @@ final class PlaybackResolver {
             aliases.put(row.optString("key"),types);
         }
         platforms=StreamQuality.platforms(origin,priority,cross,aliases.keySet());
-        for(StreamQuality.Slot slot:StreamQuality.plan(mode,platforms)){
+        for(JSONObject mf:musicFree){JSONObject v=mf.optJSONObject("view");if(v!=null)mfRecords.put(v.optString("id"),mf);}
+        for(StreamQuality grade:StreamQuality.tiers(mode)){
+        List<Step> nativeLast=new ArrayList<>();
+        for(String planned:platforms){
+            StreamQuality.Slot slot=new StreamQuality.Slot(planned,grade);
             String provider=slot.platform;
             if(cache!=null&&cache.matches(slot.tier,provider))steps.add(new Step(slot,CACHE,""));
             boolean officialFirst="qs".equals(provider)&&context.getSharedPreferences("playback",Context.MODE_PRIVATE).getBoolean("qishui-official-first",true);
@@ -88,7 +94,18 @@ final class PlaybackResolver {
                 if(type.isEmpty()&&declared.size()==6)type=slot.tier.scriptTypes[0];
                 steps.add(new Step(slot,LX,type));
             }
-            if(!officialFirst&&nativeFor(provider,slot.tier))steps.add(new Step(slot,NATIVE,""));
+            if(!officialFirst&&nativeFor(provider,slot.tier)){
+                Step fallback=new Step(slot,NATIVE,"");
+                if("qs".equals(provider))nativeLast.add(fallback);else steps.add(fallback);
+            }
+        }
+        for(java.util.Map.Entry<String,JSONObject> mf:mfRecords.entrySet()){
+            String provider=MusicFreeMatch.platform(mf.getValue().optJSONObject("view").optString("platform"));
+            if(!cross&&!provider.equals(origin))continue;
+            String type=MusicFreeMatch.quality(grade);
+            if(!type.isEmpty())steps.add(new Step(new StreamQuality.Slot("mf:"+mf.getKey(),grade),mf.getKey(),type));
+        }
+        steps.addAll(nativeLast);
         }
     }
     private boolean nativeFor(String platform,StreamQuality grade){
@@ -111,6 +128,9 @@ final class PlaybackResolver {
             Candidate seen=deferred.remove(step.key(tier));
             if(seen!=null&&emitIfNew(done,seen))return;
             if(LX.equals(step.adapter)&&step.type.isEmpty())continue;
+            if(mfRecords.containsKey(step.adapter)){
+                if(runMusicFree(step,done))return;continue;
+            }
             TrackMatcher.Match song=match(platform);
             if(cancelled||song==null)continue;
             if(LX.equals(step.adapter)){
@@ -165,6 +185,33 @@ final class PlaybackResolver {
             if(media==null&&step.slot.tier==StreamQuality.LOW)for(PlatformCatalog.Media row:qishui)if(row.tier==StreamQuality.UNKNOWN){media=row;break;}
         }else media=PlatformCatalog.mediaForTier(item,sessions.get(p),step.slot.tier);
         return media==null?null:new Candidate(null,media.url,media.headers,p,media.tier,media.note);
+    }
+    private boolean runMusicFree(Step step,Consumer<Candidate> done){
+        try{
+            JSONObject record=mfRecords.get(step.adapter),matched=mfMatches.get(step.adapter);
+            if(matched==null&&mfSearched.contains(step.adapter))return false;
+            boolean search=matched==null;
+            JSONObject args=search?new JSONObject().put("query",Library.label(track.title+" "+track.artist,"",100)):new JSONObject().put("item",matched).put("quality",step.type);
+            JSONObject job=new JSONObject().put("code",record.getString("code")).put("mode","musicfree").put("op",search?"search":"play").put("args",args);
+            if(cancelled)return false;
+            sandbox.run(SourceSandbox.PLAY,job,SourcePlugins.playbackHosts(record),result->{
+                if(cancelled||result.optBoolean("cancelled"))return;
+                active=RESOLVE.submit(()->{
+                    if(cancelled)return;
+                    JSONObject value=result.optJSONObject("value");
+                    if(search){
+                        mfSearched.add(step.adapter);
+                        JSONObject hit=MusicFreeMatch.best(track.title,track.artist,track.duration/1000,value==null?null:value.optJSONArray("rows"));
+                        if(hit!=null){mfMatches.put(step.adapter,hit);steps.addFirst(step);}
+                    }else{
+                        Candidate choice=inspectResult(step.slot.platform,value);
+                        if(choice!=null&&offer(step,choice,done))return;
+                    }
+                    if(value==null)error=Library.label(result.optString("error"),error,180);
+                    advance(done);
+                });
+            });return true;
+        }catch(Exception e){error=Library.label(PublicHttps.message(e,"MusicFree 取流失败。"),error,180);return false;}
     }
     private boolean runScript(Step step,TrackMatcher.Match song,Consumer<Candidate> done){
         try{

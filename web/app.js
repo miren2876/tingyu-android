@@ -59,7 +59,7 @@
   const currentQuality=()=>{
     if(playing.id&&playing.status==='loading')return `${qualityLabel()} · 正在寻找`;
     const q=({flac:'无损','320k':'320k','192k':'192k','128k':'128k',low:'低于 128k',unknown:'音质未识别'})[playing.quality];
-    if(q)return priorityNames[playing.audioSource]?`${q} · ${priorityNames[playing.audioSource]}`:q;
+    if(q){const source=priorityNames[playing.audioSource]||(String(playing.audioSource||'').startsWith('mf:')?scripts().find(p=>'mf:'+p.id===playing.audioSource)?.name:'');return source?`${q} · ${source}`:q;}
     return playing.id&&['playing','paused'].includes(playing.status)?'原始音频':qualityLabel();
   };
   const canCache = track => track && ['file','url','netease','qq','qishui','audius'].includes(track.kind);
@@ -509,11 +509,11 @@
     });
   }
   function searchSourceName(){return sourceNames[searchScope]||scripts().find(x=>x.id===searchScope)?.name||'全部来源';}
-  const scriptSource=()=>scripts().find(p=>p.id===searchScope&&p.mode==='musicfree')||null;
+  const scriptSource=()=>scripts().find(p=>p.id===searchScope&&p.mode==='musicfree'&&p.active)||null;
   function pickSearchSource(){
     const ability=id=>id==='all'?'同时查本机和支持当前分类的公开曲库':id==='qishui'?'暂未接通全站搜索，查已加入的内容':builtInEntitySearch.lists.includes(id)?'公开单曲、歌手和歌单':builtInEntitySearch.artists.includes(id)?'公开单曲和歌手':'公开单曲';
     const rows=querySources.map(id=>[id,sourceCodes[id]?sourceNames[id]+' · '+sourceCodes[id]:sourceNames[id],ability(id)]);
-    for(const p of scripts())if(p.mode==='musicfree')rows.push([p.id,p.name,'单曲搜索 · 关键词会发送给该音源']);
+    for(const p of scripts())if(p.mode==='musicfree'&&p.active)rows.push([p.id,p.name,'单曲搜索 · 关键词会发送给该音源']);
     if(!rows.some(row=>row[0]===searchScope))rows.push([searchScope,searchSourceName(),'当前来源']);
     choiceSheet('搜索来源',rows,searchScope,id=>{dialog.close();if(id===searchScope)return;searchScope=id;runSearch();});
   }
@@ -851,13 +851,14 @@
     const text={available:'发现新版 '+(p.updateVersion||''),current:'当前已是最新',older:'更新地址版本较旧',checking:'正在检查更新…',unknown:'没有可比较的版本号',failed:'检查失败，可手动重试','no-url':'未设置更新链接',ready:'等待检查更新'}[p.updateState]||'未设置更新链接';
     return '<p class="utility-note" role="status">'+esc(text)+'</p>';
   }
-  const sourceToggle=p=>p.mode==='lx'?'<label class="toggle-row"><input type="checkbox" '+attrs('source-enable',p.id)+(p.active?' checked':'')+' aria-label="启用 '+esc(p.name)+'"></label>':'';
+  const sourceToggle=p=>['lx','musicfree'].includes(p.mode)?'<label class="toggle-row"><input type="checkbox" '+attrs('source-enable',p.id)+(p.active?' checked':'')+' aria-label="启用 '+esc(p.name)+'"></label>':'';
   const sourceUpdateActions=p=>(p.updateState==='available'?action('source-update','更新',p.id,'secondary-btn','download'):'')+action('source-update-url',p.updateHost?'更新链接':'设置更新链接',p.id,'text-link');
   function sources(){
-    const plugins=scripts(),lx=plugins.find(p=>p.mode==='lx'&&p.active);
+    const plugins=scripts().sort((a,b)=>a.mode==='musicfree'&&b.mode==='musicfree'?(a.playOrder<0?999:a.playOrder)-(b.playOrder<0?999:b.playOrder):0),lx=plugins.find(p=>p.mode==='lx'&&p.active);
+    const mf=plugins.filter(p=>p.mode==='musicfree'&&p.active);
     const badge=p=>p.mode==='lx'?'LX':p.mode==='musicfree'?'MF':'清单';
     const meta=p=>[p.origin||p.hosts?.[0]||'本地文件',p.version?'v '+p.version:'未声明版本'].join(' · ');
-    const card=p=>`<article class="utility-card" data-plugin-card="${esc(p.id)}"><div class="card-top"><span class="format-badge">${badge(p)}</span><div class="grow"><h2>${routeLink('script/'+p.id,p.name,'text-link')}</h2><p>${esc(meta(p))}</p></div>${sourceToggle(p)}</div>${sourcePlatforms(p)}${sourceVersionNote(p)}<div class="utility-actions">${sourceUpdateActions(p)}${action('script-remove','移除',p.id,'secondary-btn')}</div></article>`;
+    const card=p=>`<article class="utility-card" data-plugin-card="${esc(p.id)}"><div class="card-top"><span class="format-badge">${badge(p)}</span><div class="grow"><h2>${routeLink('script/'+p.id,p.name,'text-link')}</h2><p>${esc(meta(p))}</p></div>${sourceToggle(p)}</div>${sourcePlatforms(p)}${sourceVersionNote(p)}<div class="utility-actions">${p.mode==='musicfree'&&p.active?`<span class="utility-note">MF 顺序 ${mf.findIndex(x=>x.id===p.id)+1}</span>${action('mf-up','上移',p.id,'secondary-btn','',mf[0]?.id===p.id?'disabled':'')}${action('mf-down','下移',p.id,'secondary-btn','',mf.at(-1)?.id===p.id?'disabled':'')}`:''}${sourceUpdateActions(p)}${action('script-remove','移除',p.id,'secondary-btn')}</div></article>`;
     const playbackSources=`<section class="utility-section"><h2>播放音源</h2><div class="surface preferences-fields"><label class="toggle-row">汽水官方播放优先<input id="qishui-official-first" type="checkbox" ${native?.qishuiOfficialFirst?.()!==false?'checked':''} aria-label="汽水官方播放优先"></label><p class="utility-note">需已配置签名器。关闭后优先使用已启用音源；任一路失败会尝试另一路，试听仍明确提示。</p><label class="toggle-row">允许跨平台换源<input id="cross-source" type="checkbox" ${native?.crossSource?.()?'checked':''} aria-label="允许跨平台换源"></label><button type="button" class="control-row destination-row" ${attrs('source-priority')} aria-haspopup="dialog"><span>音源优先顺序</span><span class="quality-value">${esc(priorityNames[sourcePriority()[0]])}${icon('chevron-right',true)}</span></button></div><p class="utility-note">同一音质按顺序尝试，全部无法播放才降档。</p></section>`;
     const body=`${playbackSources}${subscriptionCards()}<div class="demo-note">${icon('music')}<span>${lx?`${esc(lx.name)} 正在取播放链接：点歌或播列表即可，不需要填写曲目信息。`:'导入 LX 或 MusicFree 脚本后，点歌时自动取播放链接。'}</span></div><button type="button" class="primary-btn wide-btn" ${attrs('source-import')}>${icon('plus',true)}导入插件</button>${plugins.length?`<section class="utility-section plugin-populated">${headingRow('已导入 · LX / MusicFree',action('source-check-updates','检查更新',undefined,'text-link','',plugins.some(p=>p.updateState==='checking')?'disabled':''))}<div>${plugins.map(card).join('')}</div></section>`:`<section class="plugin-empty empty-message"><h2>先带来一个音源</h2><p>导入你信任的 LX 或 MusicFree 插件。<br>脚本只拿到曲目 ID、歌名和歌手。</p><button type="button" class="secondary-btn" ${attrs('source-import')}>选择插件文件</button></section>`}<section class="utility-section"><h2>音源检查</h2><div class="utility-card"><h3>搜索与取链测试</h3><p class="utility-note">当前：${esc(lx?lx.name:(plugins[0]?.name||'未导入'))}</p><label class="form-field">搜索关键词<input type="search" id="probe-keyword" value="${esc(probe.q)}" maxlength="80" aria-label="测试歌曲关键词"></label><button type="button" class="secondary-btn wide-btn" ${attrs('source-probe')}>${probe.busy?'测试中…':'开始测试'}</button><div id="probe-results" class="probe-results" aria-live="polite">${probeRow('插件加载',probe.load)}${probeRow('歌曲搜索',probe.search)}${probeRow('播放取链',probe.play)}${(probe.results||[]).length?'<div class="chips probe-picks" role="group" aria-label="选择要测试的曲目">'+(probe.results||[]).map((track,index)=>action('probe-pick',track.title,index,'chip '+(probe.picked===index?'selected':''),'','aria-pressed="'+(probe.picked===index)+'"')).join('')+'</div>':''}${probe.picked!==undefined?`<div class="utility-actions">${action('probe-play',probe.loading?'准备中…':'试听选中','','secondary-btn')}${action('probe-stop','停止试听','','secondary-btn')}</div>`:''}</div><p class="feedback" role="status">${esc(probe.note||'不会向音乐平台发送请求。')}</p></div></section>`;
     return utility('音源与插件','喜欢的音乐，用顺手的方式听。','settings',body);
@@ -876,6 +877,10 @@
   function sourceEnable(id){
     if(!id){useNative(n=>n.activateSource(''));return;}
     const p=scripts().find(item=>item.id===id);if(!p)return;
+    if(p.mode==='musicfree'){
+      if(p.active){useNative(n=>n.enableMusicFree(id,false));return;}
+      panel('启用 MusicFree 插件',`<div class="dialog-copy"><p>允许「${esc(p.name)}」接收搜索词，或歌单歌曲的歌名、歌手及长度来匹配取流。不共享平台登录信息，也不影响其他 MF 和当前 LX。跨平台插件需开启跨平台换源。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','确认启用',id,'primary-btn')}</div></div>`,null,key=>{dialog.close();useNative(n=>n.enableMusicFree(key,true));});return;
+    }
     // 已经启用的再点一次就是停用：以前这里只有「启用确认」一条路，开关永远关不掉。
     if(p.mode==='lx'&&p.active){useNative(n=>n.activateSource(''));toast('已停用音源，切回原平台播放。');return;}
     panel('启用播放音源',`<div class="dialog-copy"><p>兼容歌曲播放时会把曲目 ID、歌名和歌手交给「${esc(p.name)}」。脚本只可访问你允许的域名，拿不到平台登录信息。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','确认启用',id,'primary-btn')}</div></div>`,null,key=>{dialog.close();useNative(n=>n.activateSource(key));});
@@ -1797,6 +1802,7 @@
     }
     else if(op==='diagnostics-copy')useNative(n=>n.copyLogs());
     else if(op==='diagnostics-clear'){useNative(n=>n.clearLogs());dialog.close();render();toast('日志已清空。');}
+    else if(op==='mf-up'||op==='mf-down')useNative(n=>n.moveMusicFree(val,op==='mf-up'?-1:1));
     else if(op==='source-enable')sourceEnable(val);
     else if(op==='source-check-updates')useNative(n=>n.checkScriptUpdates(true));
     else if(op==='source-update-url')sourceUpdateLink(val);

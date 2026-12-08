@@ -12,6 +12,10 @@ function execute(code,mode='musicfree',op='inspect',args={}){return new Promise(
  const fixture=`const c=require('crypto-js'),he=require('he');module.exports={platform:'dep-test',search(){return {data:[]}},getMediaSource(){return {url:'https://example.org/a.mp3'}},version:c.MD5('abc').toString(),getLyric(){return {rawLrc:he.decode('A &amp; B &#x4e2d;')}}};`;
  assert.equal((await execute(fixture)).value.version,'900150983cd24fb0d6963f7d28e17f72');
  assert.equal((await execute(fixture,'musicfree','lyric')).value.text,'A & B 中');
+ const routing=`module.exports={platform:'qq',search(q){return {data:[{id:'plugin-id',title:'目标歌',artist:'歌手',duration:200,extra:{mediaMid:'private-id'}}]}},getMediaSource(item,quality){if(item.extra.mediaMid!=='private-id')throw Error('lost raw fields');return {url:'https://example.org/'+quality+'.mp3'};}};`;
+ const found=(await execute(routing,'musicfree','search',{query:'目标歌 歌手'})).value.rows[0];
+ for(const quality of ['low','standard','high','super'])assert.equal((await execute(routing,'musicfree','play',{item:found,quality})).value.url,'https://example.org/'+quality+'.mp3');
+ assert.match((await execute(routing,'musicfree','play',{item:{id:'wrong'}})).error,/mediaMid|undefined/);
  const dir=process.argv[2];if(dir)for(const file of fs.readdirSync(dir).filter(x=>x.endsWith('.plugin.js'))){const r=await execute(fs.readFileSync(path.join(dir,file),'utf8'));assert.ok(r.value?.platform,`${file}: ${r.error}`);console.log('INSPECT PASS '+file+' '+r.value.platform);}
  console.log('PASS bundled crypto-js/he, sandbox dependencies'+(dir?', seven supplied subscription plugins':''));
 })().catch(e=>{console.error(e);process.exitCode=1;});
