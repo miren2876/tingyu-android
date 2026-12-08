@@ -138,8 +138,33 @@ final class PlatformAccounts {
             catch(Exception e){if(sessionGone(e))invalidate(platform);}
         });
     }
+    /** 汽水核验：这条网关 GET/POST 行为不一致，两条都试并记录服务端状态。 */
+    private JSONObject validateQishui(String value)throws Exception{
+        String route="/luna/pc/me?aid=386088";
+        JSONObject profile=null;
+        String firstProblem="";
+        try{
+            JSONObject data=PlatformCatalog.get(PlatformCatalog.QS,route,value,512*1024);
+            profile=data.optJSONObject("my_info");
+            if(profile==null)profile=PlatformCatalog.obj(data.optJSONObject("data"),"my_info");
+            Diagnostics.log("qishui-login","me get status="+data.optString("status_code")+" profile="+(profile!=null));
+        }catch(Exception e){firstProblem=PublicHttps.message(e,"");Diagnostics.log("qishui-login","me get fail "+firstProblem);}
+        if(profile==null){
+            try{
+                JSONObject posted=PlatformCatalog.post(PlatformCatalog.QS,route,value,"{}",512*1024);
+                profile=posted.optJSONObject("my_info");
+                if(profile==null)profile=PlatformCatalog.obj(posted.optJSONObject("data"),"my_info");
+                Diagnostics.log("qishui-login","me post status="+posted.optString("status_code")+" profile="+(profile!=null));
+            }catch(Exception e){Diagnostics.log("qishui-login","me post fail "+PublicHttps.message(e,""));}
+        }
+        if(profile==null)throw new SessionGone(firstProblem.isEmpty()?"平台未确认登录，会话可能已失效。":firstProblem);
+        String id=profile.optString("uid",profile.optString("id"));
+        if(!PlatformCatalog.songId(id))throw new SessionGone("平台未确认登录，会话可能已失效。");
+        return new JSONObject().put("id",id).put("nickname",Library.label(profile.optString("nickname"),PlatformCatalog.name(PlatformCatalog.QS)+"用户",40));
+    }
     private JSONObject validate(String platform,String value)throws Exception{
         if(PlatformCatalog.QQ.equals(platform))return QqMusic.profile(value);
+        if(PlatformCatalog.QS.equals(platform))return validateQishui(value);
         String path=platform.equals(PlatformCatalog.WY)?"/api/nuser/account/get":"/luna/pc/me";
         JSONObject data=PlatformCatalog.get(platform,path,value,512*1024);
         JSONObject profile=data.optJSONObject(platform.equals(PlatformCatalog.WY)?"profile":"my_info");
