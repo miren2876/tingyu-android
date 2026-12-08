@@ -376,6 +376,7 @@ final class PlatformAccounts {
         if(rows==null)rows=body.optJSONArray("media_entities");
         if(rows==null&&!recent)rows=body.optJSONArray("media");
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        if(rows!=null&&rows.length()>0)Diagnostics.log("qishui-account","row0="+shape(rows.opt(0),2));
         for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
             Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
@@ -390,6 +391,52 @@ final class PlatformAccounts {
         }
         return null;
     }
+    /** 找一个带 id、带标题的对象（限深，避免在回包上乱走）。 */
+    private static JSONObject deepTrack(Object value,int depth){
+        if(value==null||depth<=0)return null;
+        if(value instanceof JSONArray){
+            JSONArray array=(JSONArray)value;
+            for(int i=0;i<Math.min(4,array.length());i++){
+                JSONObject hit=deepTrack(array.opt(i),depth-1);
+                if(hit!=null)return hit;
+            }
+            return null;
+        }
+        if(!(value instanceof JSONObject))return null;
+        JSONObject obj=(JSONObject)value;
+        String id=obj.optString("id"), title=obj.optString("name",obj.optString("title"));
+        if(!"".equals(id)&&!"".equals(title)&&PlatformCatalog.trackId(PlatformCatalog.QS,id))return obj;
+        JSONObject base=obj.optJSONObject("base_info");
+        if(base!=null&&PlatformCatalog.trackId(PlatformCatalog.QS,base.optString("id")))return base;
+        java.util.Iterator<String> keys=obj.keys();
+        while(keys.hasNext()){
+            String key=keys.next();
+            JSONObject hit=deepTrack(obj.opt(key),depth-1);
+            if(hit!=null)return hit;
+        }
+        return null;
+    }
+    /** 调试用：只印键名和类型，不印内容。 */
+    private static String shape(Object value,int depth){
+        if(value==null)return "null";
+        if(value instanceof JSONArray)return "["+((JSONArray)value).length()+"]"+(depth>1&&((JSONArray)value).length()>0?"("+shape(((JSONArray)value).opt(0),depth-1)+")":"");
+        if(value instanceof JSONObject){
+            JSONObject obj=(JSONObject)value;
+            StringBuilder out=new StringBuilder("{");
+            java.util.Iterator<String> keys=obj.keys();
+            int n=0;
+            while(keys.hasNext()&&n<8){
+                String key=keys.next();
+                if(n++>0)out.append(',');
+                out.append(key).append(':');
+                Object child=obj.opt(key);
+                if(depth>0&&(child instanceof JSONObject||child instanceof JSONArray))out.append(shape(child,depth-1));
+                else out.append(child instanceof String?"s":child instanceof Number?"n":child instanceof Boolean?"b":"?");
+            }
+            return out.append('}').toString();
+        }
+        return value.getClass().getSimpleName();
+    }
     private static Library.Track sodaTrack(JSONObject raw){
         if(raw==null)return null;
         JSONObject node=firstObj(raw,"track","track_entity","media");
@@ -399,7 +446,15 @@ final class PlatformAccounts {
         if(base==null)base=node;
         String id=base.optString("id",node.optString("id"));
         String title=base.optString("name",base.optString("title"));
-        if(!PlatformCatalog.trackId(PlatformCatalog.QS,id)||title.isEmpty())return null;
+        if(!PlatformCatalog.trackId(PlatformCatalog.QS,id)||title.isEmpty()){
+            // 回包结构没摸清时不要放弃：往下钻，找第一个像曲目的对象。
+            JSONObject found=deepTrack(raw,4);
+            if(found==null)return null;
+            base=found;node=found;
+            id=found.optString("id");
+            title=found.optString("name",found.optString("title"));
+            if(!PlatformCatalog.trackId(PlatformCatalog.QS,id)||title.isEmpty())return null;
+        }
         String artist=TrackCredits.names(base,"singer_list","singers","singer");
         int duration=base.optInt("duration",0);
         if(duration>0&&duration<3600)duration*=1000;
