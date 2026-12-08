@@ -161,6 +161,18 @@ final class PlatformCatalog {
                 Library.Track t=track(platform,summaries.optJSONObject(i));
                 if(t!=null&&!loaded.containsKey(t.source))loaded.put(t.source,t);
             }
+            // 详情补全失败会只剩摘要那几条：用 track/all 再补一次，尽量凑齐。
+            if(!order.isEmpty()&&loaded.size()<order.size()){
+                try{
+                    JSONObject full=get(platform,"/api/v6/playlist/track/all?id="+id+"&limit="+limit+"&offset=0",session,4*1024*1024);
+                    JSONArray songs=full.optJSONArray("songs");
+                    if(songs!=null)for(int i=0;i<songs.length()&&i<limit;i++){
+                        Library.Track t=track(platform,songs.optJSONObject(i));
+                        if(t!=null)loaded.put(t.source,t);
+                    }
+                    Diagnostics.log("playlist","track/all 补齐后 "+loaded.size()+"/"+order.size());
+                }catch(Exception e){Diagnostics.log("playlist","track/all 补齐失败: "+e.getMessage());}
+            }
             List<Library.Track> rows=new ArrayList<>();for(String key:order)if(loaded.containsKey(key))rows.add(loaded.get(key));
             if(rows.isEmpty())throw new IOException("网易云没有返回可读取的曲目，请稍后重试。");
             int total=Math.max(list.optInt("trackCount",0),all==null?loaded.size():all.length());

@@ -1028,6 +1028,23 @@
   });
   // 播放列表下拉刷新：真实重新请求 + 位移动画 + 加载转圈。
   const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null, area: null, startScroll: 0, armed: false };
+  /** 真正刷新：拿到结果直接写回 view 并重绘，不依赖 loadBrowse 的二次请求。 */
+  function refreshPlaylistNow() {
+    const view = refreshTarget();
+    if (!view || !view.request) { toast('这个歌单没有可刷新的来源'); return false; }
+    view.busy = true;
+    requestPublic(view.request.kind, view.request.value, result => {
+      view.busy = false;
+      view.error = result.error || '';
+      view.tracks = Array.isArray(result.tracks) ? result.tracks : [];
+      view.skipped = result.skipped || 0;
+      if (result.cover) view.art = result.cover;
+      trace(`刷新完成 tracks=${view.tracks.length} err=${view.error || 'none'}`);
+      render();
+      toast(`已刷新 ${view.tracks.length} 首`);
+    });
+    return true;
+  }
   function refreshTarget() {
     if (page !== 'playlist') return null;
     const view = activeBrowseView || browsePages.get(listId);
@@ -1035,30 +1052,34 @@
     return null;
   }
   function pullHint() {
-    if (!pullToRefresh.hint) {
-      pullToRefresh.hint = document.createElement('div');
-      pullToRefresh.hint.className = 'pull-refresh';
-      pullToRefresh.hint.innerHTML = '<span class="pull-ring" aria-hidden="true"></span><span class="pull-label"></span>';
-      document.body.appendChild(pullToRefresh.hint);
+    const area = pullToRefresh.area;
+    if (!area) return null;
+    let slot = area.querySelector('.pull-slot');
+    if (!slot) {
+      slot = document.createElement('div');
+      slot.className = 'pull-slot';
+      slot.innerHTML = '<span class="pull-ring" aria-hidden="true"></span><span class="pull-label"></span>';
+      area.insertBefore(slot, area.firstChild);
     }
-    return pullToRefresh.hint;
+    return slot;
   }
   function setPull(distance, label, ready) {
     const hint = pullHint();
-    hint.style.transform = `translateY(${distance}px)`;
+    if (!hint) return;
+    hint.style.height = distance > 4 ? `${Math.round(distance)}px` : '0px';
     hint.querySelector('.pull-label').textContent = label;
     const ring = hint.querySelector('.pull-ring');
     if (ring) ring.style.transform = distance ? `rotate(${Math.round(distance * 3)}deg)` : '';
     hint.classList.toggle('is-ready', Boolean(ready));
     hint.classList.toggle('is-visible', distance > 4);
-    if (pullToRefresh.area) pullToRefresh.area.style.transform = distance ? `translateY(${distance}px)` : '';
+
   }
   function endPull() {
-    const area = pullToRefresh.area;
-    if (!area) return;
-    area.style.transition = 'transform 240ms cubic-bezier(.2,.7,.2,1)';
-    area.style.transform = '';
-    setTimeout(() => { area.style.transition = ''; }, 280);
+    const hint = pullToRefresh.area && pullToRefresh.area.querySelector('.pull-slot');
+    if (!hint) return;
+    hint.style.transition = 'height 220ms cubic-bezier(.2,.7,.2,1)';
+    hint.style.height = '0px';
+    setTimeout(() => { hint.style.transition = ''; }, 240);
   }
   function scrollTopAt(node, event) {
     let el = node;
@@ -1106,13 +1127,7 @@
     hint.classList.add('is-loading', 'is-visible');
     hint.style.transform = 'translateY(24px)';
     hint.querySelector('.pull-label').textContent = '正在刷新…';
-    if (target) {
-      // 直接把这次请求重发一遍，不依赖缓存里的 view 是否还挂着。
-      if (target.request) requestPublic(target.request.kind, target.request.value, () => loadBrowse(target.id));
-      else loadBrowse(target.id);
-    } else {
-      requestPublic(lastBrowseRequest.kind, lastBrowseRequest.value, () => loadBrowse(lastBrowseId));
-    }
+    refreshPlaylistNow();
     setTimeout(() => {
       pullToRefresh.busy = false;
       hint.classList.remove('is-loading', 'is-visible', 'is-ready');

@@ -303,3 +303,10 @@ button.playlist-row .grow { text-align:left; }
 .pull-refresh.is-ready .pull-ring{border-color:var(--color-primary);border-right-color:transparent}
 .pull-refresh.is-loading .pull-ring{animation:pull-spin .8s linear infinite}
 @keyframes pull-spin{to{transform:rotate(360deg)}}
+
+/* 下拉刷新：指示器在页面内，靠撑开高度把内容推下去（不遮挡其它页面） */
+.pull-slot{display:flex;align-items:center;justify-content:center;gap:8px;height:0;overflow:hidden;font-size:var(--text-xs);color:var(--color-muted);flex:0 0 auto}
+.pull-slot .pull-ring{width:16px;height:16px;border-radius:50%;border:2px solid var(--color-line);border-top-color:var(--color-primary)}
+.pull-slot.is-ready{color:var(--color-primary);font-weight:600}
+.pull-slot.is-ready .pull-ring{border-color:var(--color-primary);border-right-color:transparent}
+.pull-slot.is-loading .pull-ring{animation:pull-spin .8s linear infinite}
