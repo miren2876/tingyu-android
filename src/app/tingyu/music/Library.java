@@ -316,6 +316,7 @@ final class Library {
         return trimmed.isEmpty() ? fallback : trimmed.substring(0, Math.min(max, trimmed.length()));
     }
     private File offline(Track track) { return new File(new File(context.getFilesDir(), "offline"), track.id + ".audio"); }
+    File offlineFile(Track track) { return offline(track); }
 
     long offlineBytes() {
         long total = 0;

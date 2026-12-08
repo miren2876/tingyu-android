@@ -261,6 +261,12 @@ public final class PlaybackService extends Service {
             nextCandidate(resolver,track);
         }else failedTrack(candidate!=null&&candidate.file!=null?"本地缓存无法打开，联网后可重新取流。":why);
     }
+    /** Downloads a direct-url track so MediaPlayer reads a local file instead of the CDN stream. */
+    private String downloadAudio(String id){
+        try{library.cache(id,false);return "";}
+        catch(IOException e){return e.getMessage()==null?"下载失败":e.getMessage();}
+        catch(RuntimeException e){return "下载失败";}
+    }
     private void awaitDecrypted(MediaPlayer target,Library.Track track,PlaybackResolver.Candidate candidate,int tries){
         if(target!=player)return;
         PlaybackCache.Entry entry=PlaybackCache.get(this).entry(track.id);
@@ -303,10 +309,24 @@ public final class PlaybackService extends Service {
             });
             if(saved!=null)PlaybackCache.bind(saved,fresh::setDataSource);
             else if(grantedUrl==null&&"url".equals(track.kind)){
-            // Straight CDN urls go through the same local proxy the script sources use: it holds the
-            // request headers and range handling, and it is the path already proven on this device.
-            String proxy=LocalAudioProxy.get().register(track.source,"{\"User-Agent\":\"LunaOpenSDK/1.0.10\"}");
-            if(proxy!=null)fresh.setDataSource(proxy);else library.bind(fresh,track);
+            // Streams straight from the CDN prepare but stay silent on some devices, so download the
+            // file first (the same path offline saving already uses) and hand MediaPlayer a local file.
+            File localFile=library.offlineFile(track);
+            if(localFile.isFile()&&localFile.length()>0){fresh.setDataSource(localFile.getPath());}
+            else{
+                status="loading";stage="download";changed();
+                MediaPlayer target=fresh;
+                MEDIA.execute(()->{
+                    final String problem=downloadAudio(track.id);
+                    final File got=library.offlineFile(track);
+                    handler.post(()->{
+                        if(target!=player)return;
+                        if(got.isFile()&&got.length()>0){releasePlayer();handler.post(()->{if(active==this)prepare(newPlayer(),track,null);});return;}
+                        failedCandidate(target,track,null,"音频下载失败"+(problem.isEmpty()?"":("："+problem)));
+                    });
+                });
+                return;
+            }
         }
         else if(grantedUrl==null)library.bind(fresh,track);
             else{

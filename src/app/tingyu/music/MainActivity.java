@@ -633,7 +633,7 @@ public final class MainActivity extends Activity {
                 JSONArray ids=new JSONObject(PlaybackService.state(MainActivity.this)).optJSONArray("queue");
                 if(ids!=null)for(int i=0;i<ids.length();i++){
                     Library.Track track=library.find(ids.optString(i));
-                    if(track!=null&&(track.kind.matches("audius|script|cached")||PlatformCatalog.isReference(track)))result.put(track.json(false,false));
+                    if(track!=null&&(track.kind.matches("audius|script|cached|url")||PlatformCatalog.isReference(track)))result.put("url".equals(track.kind)?track.json(true,false):track.json(false,false));
                 }
             }catch(JSONException ignored){}
             return result.toString();
