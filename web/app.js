@@ -725,32 +725,48 @@
   function storagePage() {
     const stats=parse(native?.cacheStats?.(),{});
     const audio=Number(stats.audio)||0, covers=Number(stats.covers)||0, offline=Number(stats.offline)||0;
-    const limitMb=Number(stats.limitMb)||800, limitBytes=limitMb>0?limitMb*1024*1024:0;
-    const total=audio+covers+offline;
+    const limitMb=Number(stats.limitMb)||0, limitBytes=limitMb*1024*1024;
     const lyricsCount=Object.keys(data.lyrics||{}).length;
-    const pct=v=>limitBytes?Math.min(100,Math.max(v>0?1:0,Math.round(v*100/limitBytes))):0;
-    const seg=(cls,v)=>v>0?`<span class="storage-seg ${cls}" style="width:${pct(v)}%"></span>`:'';
-    const dot=(cls,label,v)=>`<span><i class="dot ${cls}"></i>${esc(label)} ${esc(fmtBytes(v))}</span>`;
-    const row=(key,label,detail)=>`<div class="control-row cache-row"><div class="grow"><h3>${esc(label)}</h3><p>${detail}</p></div><button type="button" class="secondary-btn" ${attrs('cache-clear',key)}>清理</button></div>`;
+    const used=limitBytes?Math.min(100,Math.round(audio*100/limitBytes)):0;
     const limitText=limitMb>0?`${limitMb} MB`:'不限制';
-    return utility('清理缓存','占了多少、清哪一类，一眼看清。','settings',
-      `<section class="utility-section"><h2>存储占用</h2><div class="surface storage-card">
-        <div class="storage-total"><strong>${esc(fmtBytes(total))}</strong><span>已用 · 上限 ${esc(limitText)}</span></div>
-        <div class="storage-bar" role="img" aria-label="缓存占用分布">${seg('audio',audio)}${seg('covers',covers)}${seg('offline',offline)}</div>
-        <div class="storage-legend">${dot('audio','播放缓存',audio)}${dot('covers','封面缓存',covers)}${dot('offline','离线文件',offline)}<span><i class="dot lyrics"></i>歌词 ${lyricsCount} 首</span></div>
-        <p class="utility-note" style="margin:0">播过的歌会自动留一份本地副本，再次播放直接读本地；超出上限时按最久未播放的先清理。</p>
+    const row=(key,label,detail)=>`<div class="control-row cache-row"><div class="grow"><h3>${esc(label)}</h3><p>${detail}</p></div><button type="button" class="secondary-btn" ${attrs('cache-clear',key)}>清理</button></div>`;
+    return utility('清理缓存','音乐缓存单独计上限，其它缓存随你清。','settings',
+      `<section class="utility-section"><h2>音乐缓存</h2><div class="surface storage-card">
+        <div class="storage-total"><strong>${esc(fmtBytes(audio))}</strong><span>占用 · 上限 ${esc(limitText)}</span></div>
+        <div class="storage-bar" role="img" aria-label="音乐缓存占用">${audio>0?`<span class="storage-seg audio" style="width:${Math.max(1,used)}%"></span>`:''}</div>
+        <div class="storage-legend"><span><i class="dot audio"></i>播放过的曲目 ${Number(stats.audioCount)||0} 首</span>${limitBytes?`<span>已用 ${used}%</span>`:'<span>不限制总量</span>'}</div>
+        <p class="utility-note" style="margin:0">超出上限时按最久未播放的先清理；封面、离线、歌词不计入这个上限。</p>
       </div></section>
-      <section class="utility-section"><h2>分类清理</h2><div class="surface preferences-fields">
-        ${row('audio','播放缓存',`${esc(fmtBytes(audio))} · ${Number(stats.audioCount)||0} 首`)}
-        ${row('covers','封面缓存',`${esc(fmtBytes(covers))} · 歌单与曲目封面`)}
-        ${row('offline','离线文件',`${esc(fmtBytes(offline))} · 手动保存的曲目`)}
-        ${row('lyrics','歌词',`${lyricsCount} 首`)}
-      </div><p class="utility-note">离线文件是你主动保存的，删掉后需要重新下载；播放缓存删掉只影响下次是否需要联网取流。</p></section>
-      <section class="utility-section"><h2>上限</h2><div class="surface preferences-fields">
-        <button type="button" class="control-row destination-row" data-op="cache-limit"><span>音乐缓存上限</span><span class="quality-value">${esc(limitText)}${icon('chevron-right',true)}</span></button>
-        <div class="control-row"><span>当前占用</span><span class="muted">${esc(fmtBytes(total))}</span></div>
-      </div><p class="utility-note">调整上限后，超出部分会按最久未播放的顺序自动清理，不会动你手动保存的离线文件。</p></section>`);
+      <section class="utility-section"><h2>缓存明细</h2><div class="surface preferences-fields">
+        ${row('audio','播放缓存',`${esc(fmtBytes(audio))} · ${Number(stats.audioCount)||0} 首 · 计入上限`)}
+        <div class="cache-limit">
+          <div class="cache-limit-head"><span>音乐缓存上限</span><strong data-cache-limit-value>${esc(limitText)}</strong></div>
+          <input class="cache-slider" type="range" min="0" max="4096" step="50" value="${limitMb}" data-cache-limit aria-label="音乐缓存上限">
+          <div class="cache-limit-foot"><span>0 表示不限制</span><label class="cache-limit-input"><input type="number" min="0" max="4096" step="50" value="${limitMb}" data-cache-limit-input aria-label="自定义上限 MB"> MB</label></div>
+        </div>
+        ${row('covers','封面缓存',`${esc(fmtBytes(covers))} · 不计入上限`)}
+        ${row('offline','离线文件',`${esc(fmtBytes(offline))} · 手动保存，不计入上限`)}
+        ${row('lyrics','歌词',`${lyricsCount} 首 · 不计入上限`)}
+      </div><p class="utility-note">离线文件是你主动保存的，删掉后需要重新下载；播放缓存删掉只影响下次是否需要联网取流。</p></section>`);
   }
+  // 音乐缓存上限：拖动实时回显，松手/输入完成后才落盘。
+  document.addEventListener('input', e => {
+    const el=e.target;
+    if(!el || typeof el.matches!=='function' || !el.matches('[data-cache-limit]'))return;
+    const v=Number(el.value)||0;
+    const label=document.querySelector('[data-cache-limit-value]');
+    if(label)label.textContent=v>0?`${v} MB`:'不限制';
+    const num=document.querySelector('[data-cache-limit-input]');
+    if(num&&document.activeElement!==num)num.value=v;
+  });
+  document.addEventListener('change', e => {
+    const el=e.target;
+    if(!el || typeof el.matches!=='function' || !el.matches('[data-cache-limit],[data-cache-limit-input]'))return;
+    const v=Math.max(0,Math.min(4096,Math.round(Number(el.value)||0)));
+    useNative(n=>n.setCacheLimit(v));
+    toast(v>0?`音乐缓存上限 ${v} MB`:'音乐缓存不限制');
+    setTimeout(()=>render(),200);
+  });
   const scripts=()=>parse(native?.scripts?.(),[]);
   let scriptView={request:0,q:'',busy:false,tracks:[],error:''}, scriptSearch=null;
   const enabledSource=()=>scripts().find(p=>p.mode==='lx'&&p.active);
