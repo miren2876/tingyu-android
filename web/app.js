@@ -1402,7 +1402,10 @@
     }
     else if(op==='song'){
       const [scope,id]=val.split(':');
-      const songs=scope==='playlist'?playlistQueue():scope==='search'?M.filter(catalog,query):scope==='sources'?catalog.filter(t=>t.kind==='url'):scope==='recent'?getList('recent').tracks:catalog;
+      // 平台歌单的曲目不在本地歌单里，先按 id 找到它真正所属的列表，避免拿错队列播成别的歌。
+      const browse=browsePages.get(listId)?.tracks||[];
+      const pools=[browse,playlistQueue(),scope==='search'?M.filter(catalog,query):[],scope==='sources'?catalog.filter(t=>t.kind==='url'):[],getList('recent').tracks,catalog];
+      const songs=pools.find(list=>Array.isArray(list)&&list.some(t=>t.id===id))||catalog;
       play(songs,id,true);
     }
     else if(op==='open-storage'){go('storage');}
