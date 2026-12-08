@@ -627,6 +627,27 @@ public final class MainActivity extends Activity {
                 return true;
             }catch(JSONException e){toast("播放队列格式不正确。");return false;}
         }
+        @JavascriptInterface public void appendQueue(String text) {
+            if (text == null || text.length() > 24000) return;
+            try {
+                JSONArray ids = new JSONArray(text);
+                ArrayList<String> more = new ArrayList<>();
+                ArrayList<Library.Track> rows = new ArrayList<>();
+                synchronized (onlineCandidates) {
+                    for (int i = 0; i < Math.min(400, ids.length()); i++) {
+                        String key = ids.optString(i);
+                        Library.Track track = library.find(key);
+                        if (track == null) track = onlineCandidates.get(key);
+                        if (track == null) continue;
+                        if (!more.contains(key)) { more.add(key); rows.add(track); }
+                    }
+                }
+                if (more.isEmpty()) return;
+                library.stage(rows);
+                Intent intent = new Intent(MainActivity.this, PlaybackService.class).setAction(PlaybackService.APPEND).putStringArrayListExtra("queue", more);
+                try { startService(intent); } catch (RuntimeException ignored) {}
+            } catch (JSONException ignored) {}
+        }
         @JavascriptInterface public String queueTracks() {
             JSONArray result=new JSONArray();
             try {

@@ -1010,10 +1010,18 @@
     requestPublic('qishui-feed',JSON.stringify({scene,source}),result=>{
       view.busyMore=false;
       const fresh=(result?.tracks||[]).filter(track=>!view.tracks.some(old=>old.id===track.id));
-      if(fresh.length)view.tracks=view.tracks.concat(fresh);
+      if(fresh.length){view.tracks=view.tracks.concat(fresh);try{native?.appendQueue?.(JSON.stringify(fresh.map(track=>track.id)));}catch{}}
       render();
       toast(result?.error||(fresh.length?'又加了 '+fresh.length+' 首':'这一批没有新歌，稍后再试'));
     });
+  }
+  function maybeExtendFeed(){
+    if(!playing.id)return;
+    const view=browsePages.get(listId);
+    if(!view||view.request?.kind!=='qishui-feed'||view.busyMore)return;
+    const at=view.tracks.findIndex(track=>track.id===playing.id);
+    if(at<0||at<view.tracks.length-2)return;
+    loadMoreQishui();
   }
   function openQishuiFeed(scene,name,source){
     const mode=source==='pc'?'pc':'car', key=`qishui-feed-${mode}-${scene||'default'}`;
@@ -2079,6 +2087,7 @@
       store({...data,recent:[playing.id,...M.remove(data.recent,[playing.id])].slice(0,60)});
     }
     maybeAutoLyric();
+    maybeExtendFeed();
   }
   readCatalog();
   if (!history.state?.depth) history.replaceState({depth:0},'');

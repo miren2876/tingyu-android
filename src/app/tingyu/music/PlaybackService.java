@@ -32,6 +32,7 @@ import java.util.Random;
 
 public final class PlaybackService extends Service {
     static final String LOAD = "app.tingyu.music.LOAD";
+    static final String APPEND = "app.tingyu.music.APPEND";
     static final String CONTROL = "app.tingyu.music.CONTROL";
     /** 队列排序与删除。 */
     static final String QUEUE_EDIT = "app.tingyu.music.QUEUE_EDIT";
@@ -155,6 +156,15 @@ public final class PlaybackService extends Service {
             radio = intent.getBooleanExtra("radio",false);
             mode = radio ? PlaybackMode.ALL : savedMode(this);
             open(next);
+        } else if (APPEND.equals(intent.getAction())) {
+            ArrayList<String> more = intent.getStringArrayListExtra("queue");
+            int added = 0;
+            if (more != null) for (String key : more) {
+                if (queue.size() >= 400) break;
+                if (library.find(key) == null || queue.contains(key)) continue;
+                queue.add(key); added++;
+            }
+            if (added > 0) { Diagnostics.log("queue", "追加 " + added + " 首，现在 " + queue.size()); changed(); }
         } else if (QUEUE_EDIT.equals(intent.getAction())) {
             edit(intent.getStringExtra("op"), intent.getIntExtra("a", -1), intent.getIntExtra("b", -1));
         } else if (CONTROL.equals(intent.getAction())) {
