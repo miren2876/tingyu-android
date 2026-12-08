@@ -621,6 +621,8 @@ final class PlatformAccounts {
         String art=PlatformCatalog.qsImage(cover);
         return art.isEmpty()?track:track.withArtwork(art);
     }
+    /** 配了签名器，默认模式就能走账号口味而不是匿名车载流。 */
+    boolean hasSigner(){return !signerUrl().trim().isEmpty();}
     /** 签名器（libmssdk 兼容）配置：本机或局域网上的签名服务地址 + 可选 Token。 */
     String signerUrl(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("url","");}
     String signerToken(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("token","");}

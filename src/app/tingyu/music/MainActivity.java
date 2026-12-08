@@ -434,8 +434,20 @@ public final class MainActivity extends Activity {
                 rows=accounts.qishuiFeed(PlatformCatalog.MAX_BROWSE_TRACKS).tracks;
                 title="汽水 · 个性化推荐";
             }else{
-                rows=QishuiCar.songs(selection.optString("scene"),PlatformCatalog.MAX_BROWSE_TRACKS);
-                title="汽水 · 默认模式";
+                boolean signed=accounts.hasSigner();
+                if(signed&&"".equals(selection.optString("scene"))){
+                    try{
+                        AudiusCatalog.Result taste=accounts.personalFeed(PlatformCatalog.QS,PlatformCatalog.MAX_BROWSE_TRACKS);
+                        rows=taste.tracks;title="汽水 · 默认模式（按账号）";
+                    }catch(Exception e){
+                        Diagnostics.log("qishui-feed","personal fallback "+PublicHttps.message(e,""));
+                        rows=QishuiCar.songs(selection.optString("scene"),PlatformCatalog.MAX_BROWSE_TRACKS);
+                        title="汽水 · 默认模式";
+                    }
+                }else{
+                    rows=QishuiCar.songs(selection.optString("scene"),PlatformCatalog.MAX_BROWSE_TRACKS);
+                    title="汽水 · 默认模式";
+                }
             }
             result=new AudiusCatalog.Result(title,rows,0);
                     } else if ("platform-account-tracks".equals(kind)) {
