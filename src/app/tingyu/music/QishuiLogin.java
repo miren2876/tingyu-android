@@ -108,9 +108,14 @@ final class QishuiLogin {
                             }catch(org.json.JSONException e){decision=null;}
                             if(decision!=null){
                                 status.setText("汽水要求二次验证，请在下面的窗口里完成。");
-                                QishuiVerify.show(activity,decision,general==null?new JSONObject():general,(ok,message)->{
-                                    if(ok)poll(run,attempt);
-                                    else main.post(()->{if(current(run))status.setText(message.isEmpty()?"二次验证未通过，请刷新二维码重试。":"二次验证未通过："+message);});
+                                QishuiVerify.show(activity,decision,general,(ok,message,cookies)->{
+                                    if(ok){
+                                        // 验证过程中产生的会话 cookie 才是有效会话，先并进来再继续轮询。
+                                        if(cookies!=null&&!cookies.isEmpty())attempt.addCookieList(cookies);
+                                        poll(run,attempt);
+                                    }else{
+                                        main.post(()->{if(current(run))status.setText(message.isEmpty()?"二次验证未通过，请刷新二维码重试。":"二次验证未通过："+message);});
+                                    }
                                 });
                             }else{
                                 status.setText("汽水要求二次验证，请在下面的窗口里完成。");

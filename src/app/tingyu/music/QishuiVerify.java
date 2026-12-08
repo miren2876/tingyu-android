@@ -25,7 +25,7 @@ import org.json.JSONObject;
  * loadDataWithBaseURL against the Qishui origin and its scripts are served from the bundled assets.
  */
 final class QishuiVerify {
-    interface Done { void finished(boolean ok,String message); }
+    interface Done { void finished(boolean ok,String message,String cookies); }
     private static final String ORIGIN="https://api.qishui.com/";
     private static final String DIR="web/soda/security/";
     private static final String[] ASSETS={"soda_verify.html","security_host.html","sdk-glue.js","bdms.js","react.js","react-dom.js"};
@@ -44,10 +44,11 @@ final class QishuiVerify {
         final AlertDialog[] holder={null};
         page.addJavascriptInterface(new Object(){
             @JavascriptInterface public void complete(final boolean status,final String message){
+                final String jar=harvest();
                 page.post(()->{
                     Diagnostics.log("qishui-login","verify done="+status+" "+String.valueOf(message));
                     if(holder[0]!=null){try{holder[0].dismiss();}catch(RuntimeException ignored){}}
-                    done.finished(status,message==null?"":message);
+                    done.finished(status,message==null?"":message,jar);
                 });
             }
         },"__qishuiAndroidVerify");
@@ -67,6 +68,7 @@ final class QishuiVerify {
             }
         });
         body.addView(page,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,(int)(480*density)));
+        page.setFocusable(true);page.setFocusableInTouchMode(true);page.requestFocus();
         AlertDialog dialog=new AlertDialog.Builder(activity)
             .setTitle("汽水二次验证")
             .setView(body)
@@ -75,10 +77,26 @@ final class QishuiVerify {
         holder[0]=dialog;
         dialog.setOnDismissListener(d->{try{page.stopLoading();page.destroy();}catch(RuntimeException ignored){}});
         dialog.show();
+        // 没有这行，弹窗里的输入框点了不弹输入法。
+        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         page.setBackgroundColor(Color.TRANSPARENT);
         page.loadDataWithBaseURL(ORIGIN,html,"text/html","utf-8",null);
     }
 
+    /** 验证完成后会话 cookie 在 WebView 的 jar 里，必须取回来并进登录会话。 */
+    private static String harvest(){
+        try{
+            CookieManager manager=CookieManager.getInstance();
+            StringBuilder out=new StringBuilder();
+            for(String url:new String[]{"https://api.qishui.com/","https://www.qishui.com/","https://qishui.com/"}){
+                String value=manager.getCookie(url);
+                if(value==null||value.isEmpty())continue;
+                if(out.length()>0)out.append("; ");
+                out.append(value);
+            }
+            return out.toString();
+        }catch(RuntimeException e){return "";}
+    }
     /** The verify page's scripts are served from the bundle even though the page lives on the site origin. */
     private static WebResourceResponse local(Activity activity,String url){
         try{
