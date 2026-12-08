@@ -132,6 +132,9 @@ final class SourceSandbox {
                         response.put("body",got.utf8()).put("status",got.status).put("contentType",got.type).put("bytes",got.bytes==null?0:got.bytes.length);
                         Diagnostics.log("http","→ "+got.status+" "+(got.bytes==null?0:got.bytes.length)+"B "+(System.currentTimeMillis()-startedAt)+"ms");
                         String peekBody=got.utf8();
+                        // 解密方案取决于响应里有没有 ekey，这类关键响应完整记一笔。
+                        if(url.contains("qmc")||peekBody.contains("ekey"))
+                            Diagnostics.log("http","← 关键响应 "+(peekBody.length()>600?peekBody.substring(0,600)+"…":peekBody).replace('\n',' '));
                         if(got.status<200||got.status>=300||peekBody.length()<200)
                             Diagnostics.log("http","← "+(peekBody.length()>160?peekBody.substring(0,160)+"…":peekBody).replace('\n',' '));
                     }catch(Exception e){
