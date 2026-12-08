@@ -1022,6 +1022,8 @@
   const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null };
   function refreshableList() {
     if (page !== 'playlist') return null;
+    // 平台歌单的 view 用 key 存，键可能与 listId 不完全一致：两种都认。
+    if (![...browsePages.values()].some(v => v && v.request)) return { kind: 'list' };
     const browse = browsePages.get(listId) || [...browsePages.values()].find(v => v && v.request && v.id === listId);
     if (browse && browse.request) return { kind: 'browse' };
     const list = getList(listId);

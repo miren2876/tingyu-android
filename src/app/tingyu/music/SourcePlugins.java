@@ -35,6 +35,16 @@ final class SourcePlugins {
         if(owner==null){urlOwner.put(url,songId);return false;}
         return !owner.equals(songId);
     }
+    /** QQ 音乐的 QMC2 加密封装：地址能给到，但 Android 播放器解不开，等于播不了。 */
+    private static boolean looksEncrypted(String url){
+        if(url==null||url.isEmpty())return false;
+        String path=url.toLowerCase(java.util.Locale.ROOT);
+        int query=path.indexOf('?');
+        if(query>0)path=path.substring(0,query);
+        return path.endsWith(".mflac")||path.endsWith(".mflac0")||path.endsWith(".mgg")
+            ||path.endsWith(".mgg1")||path.endsWith(".mggl")||path.endsWith(".qmc0")
+            ||path.endsWith(".qmc2")||path.endsWith(".qmcflac")||path.endsWith(".qmcogg");
+    }
     private static boolean looksLikeFileDump(String url){
         try{
             java.net.URI u=new java.net.URI(url);
@@ -223,8 +233,15 @@ final class SourcePlugins {
                     // 播放地址是脚本必须交付的结果，不能拿 API 白名单去卡它：
                     // 网易云等平台的 CDN（如 m801.music.126.net）跟脚本声明的域名完全不同。
                     LAST=Library.label(value.optString("type"),"",16);
-                    remember(cacheKey,PublicHttps.media(value.optString("url"),null).toASCIIString(),safe.toString());
-                    complete.done(PublicHttps.media(value.optString("url"),null).toASCIIString(),safe.toString(),"");
+                    String granted=PublicHttps.media(value.optString("url"),null).toASCIIString();
+                    // 加密封装解不开：按失败处理，让上层继续降档或换平台，别把死地址交给播放器。
+                    if(looksEncrypted(granted)){
+                        Diagnostics.log("lx-play","× 主链只有加密格式 "+granted.substring(granted.lastIndexOf('/')+1));
+                        complete.done("","","该曲只有加密格式（.mflac / .mgg），本机播放器解不开");
+                        return;
+                    }
+                    remember(cacheKey,granted,safe.toString());
+                    complete.done(granted,safe.toString(),"");
                 }catch(Exception e){
                     String reason=PublicHttps.message(e,"音源未返回已允许的 HTTPS 音频地址。");
                     send("source-error","音源未取到播放地址："+reason);
@@ -329,6 +346,10 @@ private String chooseQuality(JSONObject selected){
             sandbox.run(SourceSandbox.PLAY,job,null,result->IO.execute(()->{
                 JSONObject value=result.optJSONObject("value");
                 String url=value==null?"":value.optString("url");
+                if(!url.isEmpty()&&looksEncrypted(url)){
+                    Diagnostics.log("lx-play","× 跨平台("+provider+")只有加密格式 "+url.substring(url.lastIndexOf('/')+1)+"，换下一家");
+                    onFail.run();return;
+                }
                 if(url.isEmpty()||placeholderUrl(url,id)){
                     Diagnostics.log("lx-play","× 跨平台("+provider+")没取到可用地址");
                     // 酷狗的脚本映射会把高档位发成服务器不认识的值，这里直连接口再问一次。
