@@ -332,7 +332,22 @@ final class QishuiLogin {
                     }
                 }catch(IllegalArgumentException ignored){}
             }
-            try{return PlatformAccounts.filterSession(PlatformCatalog.QS,cookieHeader());}catch(IOException e){throw new MissingSession();}
+            // 护照页在 WebView 里留下的 cookie（例如二次验证后）也要算进会话，否则只有半份。
+            try{
+                android.webkit.CookieManager manager=android.webkit.CookieManager.getInstance();
+                for(String url:new String[]{"https://api.qishui.com/","https://www.qishui.com/","https://qishui.com/"}){
+                    String jar=manager.getCookie(url);
+                    if(jar!=null&&!jar.isEmpty())addCookieList(jar);
+                }
+            }catch(RuntimeException ignored){}
+            try{
+                String session=PlatformAccounts.filterSession(PlatformCatalog.QS,cookieHeader());
+                Diagnostics.log("qishui-login","session cookies="+session.replaceAll("=[^;]*",""));
+                return session;
+            }catch(IOException e){
+                Diagnostics.log("qishui-login","session incomplete raw="+cookieHeader().replaceAll("=[^;]*",""));
+                throw new MissingSession();
+            }
         }
         private HttpsURLConnection connection(URI url,boolean sendCookies)throws IOException{
             HttpsURLConnection conn=(HttpsURLConnection)url.toURL().openConnection();conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);
