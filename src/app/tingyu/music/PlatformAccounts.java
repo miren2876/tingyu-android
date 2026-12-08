@@ -616,8 +616,8 @@ final class PlatformAccounts {
     String signerToken(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("token","");}
     void saveSigner(String url,String token){
         activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).edit()
-            .putString("url",Library.label(url,"",300))
-            .putString("token",Library.label(token,"",200)).apply();
+            .putString("url",Library.label(url.trim(),"",300))
+            .putString("token",Library.label(token.trim(),"",200)).apply();
     }
     /**
      * 问签名器要一组签名头。契约见 libresoda docs/SIGNER-SERVICE.md：
@@ -625,7 +625,7 @@ final class PlatformAccounts {
      * 回包里的头再原样写回真实请求。
      */
     private java.util.Map<String,String> signLuna(String url,String body,String cookie)throws Exception{
-        String endpoint=signerUrl();
+        String endpoint=signerUrl().trim();
         if(endpoint.isEmpty())throw new IOException("还没有配置签名器地址。");
         String agent="LunaPC/3.8.0(467160162)";
         java.util.Map<String,String> sent=new java.util.LinkedHashMap<>();
@@ -707,10 +707,21 @@ final class PlatformAccounts {
         JSONObject reply;
         String feedUrl="https://api.qishui.com/luna/pc/feed/song-tab?"+qsPcQuery()+"&version_name=3.5.2&version_code=30050200";
         if(!signerUrl().isEmpty()){
-            java.util.Map<String,String> signed=signLuna(feedUrl,payload.toString(),value);
+            java.util.Map<String,String> signed;
+            try{
+                signed=signLuna(feedUrl,payload.toString(),value);
+            }catch(Exception e){
+                Diagnostics.log("qishui-account","personal sign fail "+PublicHttps.message(e,""));
+                throw e;
+            }
             Diagnostics.log("qishui-account","personal signed="+signed.keySet());
-            reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
-                feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.5.2(432650163)",signed);
+            try{
+                reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
+                    feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.5.2(432650163)",signed);
+            }catch(Exception e){
+                Diagnostics.log("qishui-account","personal post fail "+PublicHttps.message(e,""));
+                throw e;
+            }
         }else{
             // 没有签名器：官方算法流要不到，就用账号数据 + 平台的相关推荐拼一条。
             return new AudiusCatalog.Result("汽水 · 按我的口味",localTaste(value,limit),0);
