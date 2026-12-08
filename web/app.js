@@ -1001,8 +1001,8 @@
     const rows=[{id:'',title:'默认模式',group:'汽水默认推荐'}].concat(scenes.map(row=>({id:String(row.id),title:row.title,group:row.group||''})));
     panel('汽水 · 播放模式',`<div class="dialog-copy">${rows.map(row=>`<button type="button" class="playlist-row" ${attrs('qishui-mode',`${row.id}|${row.title}`)}><div class="grow"><h3>${esc(row.title)}</h3><p>${esc(row.group||'汽水场景')}</p></div>${icon('chevron-right',true)}</button>`).join('')}</div>`);
   }
-  function loadMoreQishui(){
-    const view=browsePages.get(listId);
+  function loadMoreQishui(target){
+    const view=target||browsePages.get(listId);
     if(!view||view.request?.kind!=='qishui-feed'||view.busyMore)return;
     let scene='',source='car';
     try{const parsed=JSON.parse(view.request.value);scene=parsed.scene||'';source=parsed.source||'car';}catch{scene='';}
@@ -1017,11 +1017,16 @@
   }
   function maybeExtendFeed(){
     if(!playing.id)return;
-    const view=browsePages.get(listId);
-    if(!view||view.request?.kind!=='qishui-feed'||view.busyMore)return;
+    // Look the feed up by the track that is actually playing: the user may have opened the player
+    // page or a manual pick from the list, and the current route no longer points at the feed.
+    let view=null;
+    for(const candidate of browsePages.values()){
+      if(candidate.request?.kind==='qishui-feed'&&candidate.tracks.some(track=>track.id===playing.id)){view=candidate;break;}
+    }
+    if(!view||view.busyMore)return;
     const at=view.tracks.findIndex(track=>track.id===playing.id);
     if(at<0||at<view.tracks.length-2)return;
-    loadMoreQishui();
+    loadMoreQishui(view);
   }
   function openQishuiFeed(scene,name,source){
     const mode=source==='pc'?'pc':'car', key=`qishui-feed-${mode}-${scene||'default'}`;
