@@ -12,10 +12,11 @@ function execute(mode,op,code,args={},capture=null) {
       if(value.type==='http') {
         if(capture)capture.push(value);
         assert.match(value.url,/^https:\/\/media\.example\.com\//);
-        queueMicrotask(()=>self.onmessage({data:JSON.stringify({type:'http-result',key:value.key,status:200,body:'{"answer":"stub"}'})}));
+        queueMicrotask(()=>self.onmessage({data:JSON.stringify({type:'http-result',key:value.key,status:200,headers:{'content-type':'application/json'},body:'{"answer":"stub"}'})}));
+      }else if(value.type==='console'){return;
       }else{clearTimeout(stop);resolve(value);}
     }};
-    vm.runInNewContext(src,{self,URL,URLSearchParams},{timeout:300});
+    vm.runInNewContext(src,{self,URL,URLSearchParams,Blob,Response,DecompressionStream,CompressionStream,TextEncoder,TextDecoder,atob,btoa,crypto},{timeout:300});
     self.onmessage({data:JSON.stringify({mode,op,code,args})});
   });
 }
@@ -34,6 +35,24 @@ function execute(mode,op,code,args={},capture=null) {
   const strict=await execute('lx','play',tiers,{provider:'first',fallback:['second'],quality:'flac',item:{},exact:true});
   assert.match(strict.error,/no lossless/,'strict worker must neither downgrade nor switch provider');
   assert.equal((await execute('lx','play',tiers,{provider:'first',quality:'flac',item:{}})).value.url,'https://media.example.com/first-128k.mp3','existing checks still allow legacy fallback');
+  const compat=`lx.on('request',async ({source})=>{
+    if(source!=='compat')throw Error('bad source');
+    const hex=lx.utils.buffer.from('ab','hex').toString('hex');
+    const joined=lx.utils.buffer.bufToString(lx.utils.buffer.concat([lx.utils.buffer.from('a'),lx.utils.buffer.from('b')]),'utf8');
+    const roundtrip=await new Promise((ok,no)=>{
+      lx.utils.zlib.deflate(lx.utils.buffer.from('hello'),(e,packed)=>{
+        if(e)return no(e);
+        lx.utils.zlib.inflate(packed,(e2,back)=>e2?no(e2):ok(back.toString('utf8')));
+      });
+    });
+    const handle=lx.request('https://media.example.com/j',{},()=>{});
+    const parsed=await new Promise((ok,no)=>lx.request('https://media.example.com/j',{},(e,r)=>{if(e)return no(e);ok(r&&r.body&&r.body.answer);}));
+    if(hex!=='ab'||joined!=='ab'||roundtrip!=='hello'||typeof handle?.abort!=='function'||parsed===undefined)throw Error('compat mismatch '+JSON.stringify({hex,joined,roundtrip,abortable:typeof handle?.abort,parsed:parsed===undefined?null:parsed}));
+    return 'https://media.example.com/compat.mp3';
+  });lx.send('inited',{sources:{compat:{actions:['musicUrl'],qualitys:['128k']}}});`;
+  assert.equal((await execute('lx','play',compat,{provider:'compat',item:{}})).value.url,'https://media.example.com/compat.mp3','zlib roundtrip, Buffer helpers, abort handle and parsed JSON body behave like lx-music');
+  const failedInit=`lx.send('inited',{status:false,msg:'签名不可用'});`;
+  assert.match((await execute('lx','play',failedInit,{provider:'x',item:{}})).error,/签名不可用/,'a script reporting init failure surfaces its message');
   assert.match((await execute('musicfree','inspect',"require('child_process')")).error,/暂不支持/);
   assert.equal((await execute('json','inspect','module.exports = {"format":"tingyu-sources-v1","tracks":[{"title":"测试","url":"https://media.example.com/s.mp3"}]}')).value.tracks.length,1);
   assert.ok((await execute('json','inspect','module.exports = (() => { throw Error("must not run") })()')).error);
@@ -47,5 +66,5 @@ function execute(mode,op,code,args={},capture=null) {
   const media=await execute('musicfree','play',`module.exports={platform:'p',search(){return {data:[]}},getMediaSource(){return {url:'https://media.example.com/a.mp3',headers:{'User-Agent':'lx-music','Cookie':'nope'}};}};`);
   assert.equal(media.value.headers['user-agent'],'lx-music');
   assert.ok(!media.value.headers.cookie,'media headers stay non-credential');
-  console.log('PASS: MusicFree search/play/lyrics, LX events, POST with non-credential headers, static JS parsing and rejected dependencies.');
+  console.log('PASS: MusicFree search/play/lyrics, LX events, POST with non-credential headers, zlib/Buffer/abort/JSON parity, init failure, static JS parsing and rejected dependencies.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -367,6 +367,39 @@ async function execute(job) {
     for(const q of QUALITY_RANK)if(have.includes(q))return q;
     return have[0];
   };
+  const toBytes=value=>value instanceof Uint8Array?value:value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value||0);
+  const bytesToText=(bytes,format)=>{
+    const u=toBytes(bytes),fmt=String(format||'utf8').toLowerCase();
+    if(fmt==='hex')return Array.from(u).map(b=>b.toString(16).padStart(2,'0')).join('');
+    if(fmt==='base64')return btoa(Array.from(u).map(b=>String.fromCharCode(b)).join(''));
+    if(fmt==='latin1'||fmt==='binary')return Array.from(u).map(b=>String.fromCharCode(b)).join('');
+    return new TextDecoder().decode(u);
+  };
+  // Scripts treat zlib results as Node Buffers: they call .toString('hex') and .length on them.
+  const asBuffer=value=>{
+    const u=toBytes(value);
+    try{Object.defineProperty(u,'toString',{value:function(encoding){return bytesToText(u,encoding);},enumerable:false});}catch{}
+    return u;
+  };
+  // LX hands scripts a parsed object when the response is JSON; string-only bodies break resp.body.field.
+  const bodyOf=response=>{
+    const body=response&&response.data;
+    if(typeof body!=='string')return body;
+    const headers=response&&response.headers||{};
+    const type=String(headers['content-type']||headers['Content-Type']||'').toLowerCase();
+    if(!type.includes('json'))return body;
+    try{return JSON.parse(body);}catch{return body;}
+  };
+  const zlibRun=(kind,input,raw)=>{
+    const name=(kind==='inflate'?'DecompressionStream':'CompressionStream');
+    if(typeof globalThis[name]!=='function')return Promise.reject(Error('此环境不支持 '+kind));
+    const stream=new globalThis[name](raw?'deflate-raw':'deflate');
+    return new Response(new Blob([toBytes(input)]).stream().pipeThrough(stream)).arrayBuffer()
+      .then(buf=>asBuffer(new Uint8Array(buf)),()=>{
+        if(!raw)return zlibRun(kind,input,true);
+        throw Error('解压失败');
+      });
+  };
   const env=Object.freeze({getUserVariables:()=>Object.freeze({}),capabilities:Object.freeze({})});
   let lx, lxHandler, lxInit, initialized = Promise.resolve(null);
   if(job.mode==='lx') initialized=new Promise(resolve=>{lxInit=resolve;});
@@ -391,10 +424,11 @@ async function execute(job) {
           try{relay('log')('http returned non-promise');}catch{}
           cb(Error('音源请求未能发起。'));return ()=>{};
         }
+        let settled=false;
         pendingCall.then(
-          r=>cb(null,{statusCode:r.status,statusMessage:r.statusText||'',headers:r.headers,bytes:r.bytes,body:r.data},r.data),
-          e=>{try{relay('log')('http reject: '+(e&&e.message));}catch{}cb(e);});
-        return ()=>{};
+          r=>{if(settled)return;settled=true;cb(null,{statusCode:r.status,statusMessage:r.statusText||'',headers:r.headers,bytes:r.bytes,body:bodyOf(r)},bodyOf(r));},
+          e=>{if(settled)return;settled=true;try{relay('log')('http reject: '+(e&&e.message));}catch{}cb(e);});
+        return {abort(){settled=true;}};
       },
       // 脚本按桌面版写：env 与 utils 的形状必须和 lx-music-desktop 一致，否则算签名/解压的源会直接失败。
       env:'desktop',
@@ -409,21 +443,21 @@ async function execute(job) {
         buffer:Object.freeze({
           // 官方是 Buffer.from(...args)：第二个参数是编码，忽略它会得到错误的字节，签名全错。
           from:(value,encoding)=>{
-            if(value instanceof Uint8Array)return value;
-            if(Array.isArray(value))return Uint8Array.from(value);
+            if(value instanceof Uint8Array)return asBuffer(value);
+            if(Array.isArray(value))return asBuffer(Uint8Array.from(value));
             const text=String(value??'');
             const enc=String(encoding||'').toLowerCase();
             if(enc==='hex'){
               const out=new Uint8Array(Math.floor(text.length/2));
               for(let i=0;i<out.length;i++)out[i]=parseInt(text.substr(i*2,2),16)||0;
-              return out;
+              return asBuffer(out);
             }
             if(enc==='base64'||enc==='base64url'){
               const bin=atob(text.replace(/-/g,'+').replace(/_/g,'/'));
-              return Uint8Array.from(bin,c=>c.charCodeAt(0));
+              return asBuffer(Uint8Array.from(bin,c=>c.charCodeAt(0)));
             }
-            if(enc==='latin1'||enc==='binary')return Uint8Array.from(text,c=>c.charCodeAt(0)&255);
-            return new TextEncoder().encode(text);
+            if(enc==='latin1'||enc==='binary')return asBuffer(Uint8Array.from(text,c=>c.charCodeAt(0)&255));
+            return asBuffer(new TextEncoder().encode(text));
           },
           bufToString:(buf,format)=>{
             const u=buf instanceof Uint8Array?buf:new Uint8Array(buf);
@@ -432,11 +466,19 @@ async function execute(job) {
             if(fmt==='base64')return btoa(Array.from(u).map(b=>String.fromCharCode(b)).join(''));
             if(fmt==='latin1'||fmt==='binary')return Array.from(u).map(b=>String.fromCharCode(b)).join('');
             return new TextDecoder().decode(u);
-          }
+          },
+          concat:(list,total)=>{
+            const parts=(Array.isArray(list)?list:[]).map(toBytes);
+            const size=typeof total==='number'?total:parts.reduce((sum,item)=>sum+item.length,0);
+            const out=new Uint8Array(size);let at=0;
+            for(const item of parts){if(at>=size)break;out.set(item.subarray(0,Math.min(item.length,size-at)),at);at+=item.length;}
+            return asBuffer(out);
+          },
+          byteLength:(value,encoding)=>toBytes(typeof value==='string'?new TextEncoder().encode(value):value).length
         }),
         zlib:Object.freeze({
-          inflate:()=>Promise.reject(Error('此环境不支持 inflate')),
-          deflate:()=>Promise.reject(Error('此环境不支持 deflate'))
+          inflate:(buf,cb)=>{zlibRun('inflate',buf,false).then(v=>cb&&cb(null,v),e=>cb?cb(e):null);},
+          deflate:(buf,cb)=>{zlibRun('deflate',buf,false).then(v=>cb&&cb(null,v),e=>cb?cb(e):null);}
         })
       })});
     globalThis.lx=lx;
@@ -473,6 +515,7 @@ async function execute(job) {
   }
   if(job.mode==='lx') {
     const info=await initialized;
+    if(info&&info.status===false)throw Error(bounded(info.msg,160)||'音源初始化失败');
     const entries=Object.entries(info?.sources||{}).filter(([key,value])=>/^[a-z\d_-]{1,24}$/i.test(key)&&value?.actions?.includes('musicUrl'));
     if(!lxHandler||!entries.length)throw Error('LX 脚本没有声明可用的 musicUrl 源。');
     const providers=entries.map(([key,value])=>{const qualitys=(value.qualitys||value.qualities||[]).filter(q=>typeof q==='string').slice(0,12);return {key,name:bounded(value.name,40)||key,quality:pickQuality(qualitys,'auto'),qualitys,lyric:value.actions.includes('lyric')};});
