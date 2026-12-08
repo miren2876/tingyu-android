@@ -1,6 +1,4 @@
-.signing/
 .build/
+.signing/
 dist/
-node_modules/
-*.log
-*.part
+web/demo/

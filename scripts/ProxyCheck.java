@@ -44,8 +44,12 @@ public final class ProxyCheck {
         HttpURLConnection gone = (HttpURLConnection) new URL(url).openConnection();
         check(gone.getResponseCode() == 404, "unregistered session 404");
 
+        String local = proxy.register("file:///test/cache-audio/test.audio", null);
+        HttpURLConnection rejected = (HttpURLConnection) new URL(local).openConnection();
+        check(rejected.getResponseCode() == 400, "disk cache must not go through the HTTP proxy");
+        rejected.disconnect();
         proxy.stop();
-        System.out.println("PASS: local audio proxy (full, range, open range, 404, unregister)");
+        System.out.println("PASS: local audio proxy (full, range, open range, 404, unregister, HTTP-only boundary)");
     }
 
     private static int portOf(String url) {

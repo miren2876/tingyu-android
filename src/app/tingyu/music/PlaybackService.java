@@ -33,8 +33,6 @@ import java.util.Random;
 public final class PlaybackService extends Service {
     static final String LOAD = "app.tingyu.music.LOAD";
     static final String CONTROL = "app.tingyu.music.CONTROL";
-    /** 音质变了：同一首重新取链，并回到原来的播放进度。 */
-    static final String RELOAD = "app.tingyu.music.RELOAD";
     /** 队列排序与删除。 */
     static final String QUEUE_EDIT = "app.tingyu.music.QUEUE_EDIT";
     private static final int NOTICE = 197;
@@ -64,9 +62,9 @@ public final class PlaybackService extends Service {
     }
     static String quality(Context context){
         String value=context.getSharedPreferences(PREFS,MODE_PRIVATE).getString("quality","auto");
-        return value.matches("auto|standard|high")?value:"auto";
+        return StreamQuality.validMode(value)?value:"auto";
     }
-    private String qualityPreference(){return quality(this);}
+    static void reloadQuality(){PlaybackService service=active;if(service!=null)service.reload();}
     static String state(Context context) {
         String current = snapshot;
         return current != null ? current : "{\"status\":\"idle\",\"queue\":[],\"id\":\"\",\"position\":0,\"duration\":0,\"error\":\"\",\"notice\":\"\",\"sleep\":0,\"sleepPending\":" + pendingSleep + ",\"mode\":\"" + savedMode(context).key + "\"}";
@@ -92,11 +90,9 @@ public final class PlaybackService extends Service {
     private static final java.util.concurrent.ExecutorService MEDIA=java.util.concurrent.Executors.newFixedThreadPool(2);
     private android.graphics.Bitmap trackArtwork;
     private int index = -1, duration, position, consecutiveFailures;
-    private boolean preparedCache;
-    /** 播放失败降档重试用：非空表示本次强制用该档位。 */
-    private String forceQuality = "";
-    private int downgrades = 0;
-    private boolean retrying = false;
+    private PlaybackResolver resolver;
+    private int openSerial;
+    private String actualQuality="",actualSource="",proxyUrl;
     private String status = "idle", error = "", notice = "";
     private PlaybackMode mode = PlaybackMode.ALL;
     private boolean prepared, wantsPlay, hasFocus, resumeOnGain, foreground, radio;
@@ -161,9 +157,6 @@ public final class PlaybackService extends Service {
             open(next);
         } else if (QUEUE_EDIT.equals(intent.getAction())) {
             edit(intent.getStringExtra("op"), intent.getIntExtra("a", -1), intent.getIntExtra("b", -1));
-        } else if (RELOAD.equals(intent.getAction())) {
-            foreground();
-            reload();
         } else if (CONTROL.equals(intent.getAction())) {
             String op = intent.getStringExtra("op");
             int value = intent.getIntExtra("value", 0);
@@ -207,201 +200,124 @@ public final class PlaybackService extends Service {
             changed();
         }
     }
-    /** 等解密副本就绪（最多约 90 秒），好了就按本地文件播。 */
-    private void awaitDecrypted(MediaPlayer fresh, Library.Track track, int tries) {
-        if (player != fresh) return;
-        if (PlaybackCache.get(this).has(track.id)) {
-            prepare(fresh, track, "file://" + PlaybackCache.get(this).file(track.id).getAbsolutePath(), "");
-            return;
-        }
-        if (tries > 180) { failedTrack("解密超时，请重试"); return; }
-        handler.postDelayed(() -> awaitDecrypted(fresh, track, tries + 1), 500);
+    private void reload(){
+        Library.Track track=trackAt(index);
+        if(!PlatformCatalog.isReference(track))return;
+        int at=position;
+        try{if(player!=null&&prepared)at=player.getCurrentPosition();}catch(IllegalStateException ignored){}
+        open(index,wantsPlay,Math.max(at,0));
     }
-
-    private void reload() {
-        if (index < 0 || index >= queue.size()) return;
-        int resume = position;
-        try { if (player != null && prepared) resume = player.getCurrentPosition(); } catch (IllegalStateException ignored) {}
-        final int at = Math.max(0, resume);
-        open(index);
-        resumeAt(at, 0);
-    }
-    /** 重新取链是异步的，等播放器准备好再跳回原来的位置。 */
-    private void resumeAt(final int at, final int tries) {
-        handler.postDelayed(() -> {
-            if (active != this || index < 0) return;
-            if (prepared) { seek(at); return; }
-            if (tries < 30) resumeAt(at, tries + 1);
-        }, 300);
-    }
-    private void open(int next) {
-        Diagnostics.log("play", "open index=" + next + " queue=" + queue.size());
-        Library.Track track = next < 0 || next >= queue.size() ? null : library.find(queue.get(next));
-        if (track == null) { fail("歌曲已不可用。"); return; }
-        playbackSources.cancelPlayback();releasePlayer();
-        handler.removeCallbacks(prepareGuard);
-        stage = PlatformCatalog.isReference(track) ? "resolve" : "";
-        if (!retrying) { downgrades = 0; forceQuality = ""; }
-        retrying = false;
-        index = next; position = 0; duration = track.duration; wantsPlay = true; resumeOnGain = false;
-        error = ""; notice = ""; status = "loading";
-        MediaPlayer fresh=new MediaPlayer();
-        player=fresh;trackArtwork=null;
+    private Library.Track trackAt(int next){return next<0||next>=queue.size()?null:library.find(queue.get(next));}
+    private void open(int next){open(next,true,0);}
+    private void open(int next,boolean play,int at){
+        Library.Track track=trackAt(next);
+        if(track==null){fail("歌曲已不可用。");return;}
+        cancelResolution();releasePlayer();handler.removeCallbacks(prepareGuard);
+        int run=++openSerial;
+        index=next;position=at;duration=track.duration;wantsPlay=play;resumeOnGain=false;
+        status="loading";error="";notice="";stage="resolve";trackArtwork=null;
+        actualQuality="";actualSource="";
         changed();
         MEDIA.execute(()->{
             android.graphics.Bitmap image=ArtworkCache.get(this).thumbnail(track);
-            handler.post(()->{if(player==fresh&&active==this&&image!=null){trackArtwork=image;changed();}});
+            handler.post(()->{if(run==openSerial&&active==this&&image!=null){trackArtwork=image;changed();}});
         });
-        if(!PlatformCatalog.isReference(track)){prepare(fresh,track,null,"");return;}
-        // 播过一次的音频已留在本地时直接用它，既快又能离线。
-        if(PlaybackCache.get(this).has(track.id)){
-            preparedCache=true;
-            prepare(fresh,track,"file://"+PlaybackCache.get(this).file(track.id).getAbsolutePath(),"");
-            preparedCache=false;
-            return;
+        PlaybackCache.Entry cached=PlaybackCache.get(this).entry(track.id);
+        if(PlatformCatalog.isReference(track)){
+            android.net.ConnectivityManager network=getSystemService(android.net.ConnectivityManager.class);
+            if(network==null||network.getActiveNetwork()!=null){
+                resolver=playbackSources.resolve(track,quality(this));
+                nextCandidate(resolver,track);return;
+            }
+            if(cached==null){failedTrack("当前没有网络或可用的播放缓存。");return;}
         }
-        // An enabled script source tries first; when it yields no usable URL the platform's own address is
-        // still fetched (even if only a trial clip), so a failing script never leaves the user with silence.
-        if(playbackSources.resolveEnabled(track,forceQuality,(grant,headers,reason)->handler.post(()->{
-            if(player!=fresh||active!=this)return;
-            if(!grant.isEmpty()){prepare(fresh,track,grant,headers);return;}
-            platformMedia(fresh,track,reason);
-        })))return;
-        platformMedia(fresh,track,"");
+        if(cached!=null){
+            prepare(newPlayer(),track,PlaybackResolver.Candidate.cached(cached,PlatformCatalog.isReference(track)?"离线播放本地缓存。":""));return;
+        }
+        if("cached".equals(track.kind)){failedTrack("播放缓存已失效，请联网刷新歌单后重试。");return;}
+        prepare(newPlayer(),track,null);
     }
-    /** Resolves the platform address off the main thread and then prepares on it. */
-    private void platformMedia(MediaPlayer fresh,Library.Track track,String scriptReason){
-        final String script=Library.label(scriptReason,"",140);
-        MEDIA.execute(()->{
-            String url="",headers="",note="",denied="";
-            try{
-                PlatformCatalog.Media resolved=PlatformCatalog.media(track,PlatformAccounts.availableSession(this,track.kind),qualityPreference());
-                url=resolved.url;headers=resolved.headers;note=resolved.note;
-            }catch(Exception e){denied=PublicHttps.message(e,"原平台未返回可播放的地址。");}
-            final String grant=url,extra=headers,noticeText=fallbackNote(script,note);
-            final String failure=script.isEmpty()?"平台未授权播放："+denied:"音源脚本未取到地址（"+script+"），平台也未授权播放："+denied;
-            handler.post(()->{
-                if(player!=fresh||active!=this)return;
-                if(grant.isEmpty()){failedTrack(Library.label(failure,"原平台未返回可播放地址。",220));return;}
-                notice=noticeText;
-                prepare(fresh,track,grant,extra);
-            });
-        });
+    private MediaPlayer newPlayer(){player=new MediaPlayer();return player;}
+    private void cancelResolution(){PlaybackResolver old=resolver;resolver=null;if(old!=null)old.cancel();playbackSources.cancelPlayback();}
+    private void nextCandidate(PlaybackResolver request,Library.Track track){
+        releasePlayer();handler.removeCallbacks(prepareGuard);
+        stage="resolve";status="loading";actualQuality="";actualSource="";notice="";changed();
+        request.next(result->handler.post(()->{
+            if(resolver!=request||active!=this)return;
+            if(result==null){failedTrack(request.error());return;}
+            prepare(newPlayer(),track,result);
+        }));
     }
-    /** Says which fallback happened; the platform's own trial note follows when there is one. */
-    private static String fallbackNote(String scriptReason,String platformNote){
-        String base=Library.label(platformNote,"",150);
-        String script=Library.label(scriptReason,"",140);
-        if(script.isEmpty())return base;
-        String lead="音源未返回可用地址，已回退到平台。";
-        // 脚本给的原始原因必须露出来：否则用户只能看到一句笼统的「未返回地址」，无从判断是域名、会员、还是脚本执行失败。
-        String reason=script.isEmpty()?"":"（"+script+"）";
-        return Library.label(lead+reason+(base.isEmpty()?"":" "+base),lead,220);
-    }
-    private static final int PREPARE_TIMEOUT_MS=20000;
+    private static final int PREPARE_TIMEOUT_MS=14000;
     private String stage="";
-    private final Runnable prepareGuard=()->{
-        if(prepared||player==null)return;
-        if(!"loading".equals(status)&&!"playing".equals(status))return;
-        failedTrack("打开音频超时（20 秒）。音源地址可能需要特定网络、会员或已过期，可以换一首，或去音源设置换源。");
-    };
-    private void prepare(MediaPlayer fresh,Library.Track track,String grantedUrl,String headersJson){
-        final MediaPlayer target=fresh;
-        try {
-            Diagnostics.log("play", "prepare track=" + track.id + " kind=" + track.kind + " url=" + Diagnostics.safeUrl(grantedUrl == null ? "(library)" : grantedUrl));
-        } catch (RuntimeException ignored) {}
-        // 加密流不能直接交给播放器：先下载+解密，落盘后再按本地文件播。
-        if (grantedUrl != null && grantedUrl.startsWith("http") && Qmc2.looksEncryptedUrl(grantedUrl)) {
-            String ekey = Qmc2.ekeyFor(grantedUrl);
-            if (ekey == null) {
-                // 脚本接口没给钥匙时，用配置好的 QQ 音乐登录态向官方接口要一次。
-                String fetched = QqEkey.fetch(this, track.source, Qmc2.filenameOf(grantedUrl));
-                if (!fetched.isEmpty()) {
-                    Qmc2.rememberEkey(grantedUrl, fetched);
-                    ekey = fetched;
-                }
-            }
-            if (ekey == null || ekey.isEmpty()) {
-                Diagnostics.log("qmc", "加密流没有 ekey，无法播放");
-                failedTrack("该曲只有加密格式（.mflac / .mgg）；在设置里填入 QQ 音乐登录态后可本机解密");
-                return;
-            }
-            stage = "buffering"; changed();
-            PlaybackCache.get(this).save(track.id, grantedUrl, headersJson);
-            awaitDecrypted(fresh, track, 0);
-            return;
-        }
-        // 网络地址播出来的同时留一份本地副本；下一首之前就绪，不阻塞播放。
-        if(grantedUrl!=null&&grantedUrl.startsWith("http"))PlaybackCache.get(this).save(track.id,grantedUrl,headersJson);
-        try {
-            fresh.setAudioAttributes(attributes);
-            fresh.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            fresh.setOnPreparedListener(p -> {
-                if (p != player) return;
-                handler.removeCallbacks(prepareGuard);
-                stage="";
-                prepared = true; duration = Math.max(0, p.getDuration());
-                downgrades = 0; forceQuality = "";
-                if (wantsPlay) resume(); else { status = "paused"; changed(); }
-            });
-            fresh.setOnCompletionListener(p -> { if (p == player) step(1, true); });
-            fresh.setOnErrorListener((p, what, extra) -> {
-                if (p == player) {
-                    handler.removeCallbacks(prepareGuard);
-                    boolean online = track.kind.matches("url|audius|script|netease|qishui");
-                    Diagnostics.log("play", "播放器报错 what=" + what + " extra=" + extra + " online=" + online + " downgrades=" + downgrades);
-                    // 本地副本坏了先删掉，免得下次还用它。
-                    if (PlaybackCache.get(PlaybackService.this).has(track.id)) {
-                        PlaybackCache.get(PlaybackService.this).remove(track.id);
-                    }
-                    // 在线取流失败就降档再试：320k → 128k，两次为止。
-                    if (online && downgrades < 2) {
-                        downgrades++;
-                        forceQuality = downgrades == 1 ? "320k" : "128k";
-                        retrying = true;
-                        Diagnostics.log("play", "× 播放失败，降到 " + forceQuality + " 重试");
-                        open(index);
-                        return true;
-                    }
-                    failedTrack(online ? "无法播放在线音源，请检查链接、账号状态和网络。" : "无法播放文件，请重新选择或检查格式。");
-                }
-                return true;
-            });
-            if(grantedUrl==null){
-                library.bind(fresh,track);
-                stage="buffering";
-                handler.removeCallbacks(prepareGuard);
-                handler.postDelayed(prepareGuard,PREPARE_TIMEOUT_MS);
-                fresh.prepareAsync();
-                changed();
-                return;
-            }
-        } catch (IOException | RuntimeException e) {
-            failedTrack(track.kind.equals("file") ? "无法读取文件，请从系统选择器重新导入。" : "无法打开音频来源。");
-            return;
-        }
-        // 网络音源交给本地代理（照 YinDong 的 LocalAudioProxy）：播放器只连 127.0.0.1，
-        // UA/Referer、Range、跨协议跳转、证书问题全部由代理处理，播放器网络栈不参与。
-        String proxyUrl = LocalAudioProxy.get().register(grantedUrl, headersJson);
-        if (proxyUrl == null) { failedTrack("无法建立本地播放通道。"); return; }
-        stage="buffering";
+    private Runnable prepareGuard=()->{};
+    private void failedCandidate(MediaPlayer target,Library.Track track,PlaybackResolver.Candidate candidate,String why){
+        if(target!=player)return;
         handler.removeCallbacks(prepareGuard);
-        handler.postDelayed(prepareGuard,PREPARE_TIMEOUT_MS);
-        try {
-            target.setDataSource(proxyUrl);
-            target.prepareAsync();
-            changed();
-        } catch (IOException | RuntimeException e) {
-            handler.removeCallbacks(prepareGuard);
-            failedTrack("无法打开本地播放通道。");
+        if(candidate!=null&&candidate.file!=null)PlaybackCache.get(this).remove(track.id);
+        Diagnostics.log("play",why);
+        if(resolver!=null){
+            if(prepared)try{position=target.getCurrentPosition();}catch(IllegalStateException ignored){}
+            nextCandidate(resolver,track);
+        }else failedTrack(candidate!=null&&candidate.file!=null?"本地缓存无法打开，联网后可重新取流。":why);
+    }
+    private void awaitDecrypted(MediaPlayer target,Library.Track track,PlaybackResolver.Candidate candidate,int tries){
+        if(target!=player)return;
+        PlaybackCache.Entry entry=PlaybackCache.get(this).entry(track.id);
+        if(entry!=null&&entry.matches(candidate.tier,candidate.platform)){
+            prepare(target,track,PlaybackResolver.Candidate.cached(entry,candidate.note));return;
         }
+        if(tries>=60){failedCandidate(target,track,candidate,"加密音频未能准备完成。");return;}
+        handler.postDelayed(()->awaitDecrypted(target,track,candidate,tries+1),500);
+    }
+    private void prepare(MediaPlayer fresh,Library.Track track,PlaybackResolver.Candidate candidate){
+        File saved=candidate==null?null:candidate.file;
+        String grantedUrl=candidate==null?null:candidate.url;
+        String headers=candidate==null?"":candidate.headers;
+        StreamQuality tier=candidate==null?StreamQuality.UNKNOWN:candidate.tier;
+        String source=candidate==null?"":candidate.platform;
+        stage="buffering";changed();
+        if(grantedUrl!=null&&Qmc2.looksEncryptedUrl(grantedUrl)){
+            if(Qmc2.ekeyFor(grantedUrl)==null){failedCandidate(fresh,track,candidate,"音频没有可用解密数据。");return;}
+            PlaybackCache.get(this).save(track.id,grantedUrl,headers,tier,source);
+            awaitDecrypted(fresh,track,candidate,0);return;
+        }
+        try{
+            fresh.setAudioAttributes(attributes);
+            fresh.setWakeMode(getApplicationContext(),PowerManager.PARTIAL_WAKE_LOCK);
+            fresh.setOnPreparedListener(p->{
+                if(p!=player)return;
+                handler.removeCallbacks(prepareGuard);
+                stage="";prepared=true;duration=Math.max(0,p.getDuration());
+                actualQuality=candidate==null?"":tier.key;actualSource=source;
+                notice=candidate==null?"":candidate.note;
+                if(position>0&&duration>0)try{p.seekTo(Math.min(position,Math.max(0,duration-1)));}catch(IllegalStateException ignored){}
+                if(grantedUrl!=null&&notice.isEmpty())PlaybackCache.get(this).save(track.id,grantedUrl,headers,tier,source);
+                Diagnostics.log("play","就绪 "+track.id+" "+source+" "+tier.key+(saved!=null?"（缓存）":""));
+                if(wantsPlay)resume();else{status="paused";changed();}
+            });
+            fresh.setOnCompletionListener(p->{if(p==player)step(1,true);});
+            fresh.setOnErrorListener((p,what,extra)->{
+                failedCandidate(p,track,candidate,"播放器无法打开此音源（"+what+"/"+extra+"）。");return true;
+            });
+            if(saved!=null)PlaybackCache.bind(saved,fresh::setDataSource);
+            else if(grantedUrl==null)library.bind(fresh,track);
+            else{
+                proxyUrl=LocalAudioProxy.get().register(grantedUrl,headers);
+                if(proxyUrl==null)throw new IOException("无法建立本地播放通道。");
+                fresh.setDataSource(proxyUrl);
+            }
+            prepareGuard=()->{if(!prepared)failedCandidate(fresh,track,candidate,"打开此音源超时。");};
+            handler.postDelayed(prepareGuard,PREPARE_TIMEOUT_MS);
+            fresh.prepareAsync();
+        }catch(IOException|RuntimeException e){failedCandidate(fresh,track,candidate,"无法打开音频来源。");}
     }
 
     private void resume() {
         if (index < 0) return;
         foreground();
         wantsPlay = true;
-        if (player == null) { open(index); return; }
+        if (player == null) { if(resolver==null)open(index); else {status="loading";changed();} return; }
         if (!prepared) { status = "loading"; changed(); return; }
         if (!hasFocus) hasFocus = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
         if (!hasFocus) { wantsPlay = false; error = "暂时无法取得音频焦点。"; status = "paused"; changed(); return; }
@@ -450,7 +366,7 @@ public final class PlaybackService extends Service {
         fail(message);
     }
     private void fail(String message) {
-        releasePlayer(); abandon(); wantsPlay = false; resumeOnGain = false;
+        cancelResolution();releasePlayer();abandon();wantsPlay=false;resumeOnGain=false;actualQuality="";actualSource="";
         stage=""; handler.removeCallbacks(prepareGuard);
         status = "error"; error = message; notice = "";
         if (foreground) { stopForeground(STOP_FOREGROUND_REMOVE); foreground = false; }
@@ -458,7 +374,8 @@ public final class PlaybackService extends Service {
     }
     static String stateText() { return snapshot; }
     private void releasePlayer() {
-        prepared = false;
+        prepared=false;
+        if(proxyUrl!=null){LocalAudioProxy.get().unregister(proxyUrl);proxyUrl=null;}
         MediaPlayer old = player; player = null;
         if (old != null) old.release();
     }
@@ -470,7 +387,7 @@ public final class PlaybackService extends Service {
                 // `error` keeps carrying the trial/fallback note so the current UI shows it; `notice` is the
                 // explicit field for the same text and never means the track failed.
                 .put("error", error.isEmpty() ? notice : error).put("notice", notice).put("stage",stage)
-                .put("radio",radio).put("sleep", Math.max(0, sleepUntil - SystemClock.elapsedRealtime())).put("sleepPending",pendingSleep).toString();
+                .put("quality",actualQuality).put("audioSource",actualSource).put("radio",radio).put("sleep", Math.max(0, sleepUntil - SystemClock.elapsedRealtime())).put("sleepPending",pendingSleep).toString();
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
         final Runnable hook = onChanged;
         if (hook != null) { try { hook.run(); } catch (RuntimeException ignored) {} }
@@ -514,7 +431,7 @@ public final class PlaybackService extends Service {
     }
     @Override public void onDestroy() {
         // Never close the shared source instance here: the UI keeps using it after this service stops.
-        if(playbackSources!=null)playbackSources.cancelPlayback();
+        if(playbackSources!=null)cancelResolution();
         handler.removeCallbacksAndMessages(null);unregisterReceiver(noisy);releasePlayer();abandon();
         session.setActive(false); session.release(); notifications.cancel(NOTICE); active = null; snapshot = null;
         super.onDestroy();

@@ -16,8 +16,12 @@ final class PlaybackCache {
     private static final java.util.Set<String> RUNNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static PlaybackCache shared;
     private final Context context;
+    private final android.content.SharedPreferences qualityIndex;
 
-    private PlaybackCache(Context context) { this.context = context.getApplicationContext(); }
+    private PlaybackCache(Context context) {
+        this.context = context.getApplicationContext();
+        qualityIndex=this.context.getSharedPreferences("audio_cache_quality",Context.MODE_PRIVATE);
+    }
 
     static synchronized PlaybackCache get(Context context) {
         if (shared == null) shared = new PlaybackCache(context);
@@ -33,11 +37,34 @@ final class PlaybackCache {
     }
     private File dir() { return new File(context.getFilesDir(), "cache-audio"); }
 
-    File file(String id) { return new File(dir(), id + ".audio"); }
+    private File file(String id) { return new File(dir(), id + ".audio"); }
 
-    boolean has(String id) {
+    File ready(String id) {
+        if (id == null || !id.matches("[a-z0-9-]{1,48}")) return null;
         File saved = file(id);
-        return saved.isFile() && saved.length() > 1024;
+        return saved.isFile() && saved.length() > 1024 ? saved : null;
+    }
+
+    static final class Entry {
+        final File file;
+        final StreamQuality tier;
+        final String platform;
+        Entry(File file,StreamQuality tier,String platform){this.file=file;this.tier=tier;this.platform=platform;}
+        boolean matches(StreamQuality quality,String source){return tier==quality&&platform.equals(source);}
+    }
+    synchronized Entry entry(String id){
+        File file=ready(id);if(file==null)return null;
+        String[] spec=qualityIndex.getString(id,"").split("/",4);
+        if(spec.length==4&&spec[2].equals(String.valueOf(file.length()))&&spec[3].equals(String.valueOf(file.lastModified())))
+            return new Entry(file,StreamQuality.fromKey(spec[0]),spec[1]);
+        return new Entry(file,StreamQuality.UNKNOWN,"");
+    }
+
+    interface LocalInput { void bind(java.io.FileDescriptor file) throws java.io.IOException; }
+
+    // Pass a readable descriptor through Binder; the file lives in the app's private directory.
+    static void bind(File saved, LocalInput input) throws java.io.IOException {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(saved)) { input.bind(in.getFD()); }
     }
 
     long bytes() {
@@ -53,22 +80,27 @@ final class PlaybackCache {
     }
 
     /** 缓存文件坏了或地址失效时删掉它，让下次重新联网取。 */
-    void remove(String id) { if (id != null) file(id).delete(); }
+    synchronized void remove(String id) {
+        if(id!=null&&id.matches("[a-z0-9-]{1,48}")&&file(id).delete())qualityIndex.edit().remove(id).apply();
+    }
 
-    void clear() {
+    synchronized void clear() {
         File[] files = dir().listFiles();
         if (files != null) for (File file : files) file.delete();
+        qualityIndex.edit().clear().apply();
     }
 
     /** 边播边存：先写临时文件，完成后再改名，避免半截文件被当成可用缓存。 */
-    void save(String id, String url, String headersJson) {
-        if (id == null || id.isEmpty() || url == null || !url.startsWith("http")) return;
-        if (has(id) || !RUNNING.add(id)) return;
+    void save(String id,String url,String headersJson,StreamQuality tier,String platform) {
+        if (id == null || !id.matches("[a-z0-9-]{1,48}") || url == null || !url.startsWith("http")) return;
+        Entry existing=entry(id);
+        if(existing!=null&&existing.matches(tier,platform)||!RUNNING.add(id))return;
         IO.execute(() -> {
             File tmp = new File(dir(), id + ".part");
+            HttpURLConnection conn = null;
             try {
                 if (!dir().isDirectory()) dir().mkdirs();
-                HttpURLConnection conn = (HttpURLConnection) new java.net.URI(url).toURL().openConnection();
+                conn = (HttpURLConnection) new java.net.URI(url).toURL().openConnection();
                 if (headersJson != null && !headersJson.isEmpty()) {
                     try {
                         org.json.JSONObject sent = new org.json.JSONObject(headersJson);
@@ -80,24 +112,39 @@ final class PlaybackCache {
                 }
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(60000);
+                conn.setRequestProperty("Accept-Encoding", "identity");
+                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
                 try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
-                    byte[] buffer = new byte[64 * 1024];
-                    long total = 0;
-                    int read;
-                    while ((read = in.read(buffer)) > 0) {
-                        out.write(buffer, 0, read);
-                        total += read;
-                        if (total > 200L * 1024 * 1024) break;
-                    }
+                    copyComplete(in,out,conn.getContentLengthLong(),200L*1024*1024);
                 }
-                if (tmp.length() > 1024 && decryptIfNeeded(tmp, url) && tmp.renameTo(file(id))) trim();
-                else tmp.delete();
+                if(tmp.length()>1024&&decryptIfNeeded(tmp,url)){
+                    synchronized(this){
+                        File dest=file(id);
+                        if(!tmp.renameTo(dest))return;
+                        qualityIndex.edit().putString(id,tier.key+"/"+platform+"/"+dest.length()+"/"+dest.lastModified()).apply();
+                    }
+                    trim();
+                }
             } catch (Exception e) {
-                tmp.delete();
+                Diagnostics.log("play", "未保存播放缓存："+e.getClass().getSimpleName());
             } finally {
+                if(conn!=null)conn.disconnect();
+                tmp.delete();
                 RUNNING.remove(id);
             }
         });
+    }
+
+    static void copyComplete(InputStream in,java.io.OutputStream out,long expected,long limit)throws java.io.IOException {
+        if(expected>limit)throw new java.io.IOException("Audio exceeds cache file limit");
+        byte[] buffer=new byte[64*1024];
+        long total=0;
+        for(int read;(read=in.read(buffer))!=-1;){
+            total+=read;
+            if(total>limit)throw new java.io.IOException("Audio exceeds cache file limit");
+            out.write(buffer,0,read);
+        }
+        if(expected>=0&&total!=expected)throw new java.io.EOFException("Incomplete audio download");
     }
 
     /** 加密流（.mflac/.mgg 等）下载完就地解密；没有 ekey 就放弃，别留下不能播的文件。 */

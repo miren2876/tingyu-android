@@ -457,7 +457,7 @@ async function execute(job) {
   if(job.mode==='musicfree') {
     const plugin=module.exports?.default||module.exports;
     if(!bounded(plugin?.platform,80) || typeof plugin?.search!=='function')throw Error('此 MusicFree 脚本没有可用的单曲搜索接口。');
-    if(job.op==='inspect')return {name:bounded(plugin.platform,80),version:bounded(plugin.version,32),lyric:typeof plugin.getLyric==='function'};
+    if(job.op==='inspect')return {name:bounded(plugin.platform,80),platform:bounded(plugin.platform,80),version:bounded(plugin.version,32),lyric:typeof plugin.getLyric==='function'};
     if(job.op==='search') {
       const result=await plugin.search(args.query,1,'music');
       if(!Array.isArray(result?.data))throw Error('MusicFree 搜索结果未返回 data 数组。');
@@ -475,13 +475,13 @@ async function execute(job) {
     const info=await initialized;
     const entries=Object.entries(info?.sources||{}).filter(([key,value])=>/^[a-z\d_-]{1,24}$/i.test(key)&&value?.actions?.includes('musicUrl'));
     if(!lxHandler||!entries.length)throw Error('LX 脚本没有声明可用的 musicUrl 源。');
-    const providers=entries.map(([key,value])=>{const qualitys=(value.qualitys||value.qualities||[]).filter(q=>typeof q==='string').slice(0,6);return {key,name:bounded(value.name,40)||key,quality:pickQuality(qualitys,'auto'),qualitys,lyric:value.actions.includes('lyric')};});
+    const providers=entries.map(([key,value])=>{const qualitys=(value.qualitys||value.qualities||[]).filter(q=>typeof q==='string').slice(0,12);return {key,name:bounded(value.name,40)||key,quality:pickQuality(qualitys,'auto'),qualitys,lyric:value.actions.includes('lyric')};});
     if(job.op==='inspect')return {name:bounded(job.code.match(/@name\s+([^\r\n*]+)/)?.[1],80)||'LX 自定义源',version:bounded(job.code.match(/@version\s+([^\r\n*]+)/)?.[1],32),providers};
     const selected=providers.find(p=>p.key===args.provider);
     if(!selected)throw Error('此 LX 音源不支持所选平台。');
     // 跨平台换源：主源失败后依次试脚本声明的其他平台，后端按歌名/歌手匹配。
     if(job.op==='play'){
-      const order=[selected.key,...((args.fallback||[]).filter(key=>key!==selected.key))];
+      const order=args.exact===true?[selected.key]:[selected.key,...((args.fallback||[]).filter(key=>key!==selected.key))];
       let last='';
       // 和洛雪桌面版一致：同一个源按音质从高到低逐个试。
       // 只试一次高音质（例如 flac）在没有 VIP 的源上必然拿到空地址，会误判成「音源未返回地址」。
@@ -493,7 +493,7 @@ async function execute(job) {
         const declared=(provider.qualitys.length?provider.qualitys:['128k']).slice();
         const want=typeof args.quality==='string'?args.quality.trim():'';
         const below=want?declared.filter(q=>q!==want&&rank(q)<rank(want)).sort((x,y)=>rank(y)-rank(x)).slice(0,3):[];
-        const types=want?[want].concat(below):declared.slice().sort((x,y)=>rank(y)-rank(x)).slice(0,4);
+        const types=args.exact===true?(want?[want]:[]):want?[want].concat(below):declared.slice().sort((x,y)=>rank(y)-rank(x)).slice(0,4);
         for(const type of types){
           try{
             const value=await lxHandler({source:key,action:'musicUrl',info:{musicInfo:args.item,type}});

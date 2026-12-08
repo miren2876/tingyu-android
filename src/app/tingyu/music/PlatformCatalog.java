@@ -18,29 +18,50 @@ import org.json.JSONObject;
 
 /** First-party read-only metadata endpoints. No playback keys or access-control fallback. */
 final class PlatformCatalog {
-    static final String WY="netease", QS="qishui", WY_SITE="https://music.163.com", QS_SITE="https://api.qishui.com";
-    static final int MAX_TRACKS=500;
+    static final String WY="netease", QQ="qq", QS="qishui", KW="kuwo", KG="kugou", MG="migu", WY_SITE="https://music.163.com", QS_SITE="https://api.qishui.com";
+    static final int MAX_TRACKS=500, MAX_BROWSE_TRACKS=1000;
     private static final Pattern LINK=Pattern.compile("https?://[^\\s，。！）】<>\"']{1,560}",Pattern.CASE_INSENSITIVE);
-    private static final Pattern PLAYLIST_ID=Pattern.compile("(?:[?&](?:id|playlist_id)=|/playlist/(?:detail/)?)([0-9]{1,22})(?=[^0-9]|$)",Pattern.CASE_INSENSITIVE);
+    private static final Pattern PLAYLIST_ID=Pattern.compile("(?:[?&](?:id|playlist_id|disstid)=|/(?:playlist|playsquare)/(?:detail/)?)([0-9]{1,22})(?=[^0-9]|$)",Pattern.CASE_INSENSITIVE);
     private PlatformCatalog(){}
-    static boolean valid(String platform){return WY.equals(platform)||QS.equals(platform);}
+    static boolean accountPlatform(String p){return WY.equals(p)||QQ.equals(p)||QS.equals(p);}
+    static boolean valid(String p){return accountPlatform(p)||KW.equals(p)||KG.equals(p)||MG.equals(p);}
     static boolean songId(String id){return id!=null&&id.matches("[1-9][0-9]{0,21}");}
+    static boolean trackId(String platform,String id){
+        if(id==null||!valid(platform))return false;
+        if(QQ.equals(platform))return QqMusic.mid(id);
+        if(KG.equals(platform))return id.matches("[0-9a-fA-F]{32}");
+        if(MG.equals(platform))return id.matches("[A-Za-z0-9]{6,24}");
+        return songId(id);
+    }
     static boolean isReference(Library.Track t){return t!=null&&valid(t.kind);}
-    static String name(String platform){return QS.equals(platform)?"汽水音乐":"网易云音乐";}
-    static String site(String platform){return QS.equals(platform)?QS_SITE:WY_SITE;}
+    static String name(String platform){return QQ.equals(platform)?"QQ 音乐":QS.equals(platform)?"汽水音乐":KW.equals(platform)?"酷我音乐":KG.equals(platform)?"酷狗音乐":MG.equals(platform)?"咪咕音乐":"网易云音乐";}
+    static String site(String platform){return QQ.equals(platform)?QqMusic.WEB:QS.equals(platform)?QS_SITE:WY_SITE;}
     static String songPage(Library.Track ref)throws IOException{
-        if(!isReference(ref)||!songId(ref.source))throw new IOException("没有可打开的原平台曲目。");
+        if(!isReference(ref)||!trackId(ref.kind,ref.source))throw new IOException("没有可打开的原平台曲目。");
+        if(QQ.equals(ref.kind))return QqMusic.WEB+"/n/ryqq_v2/songDetail/"+ref.source;
+        if(KW.equals(ref.kind))return "https://www.kuwo.cn/play_detail/"+ref.source;
+        if(KG.equals(ref.kind))return "https://www.kugou.com/song/#hash="+ref.source;
+        if(MG.equals(ref.kind))throw new IOException("暂无可确认的咪咕单曲网页，可在官方应用内搜索。");
         return QS.equals(ref.kind)?"https://qishui.douyin.com/track/"+ref.source:WY_SITE+"/song?id="+ref.source;
     }
     static String sharePlatform(String host){
         String h=host==null?"":host.toLowerCase(Locale.ROOT);
         if(h.equals("music.163.com")||h.equals("y.music.163.com")||h.equals("163cn.tv")||h.equals("music.163cn.tv"))return WY;
+        if(h.equals("y.qq.com")||h.equals("i.y.qq.com")||h.equals("c.y.qq.com")||h.equals("c6.y.qq.com"))return QQ;
+        if(h.equals("kuwo.cn")||h.equals("www.kuwo.cn")||h.equals("m.kuwo.cn")||h.equals("nplserver.kuwo.cn"))return KW;
+        if(KugouPlaylists.shareHost(h))return KG;
         if(h.equals("qishui.douyin.com")||h.equals("api.qishui.com")||h.equals("www.qishui.com")||h.equals("qishui.com")||h.equals("v.douyin.com"))return QS;
         return "";
     }
     static String idInLink(URI uri){
+        if(KG.equals(sharePlatform(uri.getHost())))return KugouPlaylists.idInLink(uri);
         String tail=uri.getRawPath()+(uri.getRawQuery()==null?"":"?"+uri.getRawQuery())+(uri.getRawFragment()==null?"":"#"+uri.getRawFragment());
-        if(tail==null||!tail.toLowerCase(Locale.ROOT).contains("playlist"))return "";
+        String lower=tail.toLowerCase(Locale.ROOT);
+        if(!lower.contains("playlist")&&!lower.contains("playsquare")){
+            if(KW.equals(sharePlatform(uri.getHost()))){Matcher kuwo=Pattern.compile("/playlist_detail/([0-9]{1,22})(?=[^0-9]|$)").matcher(uri.getPath());if(kuwo.find()&&songId(kuwo.group(1)))return kuwo.group(1);}
+            return "";
+        }
+        if(KW.equals(sharePlatform(uri.getHost()))&&lower.contains("/playlist_detail/")){Matcher kuwo=Pattern.compile("/playlist_detail/([0-9]{1,22})(?=[^0-9]|$)").matcher(uri.getPath());if(kuwo.find()&&songId(kuwo.group(1)))return kuwo.group(1);}
         Matcher m=PLAYLIST_ID.matcher(tail);
         return m.find()&&songId(m.group(1))?m.group(1):"";
     }
@@ -49,7 +70,7 @@ final class PlatformCatalog {
             URI uri=URI.create(raw);
             if(uri.getUserInfo()!=null||(uri.getPort()!=-1&&uri.getPort()!=443)||sharePlatform(uri.getHost()).isEmpty()||!"https".equalsIgnoreCase(uri.getScheme()))throw new IllegalArgumentException();
             return uri;
-        }catch(IllegalArgumentException e){throw new IOException("仅支持网易云、汽水或 Audius 的 HTTPS 歌单分享链接。");}
+        }catch(IllegalArgumentException e){throw new IOException("仅支持网易云、QQ 音乐、酷我、酷狗、汽水或 Audius 的 HTTPS 歌单分享链接。");}
     }
     static AudiusCatalog.Result importPlaylist(String value,String requested)throws IOException,JSONException{
         String text=value==null?"":value.trim();
@@ -81,115 +102,12 @@ final class PlatformCatalog {
     static AudiusCatalog.Result detail(String platform,String id,String session)throws IOException,JSONException{return detail(platform,id,session,MAX_TRACKS);}
     static AudiusCatalog.Result detail(String platform,String id,String session,int requested)throws IOException,JSONException{
         if(!valid(platform)||!songId(id))throw new IOException("歌单 ID 无效。");
-        int limit=Math.max(1,Math.min(requested,MAX_TRACKS));
-        if(WY.equals(platform)){
-            // n 是「返回多少条曲目摘要」，n=1 会让歌单只剩一首；取全量（上限 1000）。
-            JSONObject response=get(platform,"/api/v6/playlist/detail?id="+id+"&n=1000&s=0",session,4*1024*1024);
-            Diagnostics.log("playlist","请求歌单 id="+id+" n=1000");
-            JSONObject list=response.optJSONObject("playlist");
-            if(list==null)throw new IOException("网易云没有返回该歌单，可能是私密或已删除。");
-            JSONArray summaries=list.optJSONArray("tracks"), all=list.optJSONArray("trackIds");
-            LinkedHashMap<String,Library.Track> loaded=new LinkedHashMap<>();
-            List<String> order=new ArrayList<>(), missing=new ArrayList<>();
-            for(int i=0;summaries!=null&&i<summaries.length();i++){
-                Library.Track t=track(platform,summaries.optJSONObject(i));if(t!=null)loaded.put(t.source,t);
-            }
-            for(int i=0;all!=null&&i<Math.min(limit,all.length());i++){
-                JSONObject row=all.optJSONObject(i);String key=row==null?"":row.optString("id");
-                if(songId(key))order.add(key);
-            }
-            int declared=list.optInt("trackCount",0);
-            Diagnostics.log("playlist","摘要 "+(summaries==null?0:summaries.length())+" trackIds "+(all==null?0:all.length())+" 声明 "+declared);
-            // 有的歌单只回一条摘要、trackIds 也缺：退回官方 track/all 接口把整张歌单拉全。
-            // 摘要可能只回 20 条（接口默认），少于歌单声明的总数就用 track/all 补齐。
-            // 接口默认只回 20 条摘要；声明数缺失时也按「不超过 20 条」判定为可能被截断。
-            if(order.size()>0&&(declared>order.size()||order.size()<=20)){
-                try{
-                    JSONObject full=get(platform,"/api/v6/playlist/track/all?id="+id+"&limit="+limit+"&offset=0",session,4*1024*1024);
-                    JSONArray songs=full.optJSONArray("songs");
-                    if(songs!=null&&songs.length()>0){
-                        order.clear();
-                        for(int i=0;i<songs.length()&&i<limit;i++){
-                            JSONObject row=songs.optJSONObject(i);
-                            Library.Track t=track(platform,row);
-                            if(t!=null&&!order.contains(t.source)){loaded.put(t.source,t);order.add(t.source);}
-                        }
-                        Diagnostics.log("playlist","track/all 补全 "+order.size()+" 首（声明 "+declared+"）");
-                    }
-                }catch(Exception e){Diagnostics.log("playlist","track/all 兜底失败: "+e.getMessage());}
-            }
-            if(order.isEmpty())order.addAll(loaded.keySet());
-            for(String key:order)if(!loaded.containsKey(key))missing.add(key);
-            Diagnostics.log("playlist","缺详情 "+missing.size()+" / 顺序 "+order.size());
-            // 每 40 首一批，串行跑 200 首要往返 6 次；并发 3 路把歌单打开时间压到原来的三分之一。
-            java.util.List<java.util.concurrent.Future<JSONArray>> pending=new java.util.ArrayList<>();
-            for(int start=0;start<missing.size();start+=40){
-                final String ids="["+String.join(",",missing.subList(start,Math.min(missing.size(),start+40)))+"]";
-                final String sessionArg=session;
-                try{
-                    pending.add(DETAIL_POOL.submit(() -> get(platform,"/api/song/detail?ids="+enc(ids),sessionArg,4*1024*1024).optJSONArray("songs")));
-                }catch(RuntimeException e){
-                    Diagnostics.log("playlist","批次提交失败: "+e);
-                }
-            }
-            Diagnostics.log("playlist","已提交 "+pending.size()+" 批详情请求（缺 "+missing.size()+"）");
-            int failedBatches=0;
-            for(java.util.concurrent.Future<JSONArray> future:pending){
-                JSONArray batch=null;
-                // 某一批详情取不到不该让整个歌单失败：先记下来，能读多少显示多少。
-                try{batch=future.get();}
-                catch(java.util.concurrent.ExecutionException e){failedBatches++;
-                    Throwable cause=e.getCause();
-                    Diagnostics.log("playlist","详情批失败: "+(cause==null?e.toString():cause.getMessage()));
-                }
-                catch(InterruptedException e){Thread.currentThread().interrupt();break;}
-                if(batch==null)continue;
-                int added=0;for(int i=0;i<batch.length();i++){Library.Track t=track(platform,batch.optJSONObject(i));if(t!=null){loaded.put(t.source,t);added++;}}
-                Diagnostics.log("playlist","详情批 "+batch.length()+" 条 → 新增 "+added+"（累计 "+loaded.size()+"）");
-            }
-            if(failedBatches>0)Diagnostics.log("playlist","网易云歌单有 "+failedBatches+" 批详情失败，已用摘要兜底");
-            // 并发批失败通常是限流，改成串行补一次，能补多少补多少。
-            if(failedBatches>0){
-                for(int start=0;start<missing.size();start+=40){
-                    List<String> chunk=new ArrayList<>();
-                    for(int i=start;i<Math.min(missing.size(),start+40);i++){String key=missing.get(i);if(!loaded.containsKey(key))chunk.add(key);}
-                    if(chunk.isEmpty())continue;
-                    try{
-                        JSONArray batch2=get(platform,"/api/song/detail?ids="+enc("["+String.join(",",chunk)+"]"),session,4*1024*1024).optJSONArray("songs");
-                        if(batch2!=null)for(int i=0;i<batch2.length();i++){Library.Track t=track(platform,batch2.optJSONObject(i));if(t!=null)loaded.put(t.source,t);}
-                    }catch(Exception e){
-                        Diagnostics.log("playlist","详情串行补取失败: "+e.getMessage());
-                        break;
-                    }
-                }
-            }
-            // 详情补全失败的曲目，退回歌单自带的摘要行（通常也带歌名、歌手、封面）。
-            for(int i=0;summaries!=null&&i<summaries.length();i++){
-                Library.Track t=track(platform,summaries.optJSONObject(i));
-                if(t!=null&&!loaded.containsKey(t.source))loaded.put(t.source,t);
-            }
-            // 详情补全失败会只剩摘要那几条：用 track/all 再补一次，尽量凑齐。
-            if(!order.isEmpty()&&loaded.size()<order.size()){
-                try{
-                    JSONObject full=get(platform,"/api/v6/playlist/track/all?id="+id+"&limit="+limit+"&offset=0",session,4*1024*1024);
-                    JSONArray songs=full.optJSONArray("songs");
-                    if(songs!=null)for(int i=0;i<songs.length()&&i<limit;i++){
-                        Library.Track t=track(platform,songs.optJSONObject(i));
-                        if(t!=null)loaded.put(t.source,t);
-                    }
-                    Diagnostics.log("playlist","track/all 补齐后 "+loaded.size()+"/"+order.size());
-                }catch(Exception e){Diagnostics.log("playlist","track/all 补齐失败: "+e.getMessage());}
-            }
-            List<Library.Track> rows=new ArrayList<>();for(String key:order)if(loaded.containsKey(key))rows.add(loaded.get(key));
-            if(rows.isEmpty())throw new IOException("网易云没有返回可读取的曲目，请稍后重试。");
-            int total=Math.max(list.optInt("trackCount",0),all==null?loaded.size():all.length());
-            Diagnostics.log("playlist","载入 "+rows.size()+" 首 / 声明 "+total+" (摘要 "+(summaries==null?0:summaries.length())+" trackIds "+(all==null?0:all.length())+")");
-            if(rows.size()<=1){
-                String raw=response.toString();
-                Diagnostics.log("playlist","响应片段 "+(raw.length()>320?raw.substring(0,320)+"…":raw));
-            }
-            return new AudiusCatalog.Result(Library.label(list.optString("name"),"网易云歌单",100),rows,Math.max(0,total-rows.size())).withCover(list.optString("coverImgUrl"));
-        }
+        int limit=Math.max(1,Math.min(requested,MAX_BROWSE_TRACKS));
+        if(WY.equals(platform))return wyPlaylist(id,session,limit);
+        if(QQ.equals(platform))return QqMusic.detail(id,session,"",limit);
+        if(KW.equals(platform))return PlatformBrowse.kuwoPlaylist(id,limit);
+        if(KG.equals(platform))return KugouPlaylists.detail(id,limit);
+        if(!QS.equals(platform))throw new IOException("这个平台暂无可读取的公开歌单。");
         LinkedHashMap<String,Library.Track> rows=new LinkedHashMap<>();
         String cursor="", title="汽水歌单", cover="", sid=String.valueOf(System.currentTimeMillis());int total=0, omitted=0;
         for(int page=0;page<30&&rows.size()<limit;page++){
@@ -211,10 +129,76 @@ final class PlatformCatalog {
         }
         return new AudiusCatalog.Result(title,new ArrayList<>(rows.values()),Math.max(omitted,total-rows.size())).withCover(cover);
     }
+    private static AudiusCatalog.Result wyPlaylist(String id,String session,int limit)throws IOException,JSONException{
+        JSONObject list=get(WY,"/api/v6/playlist/detail?id="+id+"&n=1000&s=0",session,4*1024*1024).optJSONObject("playlist");
+        if(list==null)throw new IOException("网易云没有返回该歌单，可能是私密或已删除。");
+        JSONArray summaries=list.optJSONArray("tracks"), ids=list.optJSONArray("trackIds");
+        LinkedHashMap<String,Library.Track> loaded=new LinkedHashMap<>();
+        for(int i=0;summaries!=null&&i<summaries.length();i++){
+            Library.Track song=track(WY,summaries.optJSONObject(i));if(song!=null)loaded.put(song.source,song);
+        }
+        java.util.LinkedHashSet<String> order=new java.util.LinkedHashSet<>();
+        for(int i=0;ids!=null&&i<ids.length();i++){
+            JSONObject row=ids.optJSONObject(i);
+            String key=row==null?ids.optString(i):row.optString("id");
+            if(songId(key))order.add(key);
+        }
+        if(order.isEmpty())order.addAll(loaded.keySet());
+        int total=Math.max(list.optInt("trackCount",0),order.size());
+        List<String> requested=new ArrayList<>(order).subList(0,Math.min(limit,order.size()));
+        List<String> missing=new ArrayList<>();
+        for(String key:requested)if(!loaded.containsKey(key))missing.add(key);
+        List<java.util.concurrent.Future<LinkedHashMap<String,Library.Track>>> pending=new ArrayList<>();
+        for(int start=0;start<missing.size();start+=40){
+            List<String> batch=missing.subList(start,Math.min(missing.size(),start+40));
+            pending.add(DETAIL_POOL.submit(()->wySongBatch(batch,session)));
+        }
+        for(java.util.concurrent.Future<LinkedHashMap<String,Library.Track>> batch:pending){
+            try{loaded.putAll(batch.get());}
+            catch(java.util.concurrent.ExecutionException e){Diagnostics.log("playlist","曲目详情批次失败："+e.getCause().getClass().getSimpleName());}
+            catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("读取歌单已中断。",e);}
+        }
+        List<Library.Track> rows=new ArrayList<>();
+        for(String key:requested){Library.Track song=loaded.get(key);if(song!=null)rows.add(song);}
+        if(rows.isEmpty()&&total>0)throw new IOException("网易云没有返回可读取的曲目，请稍后重试。");
+        Diagnostics.log("playlist","网易云歌单 "+id+"：读取 "+rows.size()+" / "+total+" 首，补详情 "+missing.size()+" 首");
+        return new AudiusCatalog.Result(Library.label(list.optString("name"),"网易云歌单",100),rows,total-rows.size()).withCover(list.optString("coverImgUrl"));
+    }
+
+    private static LinkedHashMap<String,Library.Track> wySongBatch(List<String> ids,String session)throws JSONException{
+        LinkedHashMap<String,Library.Track> rows=new LinkedHashMap<>();
+        JSONArray request=new JSONArray();
+        for(String id:ids)request.put(new JSONObject().put("id",id));
+        try{
+            addWySongs(rows,ids,"/api/v3/song/detail?c="+enc(request.toString()),session);
+        }catch(Rejected denied){
+            Diagnostics.log("playlist","网易云拒绝读取这批曲目详情");return rows;
+        }catch(IOException | JSONException e){Diagnostics.log("playlist","曲目详情："+PublicHttps.message(e,"请求失败"));}
+        List<String> missing=new ArrayList<>();
+        for(String id:ids)if(!rows.containsKey(id))missing.add(id);
+        if(!missing.isEmpty())try{
+            // 只补已由歌单返回的 ID 的公开元数据；不向公开详情接口发送账号会话。
+            addWySongs(rows,missing,"/api/song/detail?ids="+enc("["+String.join(",",missing)+"]"),"");
+        }catch(IOException | JSONException e){Diagnostics.log("playlist","公开曲目详情："+PublicHttps.message(e,"请求失败"));}
+        return rows;
+    }
+
+    private static void addWySongs(LinkedHashMap<String,Library.Track> rows,List<String> ids,String route,String session)throws IOException,JSONException{
+        JSONObject response=get(WY,route,session,4*1024*1024);
+        int code=response.optInt("code",200);
+        if(code==301||code==401||code==403)throw new Rejected("平台拒绝读取曲目详情。");
+        JSONArray songs=response.optJSONArray("songs");
+        if(code!=200||songs==null)throw new IOException("网易云未返回曲目详情（业务码 "+code+"）。");
+        for(int i=0;i<songs.length();i++){
+            Library.Track song=track(WY,songs.optJSONObject(i));
+            if(song!=null&&ids.contains(song.source))rows.put(song.source,song);
+        }
+    }
+
     static String artUrl(String raw){
         try{return PublicHttps.parse(raw==null?"":raw.replaceFirst("^http://","https://"),null).toASCIIString();}catch(IOException e){return "";}
     }
-    private static String qsImage(JSONObject image){
+    static String qsImage(JSONObject image){
         JSONArray urls=image==null?null:image.optJSONArray("urls");if(urls==null||urls.length()==0)return "";
         String base=urls.optString(0),uri=image.optString("uri"),prefix=image.optString("template_prefix");
         if(base.endsWith("/")&&!uri.isEmpty()&&!prefix.isEmpty())return artUrl(base+uri+"~"+prefix+"-image.webp");
@@ -234,7 +218,7 @@ final class PlatformCatalog {
     private static final java.util.concurrent.ExecutorService DETAIL_POOL=java.util.concurrent.Executors.newFixedThreadPool(3);
     static AudiusCatalog.Result recommended(String platform,boolean daily)throws IOException,JSONException{
         if(WY.equals(platform))return detail(WY,daily?"3779629":"3778678","",30);
-        if(QS.equals(platform))return detail(QS,"7205556248284053541","",30);
+        if(PlatformBrowse.hasDiscovery(platform))return PlatformBrowse.recommend(platform);
         if("audius".equals(platform))return AudiusCatalog.fetch("trending","");
         throw new IOException("不是在线推荐来源。");
     }
@@ -246,12 +230,17 @@ final class PlatformCatalog {
     static boolean playableReference(Library.Track track){return track!=null&&WY.equals(track.kind);}
     static String playbackUrl(Library.Track track,String session)throws IOException,JSONException{return playbackUrl(track,session,320000);}
     static String playbackUrl(Library.Track track,String session,int br)throws IOException,JSONException{
+        Media media=wyMedia(track,session,br);
+        return media==null?"":media.url;
+    }
+    private static Media wyMedia(Library.Track track,String session,int br)throws IOException,JSONException{
         if(!playableReference(track)||!songId(track.source))throw new IOException("当前没有得到该平台的可播授权。");
-        JSONObject result=get(WY,"/api/song/enhance/player/url?ids="+enc("["+track.source+"]")+"&br="+Math.max(128000,br),session,256*1024);
+        JSONObject result=get(WY,"/api/song/enhance/player/url?ids="+enc("["+track.source+"]")+"&br="+br,session,256*1024);
         JSONArray list=result.optJSONArray("data");JSONObject row=list==null?null:list.optJSONObject(0);
-        if(row==null||row.optInt("code")!=200||!track.source.equals(row.optString("id"))||!row.isNull("freeTrialInfo"))return "";
+        if(row==null||row.optInt("code")!=200||!track.source.equals(row.optString("id"))||!row.isNull("freeTrialInfo"))return null;
         String uri=row.optString("url","").trim();
-        return approvedMedia(uri)?uri:"";
+        StreamQuality tier="flac".equalsIgnoreCase(row.optString("type"))?StreamQuality.FLAC:StreamQuality.fromBitrate(row.optInt("br"));
+        return approvedMedia(uri)?new Media(uri,MEDIA_HEADERS_WY,"",tier):null;
     }
     static boolean approvedMedia(String value){
         try{
@@ -262,7 +251,8 @@ final class PlatformCatalog {
                 &&(u.getPort()==-1||u.getPort()==443||u.getPort()==80)&&host!=null&&host.toLowerCase(Locale.ROOT).endsWith(".music.126.net");
         }catch(Exception e){return false;}
     }
-    static AudiusCatalog.Result search(String kind,String query)throws IOException,JSONException{
+    static AudiusCatalog.Result search(String kind,String query)throws IOException,JSONException{return search(kind,query,1);}
+    static AudiusCatalog.Result search(String kind,String query,int page)throws IOException,JSONException{
         if("wy-artist-tracks".equals(kind)){
             if(!songId(query))throw new IOException("歌手 ID 无效。");
             JSONObject r=get(WY,"/api/artist/"+query,"",4*1024*1024),info=r.optJSONObject("artist");
@@ -274,7 +264,7 @@ final class PlatformCatalog {
         int type=kind.equals("wy-artists")?100:kind.equals("wy-lists")?1000:1;
         String q=Library.label(query,"",100);
         if(q.isEmpty())throw new IOException("请输入搜索关键词。");
-        JSONObject wrapper=get(WY,"/api/search/get/web?s="+enc(q)+"&type="+type+"&limit=24&offset=0","",1024*1024);
+        JSONObject wrapper=get(WY,"/api/search/get/web?s="+enc(q)+"&type="+type+"&limit=24&offset="+((page-1)*24),"",1024*1024);
         JSONObject data=wrapper.optJSONObject("result");
         if(data==null){if(wrapper.optInt("code")==200)data=new JSONObject();else throw new IOException("网易云搜索暂不可用。");}
         JSONArray array=data.optJSONArray(type==100?"artists":type==1000?"playlists":"songs");
@@ -286,7 +276,9 @@ final class PlatformCatalog {
                 .put("artwork",artUrl(row.optString(type==100?"picUrl":"coverImgUrl"))).put("subtitle",type==100?"网易云歌手":"网易云 · "+row.optInt("trackCount",0)+" 首"));
         }
         if(type==1&&!tracks.isEmpty())enrichSongs(tracks);
-        return new AudiusCatalog.Result(q,tracks,0,entities);
+        int total=data.optInt(type==100?"artistCount":type==1000?"playlistCount":"songCount",0);
+        boolean more=(array!=null&&array.length()>0)&&page<30&&data.optBoolean("hasMore",total>page*24);
+        return new AudiusCatalog.Result(q,tracks,0,entities).withNext(more?page+1:0);
     }
     /** Search rows often carry no album art; one batched detail call fills artists, cover and duration. */
     private static void enrichSongs(List<Library.Track> tracks){
@@ -309,7 +301,7 @@ final class PlatformCatalog {
         LyricText(String original,String translation){this.original=original;this.translation=translation;}
     }
     static LyricText lyrics(Library.Track track,String session)throws IOException,JSONException{
-        if(!isReference(track)||!songId(track.source))return new LyricText("","");
+        if(track==null||!WY.equals(track.kind)&&!QS.equals(track.kind)||!songId(track.source))return new LyricText("","");
         boolean wy=WY.equals(track.kind);
         JSONObject r=get(track.kind,wy?"/api/song/lyric?id="+track.source+"&lv=1&kv=1&tv=-1":"/luna/h5/track_v2?track_id="+track.source+"&device_platform=web",session,2*1024*1024);
         JSONObject lyrics=r.optJSONObject(wy?"lrc":"lyric");
@@ -329,23 +321,34 @@ final class PlatformCatalog {
     static final String MEDIA_HEADERS_QS="{\"user-agent\":\""+MEDIA_UA+"\",\"referer\":\"https://music.douyin.com/\"}";
     static final class Media{
         final String url,headers,note;
-        Media(String url,String headers,String note){this.url=url;this.headers=headers;this.note=note;}
+        final StreamQuality tier;
+        Media(String url,String headers,String note,StreamQuality tier){this.url=url;this.headers=headers;this.note=note;this.tier=tier;}
+    }
+    static Media mediaForTier(Library.Track track,String session,StreamQuality tier)throws IOException,JSONException{
+        if(WY.equals(track.kind))return wyMedia(track,session,tier.kbps*1000);
+        if(QQ.equals(track.kind)&&tier==StreamQuality.STANDARD)return QqMusic.media(track.source,session);
+        return null;
     }
     static Media media(Library.Track track,String session)throws IOException,JSONException{return media(track,session,"auto");}
     /** Resolves one playable URL from the owning platform; never bypasses a paid entitlement. */
     static Media media(Library.Track track,String session,String quality)throws IOException,JSONException{
-        if(track==null||!songId(track.source))throw new IOException("曲目 ID 无效。");
+        if(track==null||!trackId(track.kind,track.source))throw new IOException("曲目 ID 无效。");
+        if(QQ.equals(track.kind))return QqMusic.media(track.source,session);
         if(WY.equals(track.kind)){
-            String url=playbackUrl(track,session,"standard".equals(quality)?128000:320000);
-            // 320k 没有授权时平台会返回空；退回 128k 往往仍可播（会员/版权差异）。
-            if(url.isEmpty()&&!"standard".equals(quality))url=playbackUrl(track,session,128000);
-            if(url.isEmpty())throw new IOException("原平台未返回可播放的完整版。可在账号页检查登录，或从曲目菜单打开原平台。");
-            return new Media(url,MEDIA_HEADERS_WY,"");
+            StreamQuality target=StreamQuality.target(quality);
+            Media found=wyMedia(track,session,target.kbps*1000);
+            if(found==null&&target!=StreamQuality.STANDARD)found=wyMedia(track,session,128000);
+            if(found==null)throw new IOException("原平台未返回可播放的完整版。可在账号页检查登录，或从曲目菜单打开原平台。");
+            return found;
         }
-        if(QS.equals(track.kind))return qishuiMedia(track,session,quality);
+        if(QS.equals(track.kind)){
+            List<Media> choices=qishuiChoices(track,session);
+            for(StreamQuality tier:StreamQuality.tiers(quality))for(Media media:choices)if(media.tier==tier)return media;
+            if(!choices.isEmpty())return choices.get(0);
+        }
         throw new IOException("该来源不能由平台接口播放。");
     }
-    private static Media qishuiMedia(Library.Track track,String session,String quality)throws IOException,JSONException{
+    static List<Media> qishuiChoices(Library.Track track,String session)throws IOException,JSONException{
         JSONObject response=get(QS,"/luna/h5/track_v2?track_id="+track.source+"&device_platform=web",session,2*1024*1024);
         JSONObject player=obj(response,"track_player");
         if(player==null)throw new IOException("汽水没有返回播放信息，该曲可能已下架或受地区限制。");
@@ -353,21 +356,21 @@ final class PlatformCatalog {
         try{model=new JSONObject(player.optString("video_model","{}"));}catch(JSONException e){throw new IOException("汽水播放信息格式异常。");}
         JSONArray list=model.optJSONArray("video_list");
         if(list==null||list.length()==0)throw new IOException("汽水没有提供可播放的音频地址。");
-        JSONObject best=null;int rate=-1;
-        boolean smallest="standard".equals(quality);
+        List<Media> choices=new ArrayList<>();
+        double clip=model.optDouble("video_duration",0);
+        boolean partial=clip>0&&track.duration>0&&clip*1000<track.duration-2000;
+        String note=partial?"该曲仅提供约 "+Math.round(clip)+" 秒试听，完整版需要平台会员。":"";
         for(int i=0;i<list.length();i++){
             JSONObject row=list.optJSONObject(i);if(row==null)continue;
             JSONObject meta=obj(row,"video_meta");
+            String codec=meta==null?"":meta.optString("format",meta.optString("codec"));
             int bitrate=meta==null?0:meta.optInt("bitrate",0);
             String candidate=row.optString("main_url","");
-            if(!publicMedia(candidate))continue;
-            boolean better=smallest?(bitrate>0&&(rate<0||bitrate<rate)):(bitrate>rate);
-            if(better){rate=bitrate;best=row;}
+            if(publicMedia(candidate))choices.add(new Media(candidate,MEDIA_HEADERS_QS,note,
+                "flac".equalsIgnoreCase(codec)?StreamQuality.FLAC:StreamQuality.fromBitrate(bitrate)));
         }
-        if(best==null)throw new IOException("汽水音频地址不在允许的公网范围。");
-        double clip=model.optDouble("video_duration",0);
-        boolean partial=clip>0&&track.duration>0&&clip*1000<track.duration-2000;
-        return new Media(best.optString("main_url"),MEDIA_HEADERS_QS,partial?"该曲仅提供约 "+Math.round(clip)+" 秒试听，完整版需要平台会员。":"");
+        if(choices.isEmpty())throw new IOException("汽水音频地址不在允许的公网范围。");
+        return choices;
     }
     /** Domain names are left to the player: a proxy/fake-IP resolver would otherwise look private. */
     static boolean publicMedia(String value){
@@ -396,7 +399,7 @@ final class PlatformCatalog {
         return result.toString().trim();
     }
     static JSONObject obj(JSONObject object,String key){return object==null?null:object.optJSONObject(key);}
-    private static Library.Track track(String platform,JSONObject row){
+    static Library.Track track(String platform,JSONObject row){
         if(row==null||!songId(row.optString("id")))return null;
         String title=Library.label(row.optString("name"),"",160);
         if(title.isEmpty())return null;
@@ -420,7 +423,7 @@ final class PlatformCatalog {
     static final class Rejected extends IOException{Rejected(String message){super(message);}}
     static String enc(String text)throws IOException{return URLEncoder.encode(text,"UTF-8");}
     static JSONObject get(String platform,String route,String session,int max)throws IOException,JSONException{
-        if(!valid(platform)||route==null||!route.startsWith("/api/")&&!route.startsWith("/luna/"))throw new IOException("平台请求类型无效。");
+        if(!accountPlatform(platform)||route==null||!route.startsWith("/api/")&&!route.startsWith("/luna/"))throw new IOException("平台请求类型无效。");
         URI uri=URI.create(site(platform)+route);
         HttpsURLConnection c=connection(uri,"application/json",session);
         try{

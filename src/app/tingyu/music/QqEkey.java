@@ -13,20 +13,9 @@ final class QqEkey {
 
     private QqEkey() {}
 
-    static boolean configured(Context context) {
+    private static boolean configured(Context context) {
         SharedPreferences p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return !p.getString("uin", "").isEmpty() && !p.getString("authst", "").isEmpty();
-    }
-
-    static void save(Context context, String uin, String authst) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("uin", uin == null ? "" : uin.trim())
-            .putString("authst", authst == null ? "" : authst.trim())
-            .apply();
-    }
-
-    static String uin(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("uin", "");
     }
 
     /**
@@ -62,7 +51,7 @@ final class QqEkey {
             java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
             headers.put("Content-Type", "application/json");
             headers.put("User-Agent", UA);
-            PublicHttps.Data got = PublicHttps.post(API, null, headers, payload.toString(), 256 * 1024, "application/json", true);
+            PublicHttps.Data got = PublicHttps.post(API, null, headers, payload.toString(), 256 * 1024, "application/json", false);
             JSONObject body = new JSONObject(got.utf8());
             JSONObject data = body.optJSONObject("req_1") == null ? null : body.optJSONObject("req_1").optJSONObject("data");
             JSONArray info = data == null ? null : data.optJSONArray("midurlinfo");

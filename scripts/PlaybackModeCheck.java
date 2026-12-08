@@ -37,6 +37,12 @@ class PlaybackModeCheck {
             check(PlatformCatalog.timeLyrics("[1067,430]<0,200,0>測<200,230,0>試").equals("[00:01.067]測試"),"KRC 转标准行字幕");
             check(PlatformAccounts.filterSession("qishui","sessionid=fake-fixture; unrelated=discard").equals("sessionid=fake-fixture"),"会话只按平台白名单转发");
             try {PlatformAccounts.filterSession("netease","sessionid=fake-fixture");throw new AssertionError("跨平台会话未拒绝");}catch(java.io.IOException expected){}
+            check(PlatformAccounts.filterSession("qq","uin=o00123; qm_keyst=fixture; sessionid=blocked").equals("uin=o00123; qm_keyst=fixture"),"QQ cookies stay scoped");
+            check(QqMusic.userId("uin=o00123").equals("123"),"QQ web user ID normalized");
+            check(!PlatformAccounts.hasSession("qq","uin=123; sessionid=other"),"QQ number alone is not login");
+            check(PlatformAccounts.loginHost("qq","graph.qq.com")&&!PlatformAccounts.loginHost("qq","graph.qq.com.evil.example"),"official QQ login navigation only");
+            check(PlatformCatalog.idInLink(java.net.URI.create("https://y.qq.com/n/ryqq_v2/playlist/7843129912")).equals("7843129912"),"QQ playlist route");
+            check(PlatformCatalog.trackId("qq","002aUAVO1yYq5g")&&!PlatformCatalog.trackId("qq","1234"),"QQ native track ID");
         } catch(java.io.IOException e){throw new AssertionError(e);}
         check(SourcePlugins.detectProtocol("const { EVENT_NAMES, request, env } = globalThis.lx;").equals("lx"),"LX global destructuring auto-detected");
         check(SourcePlugins.detectProtocol("module.exports = {search(){}};").equals("musicfree"),"MusicFree remains recognized");

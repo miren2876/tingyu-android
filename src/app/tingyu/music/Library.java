@@ -84,7 +84,7 @@ final class Library {
             for (int i = 0; i < saved.length(); i++) {
                 JSONObject row = saved.getJSONObject(i);
                 String id = row.getString("id"), kind = row.getString("kind"), source = row.getString("source");
-                if (!id.matches("[0-9a-f]{32}") || !(kind.equals("file") || kind.equals("url") || kind.equals("media") || (kind.equals("audius") && AudiusCatalog.validId(source)) || (PlatformCatalog.valid(kind)&&PlatformCatalog.songId(source)))) continue;
+                if (!id.matches("[0-9a-f]{32}") || !(kind.equals("file") || kind.equals("url") || kind.equals("media") || (kind.equals("audius") && AudiusCatalog.validId(source)) || (PlatformCatalog.valid(kind)&&PlatformCatalog.trackId(kind,source)))) continue;
                 tracks.put(id, new Track(id, row.getString("title"), row.getString("artist"), kind, source,
                     Math.max(0, row.optInt("duration")), cover(id), row.optString("artwork","")));
             }
@@ -110,6 +110,12 @@ final class Library {
     synchronized int size() { return tracks.size(); }
     synchronized String sampleIds(int n){StringBuilder b=new StringBuilder();int i=0;for(String key:tracks.keySet()){if(i++>=n)break;if(b.length()>0)b.append(',');b.append(key);}return b.toString();}
     synchronized Track find(String id) { Track known=tracks.get(id); return known==null?staged.get(id):known; }
+    synchronized java.util.List<Track> knownTracks(String kind) {
+        LinkedHashMap<String,Track> known=new LinkedHashMap<>();
+        for(Track t:tracks.values())if(kind.equals(t.kind))known.put(t.source,t);
+        for(Track t:staged.values())if(kind.equals(t.kind))known.putIfAbsent(t.source,t);
+        return new java.util.ArrayList<>(known.values());
+    }
     synchronized String listJson() {
         boolean authorized = hasAudioPermission();
         JSONArray result = new JSONArray();

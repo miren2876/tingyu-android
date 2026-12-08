@@ -60,14 +60,15 @@
       const playlists = list(data.playlists).filter(item => item && validId(item.id) && text(item.title, 32)).slice(0, 150);
       const lyrics = Object.create(null), translations = Object.create(null), manual = Object.create(null);
       for (const [id,value] of Object.entries(data.translations||{}))if(validId(id)&&typeof value==='string')translations[id]=value.slice(0,90000);
-      const source=(value,fallback)=>['local','netease','qishui','audius'].includes(value)?value:fallback;
+      const source=(value,fallback)=>['local','netease','qq','kuwo','kugou','qishui','audius'].includes(value)?value:fallback;
       for (const [id, value] of Object.entries(data.lyrics || {})) if (validId(id) && typeof value === 'string') lyrics[id] = value.slice(0, 90000);
       for (const [id, ids] of Object.entries(data.manual || {}).slice(0, 160)) if (validId(id) && Array.isArray(ids)) manual[id] = uniq(ids.filter(validId)).slice(0, 2000);
       return compact({ liked: uniq(list(data.liked).filter(validId)), playlists: playlists.map(p => ({id:p.id,title:text(p.title,32),tracks:uniq(list(p.tracks).filter(validId))})),
         hiddenLocal: uniq(list(data.hiddenLocal).filter(validId)), saved: data.saved === true, wifiOnly: data.wifiOnly !== false,
         lyrics, translations, showTranslation:data.showTranslation!==false, dailySource:source(data.dailySource,'local'), discoverSource:source(data.discoverSource,'audius'), manual, recent: uniq(list(data.recent).filter(validId)).slice(0, 60),
         searchHistory:uniq(list(data.searchHistory).map(word=>text(word,100)).filter(Boolean)).slice(0,12), lyricAuto:data.lyricAuto===true,
-        platformLists:Object.fromEntries(['netease','qishui'].map(platform=>[platform,
+        qqPlaylistOwner:typeof data.qqPlaylistOwner==='string'&&/^[a-f0-9-]{36}$/.test(data.qqPlaylistOwner)?data.qqPlaylistOwner:'',
+         platformLists:Object.fromEntries(['netease','qq','qishui'].map(platform=>[platform,
           list(data.platformLists?.[platform]).filter(row=>row&&typeof row.id==='string'&&/^[0-9]{1,22}$/.test(row.id)).slice(0,200)
             .map(row=>({id:row.id,title:text(row.title,100)||'未命名歌单',count:Math.max(0,Number(row.count)||0),cover:typeof row.cover==='string'?row.cover.slice(0,300):'',stamp:typeof row.stamp==='string'?row.stamp.slice(0,40):''}))])) }, keep);
     } catch { return state('{}'); }

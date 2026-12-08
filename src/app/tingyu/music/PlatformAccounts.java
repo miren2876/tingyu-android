@@ -54,8 +54,8 @@ final class PlatformAccounts {
     private void send(String key,Object data){if(!closed)event.accept(key,String.valueOf(data));}
     private static String empty(String s){return s==null?"":s;}
     static String filterSession(String platform,String value)throws IOException{
-        if(!PlatformCatalog.valid(platform)||value==null||value.length()>16000||value.indexOf('\r')>=0||value.indexOf('\n')>=0)throw new IOException("不是有效的平台会话格式。");
-        String allow=platform.equals(PlatformCatalog.WY)?"MUSIC_U|__csrf|NMTID":"sessionid|sessionid_ss|sid_tt|sid_guard|uid_tt|uid_tt_ss|passport_csrf_token|passport_csrf_token_default|ttwid";
+        if(!PlatformCatalog.accountPlatform(platform)||value==null||value.length()>16000||value.indexOf('\r')>=0||value.indexOf('\n')>=0)throw new IOException("不是有效的平台会话格式。");
+        String allow=PlatformCatalog.WY.equals(platform)?"MUSIC_U|__csrf|NMTID":PlatformCatalog.QQ.equals(platform)?"uin|qqmusic_uin|qm_keyst|qqmusic_key|tmeLoginType":"sessionid|sessionid_ss|sid_tt|sid_guard|uid_tt|uid_tt_ss|passport_csrf_token|passport_csrf_token_default|ttwid|odin_tt|ssid_ucp_v1|session_tlb_tag";
         Map<String,String> kept=new LinkedHashMap<>();
         for(String pair:value.trim().replaceFirst("(?i)^Cookie:\\s*","").split(";")){
             int eq=pair.indexOf('=');if(eq<1)continue;
@@ -63,12 +63,13 @@ final class PlatformAccounts {
             if(key.matches(allow)&&val.matches("[!-~]{1,4096}"))kept.put(key,val);
         }
         boolean present=platform.equals(PlatformCatalog.WY)?kept.containsKey("MUSIC_U"):kept.containsKey("sessionid")||kept.containsKey("sessionid_ss")||kept.containsKey("sid_tt");
-        if(!present)throw new IOException("没有找到此平台的已登录会话。请先在平台登录。");
         StringBuilder out=new StringBuilder();
         for(Map.Entry<String,String> kv:kept.entrySet()){
             if(out.length()>0)out.append("; ");out.append(kv.getKey()).append('=').append(kv.getValue());
         }
-        return out.toString();
+        String filtered=out.toString();
+        if(PlatformCatalog.QQ.equals(platform)?!QqMusic.hasSession(filtered):!present)throw new IOException("没有找到此平台的已登录会话。请先在平台登录。");
+        return filtered;
     }
     private static SecretKey key(boolean create)throws Exception{
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
@@ -86,9 +87,14 @@ final class PlatformAccounts {
         String record=Base64.encodeToString(aes.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(aes.doFinal(cookie.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
         if(!prefs.edit().putString(platform,record).commit())throw new IOException("保存平台会话失败。");
     }
-    private String session(String platform)throws Exception{return decodeSession(prefs,platform);}
+    private static final String QQ_MOBILE="qq:mobile";
+    private static String storageKey(SharedPreferences prefs,String platform){
+        return PlatformCatalog.QQ.equals(platform)&&prefs.contains(QQ_MOBILE)?QQ_MOBILE:platform;
+    }
+    private String session(String platform)throws Exception{return decodeSession(prefs,storageKey(prefs,platform));}
     static String availableSession(Context context,String platform){
-        try{return decodeSession(context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE),platform);}catch(Exception e){return "";}
+        SharedPreferences prefs=context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE);
+        try{return decodeSession(prefs,storageKey(prefs,platform));}catch(Exception e){return "";}
     }
     /** The stored session is missing, unreadable or refused: the only ground for dropping verified state. */
     private static final class SessionGone extends IOException{SessionGone(String message){super(message);}}
@@ -97,7 +103,7 @@ final class PlatformAccounts {
         return e instanceof SessionGone||e instanceof PlatformCatalog.Rejected;
     }
     private static String decodeSession(SharedPreferences prefs,String platform)throws Exception{
-        if(!PlatformCatalog.valid(platform))throw new IOException("无效平台。");
+        if(!PlatformCatalog.accountPlatform(platform)&&!QQ_MOBILE.equals(platform))throw new IOException("无效平台。");
         String encrypted=prefs.getString(platform,"");
         if(encrypted.isEmpty())throw new SessionGone("请先验证这个平台的账号。");
         String[] parts=encrypted.split(":",2);
@@ -107,17 +113,33 @@ final class PlatformAccounts {
         aes.updateAAD(platform.getBytes(StandardCharsets.UTF_8));
         return new String(aes.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
     }
+    private static final String[] PLATFORMS={PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS};
+    private boolean restored;
     String state(){
         JSONObject result=new JSONObject();
-        for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QS})try{
+        for(String platform:PLATFORMS)try{
             JSONObject active;synchronized(verified){active=verified.get(platform);}
-            JSONObject row=new JSONObject().put("stored",prefs.contains(platform)).put("connected",active!=null);
-            if(active!=null)row.put("nickname",active.optString("nickname"));
+            String key=storageKey(prefs,platform);
+            JSONObject row=new JSONObject().put("stored",prefs.contains(key)).put("connected",active!=null)
+                .put("audience",QQ_MOBILE.equals(key)?"mobile":PlatformCatalog.QQ.equals(platform)?"web":PlatformCatalog.QS.equals(platform)?"desktop":"netease");
+            if(active!=null){
+                row.put("nickname",active.optString("nickname"));
+                if(PlatformCatalog.QQ.equals(platform))row.put("accountKey",java.util.UUID.nameUUIDFromBytes((platform+":"+active.optString("id")).getBytes(StandardCharsets.UTF_8)).toString());
+            }
             result.put(platform,row);
         }catch(Exception ignored){}
         return result.toString();
     }
+    void restore(){
+        IO.execute(()->{
+            if(closed||restored)return;
+            restored=true;
+            for(String platform:PLATFORMS)if(prefs.contains(storageKey(prefs,platform)))try{verifiedNow(platform,validate(platform,session(platform)));}
+            catch(Exception e){if(sessionGone(e))invalidate(platform);}
+        });
+    }
     private JSONObject validate(String platform,String value)throws Exception{
+        if(PlatformCatalog.QQ.equals(platform))return QqMusic.profile(value);
         String path=platform.equals(PlatformCatalog.WY)?"/api/nuser/account/get":"/luna/pc/me";
         JSONObject data=PlatformCatalog.get(platform,path,value,512*1024);
         JSONObject profile=data.optJSONObject(platform.equals(PlatformCatalog.WY)?"profile":"my_info");
@@ -129,7 +151,7 @@ final class PlatformAccounts {
     private void verifiedNow(String platform,JSONObject profile){synchronized(verified){verified.put(platform,profile);}send("account-state",state());}
     private void invalidate(String platform){synchronized(verified){verified.remove(platform);}send("account-state",state());}
     void refresh(String platform){
-        if(!PlatformCatalog.valid(platform))return;
+        if(!PlatformCatalog.accountPlatform(platform))return;
         IO.execute(()->{
             if(closed)return;
             try{verifiedNow(platform,validate(platform,session(platform)));}
@@ -143,19 +165,23 @@ final class PlatformAccounts {
         });
     }
     void disconnect(String platform){
-        if(!PlatformCatalog.valid(platform))return;
-        IO.execute(()->{if(prefs.edit().remove(platform).commit()){invalidate(platform);send("account-notice","已断开听屿与该账号的关联。");}
+        if(!PlatformCatalog.accountPlatform(platform))return;
+        IO.execute(()->{SharedPreferences.Editor change=prefs.edit().remove(platform);if(PlatformCatalog.QQ.equals(platform))change.remove(QQ_MOBILE);
+            if(change.commit()){invalidate(platform);send("account-notice","已断开听屿与该账号的关联。");}
             else send("account-error","无法保存断开状态。");});
     }
     private void associate(String platform,String raw,Runnable success){associateResult(platform,raw,ok->{if(ok)success.run();});}
-    private void associateResult(String platform,String raw,java.util.function.Consumer<Boolean> done){
+    private void associateResult(String platform,String raw,java.util.function.Consumer<Boolean> done){associateResult(platform,platform,raw,()->true,done);}
+    private void associateResult(String platform,String key,String raw,java.util.function.BooleanSupplier active,java.util.function.Consumer<Boolean> done){
         IO.execute(()->{
-            if(closed)return;
+            if(closed||!active.getAsBoolean())return;
             try{
-                String value=filterSession(platform,raw);JSONObject profile=validate(platform,value);store(platform,value);verifiedNow(platform,profile);
+                String value=filterSession(platform,raw);JSONObject profile=validate(platform,value);
+                if(closed||!active.getAsBoolean())return;
+                store(key,value);verifiedNow(platform,profile);
                 activity.runOnUiThread(()->{if(!closed){done.accept(true);Toast.makeText(activity,"平台已确认登录",Toast.LENGTH_SHORT).show();}});
             }catch(Exception e){
-                if(closed)return;
+                if(closed||!active.getAsBoolean())return;
                 // A timeout never proves the pasted/QR session is bad, so the wording says which it was.
                 final boolean gone=sessionGone(e);
                 activity.runOnUiThread(()->{if(!closed){done.accept(false);Toast.makeText(activity,
@@ -165,11 +191,17 @@ final class PlatformAccounts {
         });
     }
     void begin(String platform,boolean website){
-        if(!PlatformCatalog.valid(platform))return;
+        if(!PlatformCatalog.accountPlatform(platform))return;
+        if(PlatformCatalog.QS.equals(platform)){send("account-error","汽水车载授权尚未接通，不使用桌面登录替代。");return;}
         activity.runOnUiThread(()->{
-            if(closed||activity.isFinishing())return;
-            if(website&&platform.equals(PlatformCatalog.WY))nativeDialog=NeteaseLogin.show(activity,(cookie,done)->associateResult(platform,cookie,done),this::openWebsite);
-            else importLocal(platform);
+            if(closed||activity.isFinishing()||nativeDialog!=null&&nativeDialog.isShowing())return;
+            if(PlatformCatalog.QQ.equals(platform)){
+                if(website)nativeDialog=QqMobileLogin.show(activity,(cookie,active,done)->associateResult(platform,QQ_MOBILE,cookie,active,done));
+                return;
+            }
+            if(!website){importLocal(platform);return;}
+            BiConsumer<String,java.util.function.Consumer<Boolean>> confirm=(cookie,done)->associateResult(platform,cookie,done);
+            nativeDialog=NeteaseLogin.show(activity,confirm,()->openWebsite(platform));
         });
     }
     private void importLocal(String platform){
@@ -190,44 +222,57 @@ final class PlatformAccounts {
         box.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String raw=field.getText().toString();field.setText("");associate(platform,raw,box::dismiss);});
         box.setOnDismissListener(d->{field.setText("");nativeDialog=null;});
     }
-    private void openWebsite(){
+    static boolean loginHost(String platform,String host){
+        if(host==null)return false;
+        if(PlatformCatalog.QQ.equals(platform))return host.matches("(?i)y\\.qq\\.com|graph\\.qq\\.com|open\\.weixin\\.qq\\.com|(?:[a-z0-9-]+\\.)*ptlogin2?\\.qq\\.com");
+        return PlatformCatalog.WY.equals(platform)&&host.matches("(?i)(?:[a-z0-9-]+\\.)*(?:163|126|127)\\.(?:com|net)");
+    }
+    private void openWebsite(String platform){
+        boolean qq=PlatformCatalog.QQ.equals(platform);
+        String address=qq?QqMusic.LOGIN:PlatformCatalog.WY_SITE+"/login";
         Dialog box=new Dialog(activity,android.R.style.Theme_Material_Light_NoActionBar);nativeDialog=box;
         LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(Color.WHITE);
-        LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证网易云登录");bar.addView(close);bar.addView(verify);layout.addView(bar);
+        LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证登录");bar.addView(close);bar.addView(verify);layout.addView(bar);
         WebView login=new WebView(activity);WebSettings s=login.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setSupportMultipleWindows(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setSupportZoom(false);s.setBuiltInZoomControls(false);s.setDisplayZoomControls(false);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(login,true);
+        if(qq){s.setUserAgentString(QqMusic.BROWSER_UA);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setSupportZoom(true);s.setBuiltInZoomControls(true);}
+        else s.setSupportZoom(false);
+        s.setDisplayZoomControls(false);
+        CookieManager webCookies=CookieManager.getInstance();webCookies.setAcceptThirdPartyCookies(login,true);
         login.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest request){
-                android.net.Uri u=request.getUrl();String host=u.getHost();
-                // The login form posts through passport/id iframes, so the whole first-party网易 domain set stays inside this WebView.
-                return !"https".equals(u.getScheme())||u.getUserInfo()!=null||(request.isForMainFrame()&&(host==null||!host.matches("(?i)(?:[a-z0-9-]+\\.)*(?:163|126|127)\\.(?:com|net)")));
+                android.net.Uri u=request.getUrl();
+                return !"https".equals(u.getScheme())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443)
+                    ||(request.isForMainFrame()&&!loginHost(platform,u.getHost()));
             }
         });
+        // No JavaScript interface is installed on a third-party login page.
         layout.addView(login,new LinearLayout.LayoutParams(-1,0,1));box.setContentView(layout);box.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        box.setOnDismissListener(d->{login.stopLoading();login.destroy();nativeDialog=null;});
+        box.setOnDismissListener(d->{login.stopLoading();login.destroy();if(nativeDialog==box)nativeDialog=null;});
         close.setOnClickListener(v->box.dismiss());
-        // Opening the login page is not a login: only a MUSIC_U session cookie counts as success.
         verify.setOnClickListener(v->{
-            String cookie=empty(CookieManager.getInstance().getCookie(PlatformCatalog.WY_SITE));
-            if(!hasSession(PlatformCatalog.WY,cookie)){
-                Toast.makeText(activity,"网页里还没完成登录。请先在登录页扫码或输入账号登录，再点「验证网易云登录」。",Toast.LENGTH_LONG).show();
-                return;
+            String cookie=empty(webCookies.getCookie(address));
+            if(!hasSession(platform,cookie)){
+                Toast.makeText(activity,"请先在平台网页完成登录，再点「验证登录」。",Toast.LENGTH_LONG).show();return;
             }
-            associate(PlatformCatalog.WY,cookie,box::dismiss);
+            verify.setEnabled(false);
+            associateResult(platform,cookie,ok->{if(ok)box.dismiss();else if(box.isShowing())verify.setEnabled(true);});
         });
-        box.show();login.loadUrl(PlatformCatalog.WY_SITE+"/login");
+        box.show();login.loadUrl(address);
     }
     /** True only when the platform's own allow-list finds its session cookie (网易云: MUSIC_U). */
     static boolean hasSession(String platform,String cookies){
         try{filterSession(platform,cookies);return true;}catch(IOException e){return false;}
     }
     void playlists(String platform,int request){
-        if(!PlatformCatalog.valid(platform))return;
+        if(!PlatformCatalog.accountPlatform(platform))return;
         IO.execute(()->{
             if(closed)return;
             try{
                 String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+                if(PlatformCatalog.QQ.equals(platform)){
+                    JSONArray output=QqMusic.playlists(value,profile);
+                    send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));return;
+                }
                 boolean wy=platform.equals(PlatformCatalog.WY);
                 JSONObject response=PlatformCatalog.get(platform,wy?"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0":"/luna/pc/me/playlist?cursor=0&count=50",value,2*1024*1024);
                 JSONArray entries=response.optJSONArray(wy?"playlist":"playlists");
@@ -251,8 +296,9 @@ final class PlatformAccounts {
             }
         });
     }
-    AudiusCatalog.Result detail(String platform,String id)throws Exception{
+    AudiusCatalog.Result detail(String platform,String id,int limit)throws Exception{
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
-        return PlatformCatalog.detail(platform,id,value);
+        if(PlatformCatalog.QQ.equals(platform))return QqMusic.detail(id,value,profile.optString("encryptedId"),limit);
+        return PlatformCatalog.detail(platform,id,value,limit);
     }
 }

@@ -174,13 +174,27 @@ final class PublicHttps {
         return get(address, allow, headers, max, accept, false);
     }
     static Data get(String address, Set<String> allow, java.util.Map<String,String> headers, int max, String accept, boolean lenient) throws IOException {
+        return get(address,allow,headers,max,accept,lenient,9000,12000,-1);
+    }
+    static Data quickGet(String address,java.util.Map<String,String> headers,int max)throws IOException{
+        return get(address,null,headers,max,"application/json, text/plain, */*",false,2400,3000,-1);
+    }
+    static Data mediaPrefix(String address,java.util.Map<String,String> headers,int offset,int max)throws IOException{
+        return get(address,null,headers,max,"audio/*, */*",false,2200,2600,offset);
+    }
+    private static Data get(String address,Set<String> allow,java.util.Map<String,String> headers,int max,String accept,boolean lenient,int connect,int read,int offset)throws IOException{
+        boolean prefix=offset>=0;
         for (int hop=0;hop<3;hop++) {
             URI uri = checked(address,allow);
             HttpURLConnection conn = (HttpURLConnection)uri.toURL().openConnection();
             if(lenient&&conn instanceof javax.net.ssl.HttpsURLConnection)relaxTls((javax.net.ssl.HttpsURLConnection)conn);
             conn.setUseCaches(false); conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(9000); conn.setReadTimeout(12000);
+            conn.setConnectTimeout(connect); conn.setReadTimeout(read);
             conn.setRequestProperty("Accept",accept); conn.setRequestProperty("User-Agent",BROWSER_UA);
+            if(prefix){
+                conn.setRequestProperty("Range","bytes="+offset+"-"+(offset+max-1));
+                conn.setRequestProperty("Accept-Encoding","identity");
+            }
             // 脚本自己设的 UA/Referer/鉴权头必须带出去：取链接口几乎都是 GET，少了它们服务端直接拒绝。
             if (headers != null) for (java.util.Map.Entry<String,String> entry : headers.entrySet()) {
                 String value = entry.getValue();
@@ -195,6 +209,15 @@ final class PublicHttps {
                     address = uri.resolve(next).toString(); continue;
                 }
                 if (status < 200 || status >= 300) throw new IOException("服务器返回 HTTP " + status + "。");
+                if(prefix){
+                    String range=conn.getHeaderField("Content-Range");
+                    if(offset>0&&(status!=206||range==null||!range.startsWith("bytes "+offset+"-")))throw new IOException("媒体不支持该范围。");
+                    try(InputStream in=conn.getInputStream()){
+                        byte[] data=new byte[max];int size=0;
+                        while(size<max){int n=in.read(data,size,max-size);if(n<0)break;size+=n;}
+                        return new Data(uri,conn.getContentType(),status,java.util.Arrays.copyOf(data,size));
+                    }
+                }
                 if (conn.getContentLengthLong() > max) throw new IOException("来源返回的内容太大。");
                 try(InputStream in=conn.getInputStream()) { return new Data(uri,conn.getContentType(),status,LyricsLookup.readBounded(in,max)); }
             } finally { conn.disconnect(); }

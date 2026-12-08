@@ -30,6 +30,10 @@ function execute(mode,op,code,args={},capture=null) {
   assert.equal((await execute('lx','play',lx,{provider:'demo',item:{id:'song'}})).value.url,'https://media.example.com/demo.mp3');
   assert.equal((await execute('lx','lyric',lx,{provider:'demo',item:{id:'song'}})).value.text,'[00:01]样例');
   assert.match((await execute('lx','play',lx,{provider:'other',item:{}})).error,/不支持所选平台/);
+  const tiers=`lx.on('request',({source,info})=>{if(source==='first'&&info.type==='flac')throw Error('no lossless');return 'https://media.example.com/'+source+'-'+info.type+'.mp3';});lx.send('inited',{sources:{first:{actions:['musicUrl'],qualitys:['flac','128k']},second:{actions:['musicUrl'],qualitys:['flac']}}});`;
+  const strict=await execute('lx','play',tiers,{provider:'first',fallback:['second'],quality:'flac',item:{},exact:true});
+  assert.match(strict.error,/no lossless/,'strict worker must neither downgrade nor switch provider');
+  assert.equal((await execute('lx','play',tiers,{provider:'first',quality:'flac',item:{}})).value.url,'https://media.example.com/first-128k.mp3','existing checks still allow legacy fallback');
   assert.match((await execute('musicfree','inspect',"require('child_process')")).error,/暂不支持/);
   assert.equal((await execute('json','inspect','module.exports = {"format":"tingyu-sources-v1","tracks":[{"title":"测试","url":"https://media.example.com/s.mp3"}]}')).value.tracks.length,1);
   assert.ok((await execute('json','inspect','module.exports = (() => { throw Error("must not run") })()')).error);

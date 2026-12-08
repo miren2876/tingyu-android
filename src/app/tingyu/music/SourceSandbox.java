@@ -37,7 +37,8 @@ final class SourceSandbox {
         final String jobTag=tag==null?"":tag;
         main.post(()->{
             if(active!=null) { done.accept(error("音源脚本正在处理上一个操作。")); return; }
-            Job job=new Job(jobTag,input.toString(),allow,done);
+            JSONObject args=input.optJSONObject("args");
+            Job job=new Job(jobTag,input.toString(),allow,done,PLAY.equals(jobTag)&&args!=null&&args.optBoolean("exact"));
             active=job;
             try { job.open(); } catch(RuntimeException e) { job.finish(error("无法启动音源隔离环境。")); }
         });
@@ -59,9 +60,10 @@ final class SourceSandbox {
     static JSONObject cancelled() { JSONObject row=new JSONObject();try{row.put("cancelled",true).put("error","已取消这个音源操作。");}catch(org.json.JSONException impossible){}return row; }
     private final class Job {
         final String tag,input; final Set<String> allowed; final Consumer<JSONObject> done;
+        final boolean strictPlayback;
         final Runnable timeout=()->finish(error("音源脚本超时，请检查网络或脚本兼容性。"));
         WebView web; WebMessagePort port; int requests;
-        Job(String tag,String input,Set<String> allowed,Consumer<JSONObject> done) { this.tag=tag;this.input=input; this.allowed=allowed; this.done=done; }
+        Job(String tag,String input,Set<String> allowed,Consumer<JSONObject> done,boolean strictPlayback) { this.tag=tag;this.input=input; this.allowed=allowed; this.done=done;this.strictPlayback=strictPlayback; }
         void open() {
             web=new WebView(context);
             WebSettings settings=web.getSettings();
@@ -91,8 +93,7 @@ final class SourceSandbox {
                     }catch(RuntimeException e){finish(error("无法连接音源隔离环境。"));}
                 }
             });
-            // 脚本启动会并行探测多个域名（令牌本身就要 2–3 秒），14.5 秒会把取链截断。
-            main.postDelayed(timeout,30000);
+            main.postDelayed(timeout,strictPlayback?9000:30000);
             web.loadUrl(ORIGIN+"/index.html");
         }
         void receive(String data){

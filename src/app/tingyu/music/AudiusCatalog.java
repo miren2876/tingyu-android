@@ -39,10 +39,12 @@ final class AudiusCatalog {
         final int skipped;
         final JSONArray entities;
         final String cover;
-        Result(String title,List<Library.Track> tracks,int skipped){this(title,tracks,skipped,new JSONArray(),"");}
-        Result(String title,List<Library.Track> tracks,int skipped,JSONArray entities){this(title,tracks,skipped,entities,"");}
-        private Result(String title,List<Library.Track> tracks,int skipped,JSONArray entities,String cover){this.title=title;this.tracks=tracks;this.skipped=skipped;this.entities=entities;this.cover=cover;}
-        Result withCover(String value){return new Result(title,tracks,skipped,entities,PlatformCatalog.artUrl(value));}
+        final int nextPage;
+        Result(String title,List<Library.Track> tracks,int skipped){this(title,tracks,skipped,new JSONArray(),"",0);}
+        Result(String title,List<Library.Track> tracks,int skipped,JSONArray entities){this(title,tracks,skipped,entities,"",0);}
+        private Result(String title,List<Library.Track> tracks,int skipped,JSONArray entities,String cover,int nextPage){this.title=title;this.tracks=tracks;this.skipped=skipped;this.entities=entities;this.cover=cover;this.nextPage=nextPage;}
+        Result withCover(String value){return new Result(title,tracks,skipped,entities,PlatformCatalog.artUrl(value),nextPage);}
+        Result withNext(int value){return new Result(title,tracks,skipped,entities,cover,value);}
     }
     static Result fetch(String kind, String value) throws IOException, JSONException {
         if ("trending".equals(kind)) return tracks("Audius 热门", get("tracks/trending?time=week&limit=20&" + APP).getJSONArray("data"), 20);

@@ -104,7 +104,7 @@ small,.small { font-size: var(--text-xs); }
 .hot-row p { color: var(--color-muted); font-size: var(--text-xs); }
 .hot-row .hot-tag { color: var(--color-accent); background: #fff0e9; font-size: var(--text-xs); border-radius: 6px; padding: 1px 5px; }
 .result-tabs { display: flex; gap: var(--space-6); margin: 0 0 var(--space-4); }
-.result-tabs a { font-size: var(--text-sm); min-width: 44px; min-height: 44px; justify-content: center; display: flex; align-items: center; color: var(--color-muted); position: relative; }
+.result-tabs a, .result-tabs button { font-size: var(--text-sm); min-width: 44px; min-height: 44px; justify-content: center; display: flex; align-items: center; color: var(--color-muted); position: relative; }
 .result-tabs .selected { color: var(--color-text); font-weight: 600; }
 .result-tabs .selected::after { content: ''; position: absolute; bottom: 3px; height: 3px; width: 20px; background: var(--color-primary); left: calc(50% - 10px); border-radius: 3px; }
 .search-results { display: none; }

@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
     private volatile Library.ScanBatch scanBatch;
     private static final int TEXT_LIMIT = 512 * 1024;
     private static final ExecutorService FILES = Executors.newSingleThreadExecutor();
-    private static final ExecutorService ONLINE = Executors.newSingleThreadExecutor();
+    private static final ExecutorService ONLINE = Executors.newFixedThreadPool(3);
     private final java.util.LinkedHashMap<String, Library.Track> onlineCandidates = new java.util.LinkedHashMap<>();
     private WebView web;
     private Library library;
@@ -417,9 +417,17 @@ public final class MainActivity extends Activity {
                     if ("platform-playlist".equals(kind)) {
                         JSONObject selection=new JSONObject(value);
                         result=PlatformCatalog.importPlaylist(selection.optString("text"),selection.optString("platform","auto"));
+                    } else if ("platform-search".equals(kind)) {
+                        if(value==null||value.length()>500)throw new IOException("搜索参数无效。");
+                        JSONObject selected=new JSONObject(value);
+                        result=PlatformBrowse.search(selected.optString("source"),selected.optString("type"),selected.optString("query"),selected.optInt("page",1));
+                    } else if ("platform-artist".equals(kind)) {
+                        JSONObject selection=new JSONObject(value);
+                        result=PlatformBrowse.artistSongs(PlatformBrowse.code(selection.optString("platform")),selection.optString("id"),selection.optString("name"),PlatformCatalog.MAX_BROWSE_TRACKS);
                     } else if ("platform-detail".equals(kind)) {
                         JSONObject selection=new JSONObject(value);String platform=selection.optString("platform"), id=selection.optString("id");
-                        result=selection.optBoolean("mine")?accounts.detail(platform,id):PlatformCatalog.detail(platform,id,"");
+                        int limit=selection.optBoolean("browse")?PlatformCatalog.MAX_BROWSE_TRACKS:PlatformCatalog.MAX_TRACKS;
+                        result=selection.optBoolean("mine")?accounts.detail(platform,id,limit):PlatformCatalog.detail(platform,id,"",limit);
                     }else if("recommend-daily".equals(kind)||"recommend-discover".equals(kind)){
                         boolean daily="recommend-daily".equals(kind);
                         if(daily&&PlatformCatalog.WY.equals(value)){
@@ -429,13 +437,15 @@ public final class MainActivity extends Activity {
                             note=personal?"按你的网易云账号推荐":"未登录网易云 · 通用推荐";
                         }else{
                             result=PlatformCatalog.recommended(value,daily);
-                            if("qishui".equals(value))note=daily?"汽水没有个人推荐接口，显示公开精选":"汽水公开精选";
+                            if(PlatformBrowse.hasDiscovery(value))note=PlatformCatalog.name(value)+" · 公开精选";
                             else if("audius".equals(value))note="Audius 本周热门";
                             else note="公开精选";
                         }
                     }
                     else if (kind!=null && kind.matches("wy-(songs|artists|lists|artist-tracks)"))result=PlatformCatalog.search(kind,value);
                     else result=AudiusCatalog.fetch(kind,value);
+                    if(("platform-playlist".equals(kind)||"platform-detail".equals(kind))&&!result.tracks.isEmpty()&&PlatformCatalog.KG.equals(result.tracks.get(0).kind))
+                        note="仅含酷狗官网公开预览的曲目，可能不是完整歌单。";
                     JSONArray tracks=new JSONArray(),entities=new JSONArray();String art;
                     synchronized(onlineCandidates){
                         art=stageArtwork(result.title,result.cover);
@@ -450,7 +460,7 @@ public final class MainActivity extends Activity {
                         }
                         while(onlineCandidates.size()>4000)onlineCandidates.remove(onlineCandidates.keySet().iterator().next());
                     }
-                    send("public-catalog",new JSONObject().put("request",request).put("title",result.title).put("cover",art).put("tracks",tracks).put("entities",entities).put("skipped",result.skipped).put("personal",personal).put("note",note).toString());
+                    send("public-catalog",new JSONObject().put("request",request).put("title",result.title).put("cover",art).put("tracks",tracks).put("entities",entities).put("skipped",result.skipped).put("personal",personal).put("nextPage",result.nextPage).put("note",note).toString());
                 } catch (Exception e) {
                     String error=PublicHttps.message(e,"暂时无法读取该音源，请检查网络或账号关联后重试。");
                     send("public-catalog", "{\"request\":" + request + ",\"error\":" + JSONObject.quote(error) + "}");
@@ -491,13 +501,9 @@ public final class MainActivity extends Activity {
             catch (Exception e) { return ""; }
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
-        @JavascriptInterface public String currentQuality() { return sources.lastQuality(); }
-        @JavascriptInterface public void setQqCredentials(String uin, String authst) {
-            QqEkey.save(MainActivity.this, uin, authst);
-            toast(uin == null || uin.trim().isEmpty() ? "已清除 QQ 音乐登录态" : "已保存 QQ 音乐登录态");
-        }
-        @JavascriptInterface public boolean qqConfigured() { return QqEkey.configured(MainActivity.this); }
-        @JavascriptInterface public String qqUin() { return QqEkey.uin(MainActivity.this); }
+        @JavascriptInterface public String sourcePriority() { return sources.priority(); }
+        @JavascriptInterface public boolean setSourcePriority(String order) { return sources.setPriority(order); }
+        @JavascriptInterface public void restorePlatformAccounts() { accounts.restore(); }
         @JavascriptInterface public void trace(String message) {
             Diagnostics.log("ui", message == null ? "" : message);
         }
@@ -530,13 +536,10 @@ public final class MainActivity extends Activity {
                     .setAction(PlaybackService.QUEUE_EDIT).putExtra("op", op).putExtra("a", a).putExtra("b", b));
             } catch (RuntimeException e) { toast("无法调整播放队列。"); }
         }
-@JavascriptInterface public void reloadQuality() {
-            try { startForegroundService(new Intent(MainActivity.this, PlaybackService.class).setAction(PlaybackService.RELOAD)); }
-            catch (RuntimeException e) { toast("无法重新取流，请让听屿保持在前台后重试。"); }
-        }
-@JavascriptInterface public void setQuality(String value) {
-            if (value == null || !value.matches("auto|standard|high")) return;
-            getSharedPreferences("playback", MODE_PRIVATE).edit().putString("quality", value).apply();
+        @JavascriptInterface public void setQuality(String value) {
+            if(!StreamQuality.validMode(value))return;
+            getSharedPreferences("playback",MODE_PRIVATE).edit().putString("quality",value).apply();
+            runOnUiThread(PlaybackService::reloadQuality);
         }
         @JavascriptInterface public void offline(String text, boolean save, boolean wifiOnly) {
             if (text == null || text.length() > 24000) return;
@@ -572,32 +575,46 @@ public final class MainActivity extends Activity {
                 } catch (JSONException e) { toast("歌曲列表格式错误。"); }
             });
         }
-        @JavascriptInterface public void play(String text, String id, boolean radio) {
-            if (text == null || text.length() > 24000) return;
+        @JavascriptInterface public void stageCachedPlaylist(String text) {
+            if(text==null||text.length()>TEXT_LIMIT)return;
+            try{
+                JSONArray rows=new JSONArray(text);
+                PlaybackCache cache=PlaybackCache.get(MainActivity.this);
+                synchronized(onlineCandidates){
+                    for(int i=0;i<Math.min(rows.length(),PlatformCatalog.MAX_BROWSE_TRACKS);i++){
+                        JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+                        String id=row.optString("id");
+                        if(!id.matches("[0-9a-f]{32}")||!PlatformCatalog.valid(row.optString("kind"))||onlineCandidates.containsKey(id)||cache.ready(id)==null)continue;
+                        // Cold start: the saved list has display metadata but no platform source ID.
+                        onlineCandidates.put(id,new Library.Track(id,Library.label(row.optString("title"),"已缓存的曲目",160),
+                            Library.label(row.optString("artist"),"未知歌手",160),"cached","",Math.max(0,row.optInt("duration")),"cover/"+id+"/0.jpg"));
+                    }
+                    while(onlineCandidates.size()>4000)onlineCandidates.remove(onlineCandidates.keySet().iterator().next());
+                }
+            }catch(JSONException ignored){}
+        }
+        @JavascriptInterface public boolean play(String text, String id, boolean radio) {
+            if (text == null || text.length() > 24000) return false;
             try {
                 JSONArray ids=new JSONArray(text); ArrayList<String> valid=new ArrayList<>(); ArrayList<Library.Track> transientRows=new ArrayList<>();
                 synchronized (onlineCandidates) {
                     for(int i=0;i<Math.min(400,ids.length());i++) {
                         String key=ids.optString(i); Library.Track track=library.find(key);
-                        if(track==null){track=onlineCandidates.get(key);if(track!=null)transientRows.add(track);}
+                        if(track==null||"cached".equals(track.kind)){
+                            Library.Track candidate=onlineCandidates.get(key);
+                            if(candidate!=null){track=candidate;transientRows.add(track);}
+                        }
                         if(track!=null&&!"collection".equals(track.kind)&&!valid.contains(key))valid.add(key);
                     }
                 }
-                Diagnostics.log("queue","want="+ids.length()+" matched="+valid.size()+" id="+id+" inLibrary="+(library.find(id)!=null));
-                if(valid.isEmpty()){
-                    // 整队一个都匹配不上才是真的失败；把曲库前几个 id 记下来，便于比对两边格式。
-                    Diagnostics.log("queue","× 一个都没匹配上；曲库="+library.size()+" 样本="+library.sampleIds(3));
-                    toast("播放队列中找不到这首歌曲。");return;
-                }
-                String start=id;
+                Diagnostics.log("queue","want="+ids.length()+" matched="+valid.size()+" id="+id);
                 if(!valid.contains(id)){
-                    // 当前这首不在（歌单引用了已删除或未同步的曲目）时，从第一首能播的开始，不整队中止。
-                    start=valid.get(0);
-                    Diagnostics.log("queue","当前曲不在库里，改从 "+start+" 开始");
+                    toast("还没读取到这首歌，请联网刷新歌单后重试。");return false;
                 }
                 library.stage(transientRows);
-                startQueue(valid,start,radio);
-            }catch(JSONException e){toast("播放队列格式不正确。");}
+                startQueue(valid,id,radio);
+                return true;
+            }catch(JSONException e){toast("播放队列格式不正确。");return false;}
         }
         @JavascriptInterface public String queueTracks() {
             JSONArray result=new JSONArray();
@@ -605,7 +622,7 @@ public final class MainActivity extends Activity {
                 JSONArray ids=new JSONObject(PlaybackService.state(MainActivity.this)).optJSONArray("queue");
                 if(ids!=null)for(int i=0;i<ids.length();i++){
                     Library.Track track=library.find(ids.optString(i));
-                    if(track!=null&&(track.kind.equals("audius")||track.kind.equals("script")||PlatformCatalog.isReference(track)))result.put(track.json(false,false));
+                    if(track!=null&&(track.kind.matches("audius|script|cached")||PlatformCatalog.isReference(track)))result.put(track.json(false,false));
                 }
             }catch(JSONException ignored){}
             return result.toString();
@@ -642,6 +659,9 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String scripts() { return sources.catalog(); }
         @JavascriptInterface public void fetchScript(String url,String mode,String hosts) { sources.fetch(url,mode,hosts); }
         @JavascriptInterface public void installScript(String token) { sources.install(token); }
+        @JavascriptInterface public void checkScriptUpdates(boolean manual) { sources.checkUpdates(manual); }
+        @JavascriptInterface public void previewScriptUpdate(String id) { sources.previewUpdate(id); }
+        @JavascriptInterface public void setScriptUpdateUrl(String id,String url) { sources.setUpdateUrl(id,url); }
         @JavascriptInterface public void installScriptText(String text,String name) { sources.installText(text,name); }
         @JavascriptInterface public void removeScript(String id) { sources.remove(id); }
         @JavascriptInterface public void searchScript(String id,String query,int request) { sources.search(id,query,request); }
