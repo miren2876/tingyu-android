@@ -370,8 +370,11 @@ final class PlatformAccounts {
             +"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit));
         JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024);
         Diagnostics.log("qishui-account","kind="+kind+" keys="+body.names());
-        JSONArray rows=body.optJSONArray(recent?"items":"mixed_collections");
+        // 最近播放回包里列表叫 media；收藏混排叫 mixed_collections；其余是历史写法的兼容。
+        JSONArray rows=body.optJSONArray(recent?"media":"mixed_collections");
+        if(rows==null&&recent)rows=body.optJSONArray("items");
         if(rows==null)rows=body.optJSONArray("media_entities");
+        if(rows==null&&!recent)rows=body.optJSONArray("media");
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
         for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
             Library.Track track=sodaTrack(rows.optJSONObject(i));
