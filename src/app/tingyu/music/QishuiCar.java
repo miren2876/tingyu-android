@@ -49,7 +49,8 @@ final class QishuiCar {
 
     /** sceneId empty/null asks for the plain default feed. */
     static List<Library.Track> songs(String sceneId,int count)throws IOException,JSONException{
-        int want=Math.max(1,Math.min(50,count));
+        // The car endpoint caps usefully at 30 per call; 50 comes back with a handful.
+        int want=Math.max(1,Math.min(30,count));
         JSONObject preference=new JSONObject().put("scene_mode_id",sceneId==null||sceneId.isEmpty()?JSONObject.NULL:Integer.valueOf(sceneId))
             .put("scene_mode_select_time",sceneId==null||sceneId.isEmpty()?JSONObject.NULL:Long.valueOf(System.currentTimeMillis()))
             .put("preference_mode",JSONObject.NULL).put("total_request_count",1)

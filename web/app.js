@@ -376,7 +376,8 @@
     else card=`<div class="discovery-card">${img(track)}<div class="discovery-caption"><span class="small">${esc(kind(track))}${trialBadge(track)} · ${position} / ${feed.length}</span><h2>${esc(track.title)}</h2><p>${esc(artist(track))}</p></div></div><div class="discover-actions">${glyphButton('discover-step','chevron-left','上一首推荐',-1,'soft-btn',feed.length<2?'disabled':'')}<button type="button" class="primary-btn" ${attrs('discover-play',track.id)}>${icon('player-play',true)}<span>开始连播</span></button>${glyphButton('discover-step','chevron-right','下一首推荐',1,'soft-btn',feed.length<2?'disabled':'')}</div><div class="discover-actions">${action('discover-like',liked?'取消喜欢':'喜欢',track.id,'secondary-btn','heart')}${action(online?'public-add':'song-add','加入歌单',track.id,'secondary-btn','plus')}${track.kind==='qishui'?action('open-platform-track','打开原平台',track.id,'text-link'):''}</div>`;
     const picks=online&&Array.isArray(publicFeed.entities)?publicFeed.entities:[];
     const lists=picks.length?'<section class="utility-section"><h2>平台精选歌单</h2><div class="surface">'+picks.map((row,i)=>'<button type="button" class="group-row entity-row" '+attrs('discover-list',i)+'>'+thumb(row,'entity-thumb')+'<span class="grow">'+esc(row.title)+'</span>'+icon('chevron-right',true)+'</button>').join('')+'</div></section>':'';
-    return `<main class="discovery-main"><header class="discovery-heading"><div><h1>随心听</h1><p>${esc(sourceNames[source])}${online?' · 公开精选':' · 根据已加入的曲目推荐'}</p></div><a href="#search" class="icon-btn soft-btn" aria-label="搜索音乐">${icon('search')}</a></header><div class="discover-toolbar">${routeLink('settings','设置推荐来源','text-link','settings')}${online?action('discover-refresh',publicFeed.busy?'刷新中…':'刷新榜单',undefined,'text-link','',publicFeed.busy?'disabled':''):''}</div>${card}${lists}</main>`;
+    const modes=native?`<section class="utility-section"><h2>汽水播放模式</h2><div class="surface"><button type="button" class="group-row" ${attrs('qishui-modes','')}><span class="grow">默认模式与其他场景</span>${icon('chevron-right',true)}</button></div><p class="utility-note">默认模式走汽水车载推荐流，开箱即听整首，不需要登录。</p></section>`:'';
+    return `<main class="discovery-main"><header class="discovery-heading"><div><h1>随心听</h1><p>${esc(sourceNames[source])}${online?' · 公开精选':' · 根据已加入的曲目推荐'}</p></div><a href="#search" class="icon-btn soft-btn" aria-label="搜索音乐">${icon('search')}</a></header><div class="discover-toolbar">${routeLink('settings','设置推荐来源','text-link','settings')}${online?action('discover-refresh',publicFeed.busy?'刷新中…':'刷新榜单',undefined,'text-link','',publicFeed.busy?'disabled':''):''}</div>${card}${modes}${lists}</main>`;
   }
   let editingPlaylists=false;
   function editPlaylistMenu(id){
@@ -440,7 +441,9 @@
     const searchToggle = searching ? action('list-search','取消',undefined,'icon-btn','','aria-label="取消搜索" aria-expanded="true"') : glyphButton('list-search','search','搜索歌单内歌曲',undefined,'','aria-expanded="false"');
     const back=list.back||(['featured','daily'].includes(list.id)?'home':list.id==='downloads'?'playlist/local':'library');
     const local = list.id==='local';
-    const extra=list.id==='featured'?action('save-list',data.saved?'已收藏':'收藏歌单',undefined,'secondary-btn','plus'):list.browse&&list.tracks.length?action('save-browse','导入这个列表',undefined,'secondary-btn','plus'):'';
+    const extra=list.id==='featured'?action('save-list',data.saved?'已收藏':'收藏歌单',undefined,'secondary-btn','plus')
+      :list.request?.kind==='qishui-feed'?action('qishui-more',list.busyMore?'正在取下一批…':'再听一批',undefined,'secondary-btn','plus',list.busyMore?'disabled':'')
+      :list.browse&&list.tracks.length?action('save-browse','导入这个列表',undefined,'secondary-btn','plus'):'';
     const playAll = action('play-list','播放全部',undefined,local?'secondary-btn':'primary-btn','player-play',list.tracks.length?'':'disabled');
     const scan = local ? routeLink('scan','扫描本机音乐','primary-btn','search') : '';
     const localTools = local ? `<div class="chips source-card local-tools">${routeLink('playlist/downloads','查看离线副本','chip','download')}${routeLink('playlist/recent','最近播放','chip','headphones')}${action('pick','手动导入','audio','chip','plus')}${data.hiddenLocal.length?action('restore-local','恢复隐藏歌曲',undefined,'chip'):''}</div>` : '';
@@ -996,6 +999,20 @@
     try{scenes=JSON.parse(native?.qishuiScenes?.()||'[]');}catch{scenes=[];}
     const rows=[{id:'',title:'默认模式',group:'汽水默认推荐'}].concat(scenes.map(row=>({id:String(row.id),title:row.title,group:row.group||''})));
     panel('汽水 · 播放模式',`<div class="dialog-copy">${rows.map(row=>`<button type="button" class="playlist-row" ${attrs('qishui-mode',`${row.id}|${row.title}`)}><div class="grow"><h3>${esc(row.title)}</h3><p>${esc(row.group||'汽水场景')}</p></div>${icon('chevron-right',true)}</button>`).join('')}</div>`);
+  }
+  function loadMoreQishui(){
+    const view=browsePages.get(listId);
+    if(!view||view.request?.kind!=='qishui-feed'||view.busyMore)return;
+    let scene='';
+    try{scene=JSON.parse(view.request.value).scene||'';}catch{scene='';}
+    view.busyMore=true;render();
+    requestPublic('qishui-feed',JSON.stringify({scene}),result=>{
+      view.busyMore=false;
+      const fresh=(result?.tracks||[]).filter(track=>!view.tracks.some(old=>old.id===track.id));
+      if(fresh.length)view.tracks=view.tracks.concat(fresh);
+      render();
+      toast(result?.error||(fresh.length?'又加了 '+fresh.length+' 首':'这一批没有新歌，稍后再试'));
+    });
   }
   function openQishuiFeed(scene,name){
     const key=`qishui-feed-${scene||'default'}`;
@@ -1772,6 +1789,7 @@
     else if(op==='account-playlists')accountPlaylists(val);
     else if(op==='account-tracks'){const [platform,kind]=String(val).split(':');openAccountTracks(platform,kind,kind==='liked'?'汽水 · 我喜欢的':'汽水 · 最近播放');}
     else if(op==='qishui-modes')openQishuiModes();
+    else if(op==='qishui-more')loadMoreQishui();
     else if(op==='qishui-mode'){const [scene,name]=String(val).split('|');openQishuiFeed(scene,name);}
     else if(op==='account-disconnect')panel('断开账号关联？',`<div class="dialog-copy"><p>仅移除听屿保存的本机会话，不删除平台数据或已导入歌单。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','断开关联',val,'primary-btn destructive')}</div></div>`,null,id=>{dialog.close();useNative(n=>n.accountDisconnect(id));});
     else if(op==='search-history-clear'){if(store({...data,searchHistory:[]}))fillSearch();}
