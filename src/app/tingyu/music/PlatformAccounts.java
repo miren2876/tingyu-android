@@ -641,7 +641,7 @@ final class PlatformAccounts {
         JSONObject request=new JSONObject()
             .put("url",url).put("method","POST").put("body",body)
             .put("ts_ms",System.currentTimeMillis()).put("headers",headerPayload);
-        javax.net.ssl.HttpsURLConnection conn=(javax.net.ssl.HttpsURLConnection)java.net.URI.create(endpoint).toURL().openConnection();
+        java.net.HttpURLConnection conn=(java.net.HttpURLConnection)java.net.URI.create(endpoint).toURL().openConnection();
         conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(15000);
         conn.setRequestMethod("POST");conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
