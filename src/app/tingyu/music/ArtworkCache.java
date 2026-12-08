@@ -38,7 +38,8 @@ final class ArtworkCache {
             return new java.io.File(coverDir(),name+".img");
         }catch(Exception e){return null;}
     }
-    private java.io.File diskFor(Library.Track t){ return diskForKey(t.id+"|"+(t.artwork==null?"":t.artwork)); }
+    /** 只按曲目 id 建键：封面地址不持久化，冷启动时为空，用「id+地址」在第二次启动必然对不上。 */
+    private java.io.File diskFor(Library.Track t){ return diskForKey("t:"+t.id); }
     long diskBytes(){
         long total=0;
         java.io.File[] files=coverDir().listFiles();
@@ -149,6 +150,19 @@ final class ArtworkCache {
                     final byte[] data=bytes;final java.io.File target=saved;
                     DISK.execute(()->{try{java.io.File dir=target.getParentFile();if(dir!=null&&!dir.isDirectory())dir.mkdirs();java.nio.file.Files.write(target.toPath(),data);}catch(Exception ignored){}});
                 }
+            }
+        }
+        return render(bytes);
+    }
+    /** 冷启动时曲目对象可能还没建出来，但磁盘里可能已经有这张封面：按 id 直接供图。 */
+    WebResourceResponse responseById(String id)throws IOException{
+        if(id==null||id.isEmpty())return render(null);
+        String key="t:"+id;
+        byte[] bytes=cache.get(key);
+        if(bytes==null||bytes.length==0){
+            java.io.File file=diskForKey(key);
+            if(file!=null&&file.isFile()&&file.length()>0){
+                try{bytes=java.nio.file.Files.readAllBytes(file.toPath());cache.put(key,bytes);}catch(Exception ignored){bytes=null;}
             }
         }
         return render(bytes);

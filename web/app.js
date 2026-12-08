@@ -14,7 +14,7 @@
   const sortOptions = {order:'歌单顺序', title:'按歌名', artist:'按歌手', reverse:'歌单倒序'};
   const modes = {all:['列表循环','repeat'], one:['单曲循环','repeat'], shuffle:['随机播放','arrows-shuffle'], order:['顺序播放','repeat-off']};
   const modeInfo = () => modes[playing.mode] || modes.all;
-  const pages = new Set(['home','discover','library','search','playlist','player','settings','sources','accounts','sync','scan','script']);
+  const pages = new Set(['home','discover','library','search','playlist','player','settings','sources','accounts','sync','scan','script','storage']);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
   const icon = (name, small = false) => `<svg class="icon${small ? ' icon-sm' : ''}" aria-hidden="true"><use href="icons.svg#ic-tabler-${name}-outline"></use></svg>`;
   const attrs = (op, value) => `data-op="${op}"${value === undefined ? '' : ` data-value="${esc(value)}"`}`;

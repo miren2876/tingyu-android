@@ -90,6 +90,7 @@ public final class MainActivity extends Activity {
                     synchronized (onlineCandidates) { candidate=onlineCandidates.get(id); }
                     if (candidate!=null && (track==null || track.artwork.isEmpty())) track=candidate;
                     if (track==null) track=sources.artwork(id);
+                    if (track==null) { try { return artwork.responseById(id); } catch (IOException e) { return denied(); } }
                     try { return artwork.response(track); } catch(IOException e) { return denied(); }
                 }
                 if ("/cover/pl".equals(path)) {
