@@ -97,7 +97,22 @@ final class QishuiLogin {
                     if(!current(run))return;
                     switch(state){
                         case "expired": image.setImageDrawable(null);status.setText("二维码已过期，请刷新后重扫。");return;
-                        case "verify": image.setImageDrawable(null);status.setText("汽水要求二次验证，请在下面的窗口里完成。");promptVerify(result,()->poll(run,attempt));return;
+                        case "verify": {
+                            image.setImageDrawable(null);
+                            JSONObject decision=findObject(result,"decision");
+                            JSONObject general=findObject(result,"general_params","generalParams");
+                            if(decision!=null){
+                                status.setText("汽水要求二次验证，请在下面的窗口里完成。");
+                                QishuiVerify.show(activity,decision,general==null?new JSONObject():general,(ok,message)->{
+                                    if(ok)poll(run,attempt);
+                                    else main.post(()->{if(current(run))status.setText(message.isEmpty()?"二次验证未通过，请刷新二维码重试。":"二次验证未通过："+message);});
+                                });
+                            }else{
+                                status.setText("汽水要求二次验证，请在下面的窗口里完成。");
+                                promptVerify(result,()->poll(run,attempt));
+                            }
+                            return;
+                        }
                         case "failed": image.setImageDrawable(null);status.setText("扫码授权未完成，请刷新二维码再试。");return;
                         case "scanned": status.setText("已扫码，请在汽水音乐中确认登录。");break;
                         case "limited": status.setText("平台暂时限流，稍后再检查确认状态。");break;
@@ -144,6 +159,16 @@ final class QishuiLogin {
                 .setNegativeButton("关闭",null)
                 .show();
         });
+    }
+    private static JSONObject findObject(JSONObject data,String... keys){
+        if(data==null)return null;
+        for(String key:keys){
+            Object direct=data.opt(key);
+            if(direct instanceof JSONObject)return (JSONObject)direct;
+        }
+        Object inner=data.opt("data");
+        if(inner instanceof JSONObject)return findObject((JSONObject)inner,keys);
+        return null;
     }
     private static String firstUrl(JSONObject data){
         if(data==null)return "";

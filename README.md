@@ -39,3 +39,8 @@ node .\build.mjs
 脚本默认复用相邻 Android 工具目录，也可用 `node build.mjs <SDK 目录> <JDK 目录>` 显式指定。成功后在 `dist/` 生成带版本名和版本代码的安装包，例如 `Tingyu-0.2.5-17.apk`，不会覆盖以前的同名版本。`versionName` 最高为 `0.2.5`，后续用递增的 `versionCode` 区分构建。首次构建生成本地内测签名；后续覆盖安装需要保留同一签名文件。不要分发签名私钥；正式发布应换用自己的发布密钥。
 
 界面封面是原设计的 AI 示例图片；图标来自 Tabler（MIT，许可见应用内附带的第三方说明），试听音频由本项目脚本生成，不包含商业原曲。
+
+
+## 第三方代码（随包）
+
+- 汽水二次验证窗口使用 `web/soda/security/` 下的官方验证组件：`soda_verify.html`、`security_host.html`、`sdk-glue.js`、`bdms.js`、`react.js`、`react-dom.js`。验证页与胶水层取自 [sodahub-org/libresoda](https://github.com/sodahub-org/libresoda)（AGPL-3.0）以及 [mytv-android/myMusic](https://github.com/mytv-android/myMusic) 的打包副本；`bdms.js` 是汽水音乐官方网页安全 SDK（混淆代码，原样分发）。这些文件只在 2046 二次验证时于 WebView 内加载，不参与其它功能。
