@@ -335,12 +335,30 @@ final class PlatformAccounts {
                     send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));return;
                 }
                 boolean wy=platform.equals(PlatformCatalog.WY);
-                JSONObject response=PlatformCatalog.get(platform,wy?"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0":"/luna/pc/me/playlist?cursor=0&count=50",value,2*1024*1024,QS_PC_UA);
-                JSONArray entries=response.optJSONArray(wy?"playlist":"playlists");
-                if(entries==null&&!wy)entries=response.optJSONArray("my_playlists");
-                JSONObject body=response.optJSONObject("data");
-                if(entries==null&&body!=null&&!wy){entries=body.optJSONArray("playlists");if(entries==null)entries=body.optJSONArray("my_playlists");}
-                if(entries==null && (wy?response.optInt("code",-1)!=200:response.optInt("status_code",-1)!=0))throw new IOException("平台未返回可读取的个人歌单。");
+                JSONObject response=null;
+                JSONArray entries=null;
+                if(wy){
+                    response=PlatformCatalog.get(platform,"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0",value,2*1024*1024);
+                    entries=response.optJSONArray("playlist");
+                }else{
+                    // 参考实现只用 aid + version_code；带不认识的 cursor/count 会被网关直接拒。
+                    for(String query:new String[]{"/luna/pc/me/playlist?aid=386088&version_code=30000000","/luna/pc/me/playlist?aid=386088","/luna/pc/me/playlist?cursor=0&count=50&aid=386088"}){
+                        try{
+                            JSONObject reply=PlatformCatalog.get(platform,query,value,2*1024*1024,QS_PC_UA);
+                            JSONArray found=reply.optJSONArray("playlists");
+                            if(found==null)found=reply.optJSONArray("my_playlists");
+                            JSONObject inner=reply.optJSONObject("data");
+                            if(found==null&&inner!=null){found=inner.optJSONArray("playlists");if(found==null)found=inner.optJSONArray("my_playlists");}
+                            Diagnostics.log("qishui-account","playlist "+query+" status="+reply.optString("status_code")+" rows="+(found==null?-1:found.length()));
+                            response=reply;
+                            if(found!=null){entries=found;break;}
+                        }catch(Exception e){
+                            Diagnostics.log("qishui-account","playlist "+query+" fail "+PublicHttps.message(e,""));
+                        }
+                    }
+                    if(entries==null&&response!=null)Diagnostics.log("qishui-account","playlist body="+shape(response,2));
+                }
+                if(entries==null)throw new IOException("平台未返回可读取的个人歌单。");
                 JSONArray output=new JSONArray();
                 for(int i=0;entries!=null&&i<Math.min(100,entries.length());i++){
                     JSONObject item=entries.optJSONObject(i);if(item==null)continue;
@@ -370,7 +388,7 @@ final class PlatformAccounts {
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
         boolean recent="recent".equals(kind);
         String path=(recent?"/luna/pc/me/recently-played-media":"/luna/pc/me/collection/mixed")
-            +"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit));
+            +(recent?"?aid=386088&cursor=0&count="+Math.max(1,Math.min(100,limit)):"?aid=386088&version_code=30000000");
         JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024,QS_PC_UA);
         Diagnostics.log("qishui-account","kind="+kind+" keys="+body.names());
         // 最近播放回包里列表叫 media；收藏混排叫 mixed_collections；其余是历史写法的兼容。
