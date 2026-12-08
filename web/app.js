@@ -18,6 +18,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
   const icon = (name, small = false) => `<svg class="icon${small ? ' icon-sm' : ''}" aria-hidden="true"><use href="icons.svg#ic-tabler-${name}-outline"></use></svg>`;
   const attrs = (op, value) => `data-op="${op}"${value === undefined ? '' : ` data-value="${esc(value)}"`}`;
+  const trace = (message) => { try { native?.trace?.(message); } catch {} };
   const action = (op, label, value, cls = 'secondary-btn', glyph = '', extra = '') => `<button type="button" class="${cls}" ${attrs(op,value)} ${extra}>${glyph ? icon(glyph,true) : ''}${esc(label)}</button>`;
   const glyphButton = (op, name, label, value, cls = '', extra = '') => `<button type="button" class="icon-btn ${cls}" ${attrs(op,value)} aria-label="${esc(label)}" ${extra}>${icon(name)}</button>`;
   const routeLink = (to, text, cls = '', glyph = '') => `<a href="#${esc(to)}" class="${cls}">${glyph ? icon(glyph,true) : ''}${esc(text)}</a>`;
@@ -436,7 +437,7 @@
     const playAll = action('play-list','播放全部',undefined,local?'secondary-btn':'primary-btn','player-play',list.tracks.length?'':'disabled');
     const scan = local ? routeLink('scan','扫描本机音乐','primary-btn','search') : '';
     const localTools = local ? `<div class="chips source-card local-tools">${routeLink('playlist/downloads','查看离线副本','chip','download')}${routeLink('playlist/recent','最近播放','chip','headphones')}${action('pick','手动导入','audio','chip','plus')}${data.hiddenLocal.length?action('restore-local','恢复隐藏歌曲',undefined,'chip'):''}</div>` : '';
-    return `<div class="playlist-page${selecting?' is-selecting':''}"><header class="subheader"><a href="#${back}" ${attrs('back',back)} class="icon-btn" aria-label="返回">${icon('chevron-left')}</a>${searchbar}${searchToggle}</header><main>
+    return `<div class="playlist-page${selecting?' is-selecting':''}"><header class="subheader"><a href="#${back}" ${attrs('back',back)} class="icon-btn" aria-label="返回">${icon('chevron-left')}</a>${searchbar}${searchToggle}<button type="button" class="icon-btn" ${attrs('list-refresh')} aria-label="刷新歌单">${icon('repeat')}</button></header><main>
       <section class="playlist-heading"><div class="playlist-summary">${list.glyph||(list.avatar&&!list.art&&!list.tracks[0]?.cover)?`<span class="playlist-art pl-art-icon ${list.avatar?'entity-avatar':''}">${icon(list.glyph||'user')}</span>`:img({cover:list.tracks[0]?.cover||list.art},`cover playlist-art${list.avatar?' entity-avatar':''}`,500)}<div class="grow"><p>${esc(list.source)}</p><h1>${esc(list.title)}</h1><p>${list.tracks.length} 首歌曲</p></div></div>
       ${list.desc ? `<p class="playlist-description">${esc(list.desc)}</p>` : ''}${hasTrial(list.tracks)&&!qishuiFull?`<p class="playlist-description">带「试听」标记的曲目来自汽水公开曲库，免登录只能听约 30–60 秒。启用支持汽水的 LX 音源后可整首播放。</p>`:''}<div class="playlist-actions${local?' playlist-local-actions':''}">${scan}${playAll}${extra}</div>${localTools}</section>
       <section class="tracklist" aria-label="歌单曲目"><div class="tracklist-head"><div><h2>歌曲</h2><p id="result-count" aria-live="polite"></p></div><div id="list-tools" class="playlist-tools"></div></div><p id="playlist-reorder-hint" class="playlist-reorder-hint" hidden></p><div id="list-results"></div></section></main></div>`;
@@ -1026,7 +1027,7 @@
     if(to!==from){useNative(n=>n.queueEdit('move',from,to));refreshQueueSheet();}
   });
   // 播放列表下拉刷新：真实重新请求 + 位移动画 + 加载转圈。
-  const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null, area: null };
+  const pullToRefresh = { startY: null, distance: 0, busy: false, hint: null, area: null, startScroll: 0, armed: false };
   function refreshTarget() {
     if (page !== 'playlist') return null;
     const view = activeBrowseView || browsePages.get(listId);
@@ -1059,19 +1060,30 @@
     if (main) main.style.transform = '';
     setTimeout(() => { if (main) main.style.transition = ''; }, 260);
   }
+  function scrollTopAt(node, event) {
+    let el = node;
+    while (el && el !== document.body) {
+      if (el.scrollHeight > el.clientHeight + 4) return el.scrollTop || 0;
+      el = el.parentElement;
+    }
+    const scroller = document.scrollingElement || document.documentElement;
+    return scroller.scrollTop || 0;
+  }
   document.addEventListener('touchstart', e => {
     if (e.touches.length !== 1 || pullToRefresh.busy) return;
-    const area = e.target.closest?.('.playlist-page');
+    trace(`触摸 page=${page} touches=${e.touches.length}`);
+    if (page !== 'playlist') return;
+    const area = e.target.closest?.('.playlist-page') || document.querySelector('.playlist-page');
     if (!area) return;
-    const inner = area.querySelector('main') || area;
-    const scroller = document.scrollingElement || document.documentElement;
-    if ((inner.scrollTop || 0) > 0 || (scroller.scrollTop || 0) > 0) return;
     pullToRefresh.area = area;
+    pullToRefresh.startScroll = scrollTopAt(e.target, e);
     pullToRefresh.startY = e.touches[0].clientY;
     pullToRefresh.distance = 0;
+    pullToRefresh.armed = (pullToRefresh.startScroll || 0) <= 2;
+    trace(`下拉开始 page=${page} scroll=${pullToRefresh.startScroll} armed=${pullToRefresh.armed}`);
   }, { passive: true });
   document.addEventListener('touchmove', e => {
-    if (pullToRefresh.startY === null) return;
+    if (pullToRefresh.startY === null || !pullToRefresh.armed) return;
     const dy = e.touches[0].clientY - pullToRefresh.startY;
     pullToRefresh.distance = Math.max(0, Math.min(110, dy * 0.55));
     if (pullToRefresh.distance > 4) {
@@ -1087,6 +1099,7 @@
     const target = refreshTarget();
     if (!shouldRefresh) { setPull(0, '', false); return; }
     if (!target) { if (lastBrowseRequest) { requestPublic(lastBrowseRequest.kind, lastBrowseRequest.value, () => loadBrowse(lastBrowseId)); } else { setPull(0, '', false); return; } }
+    trace(`松手刷新 dist=${Math.round(pullToRefresh.distance)} target=${target ? target.id : 'none'}`);
     pullToRefresh.busy = true;
     const hint = pullHint();
     hint.classList.add('is-loading', 'is-visible');
@@ -1599,6 +1612,12 @@
       root.querySelector(`[data-op="search-tab"][data-value="${val}"]`)?.focus({preventScroll:true});
     }
     else if(op==='search-retry')runSearch();
+    else if(op==='list-refresh'){
+      const view=refreshTarget();
+      if(view){loadBrowse(view.id);toast('正在刷新歌单…');}
+      else if(lastBrowseRequest){requestPublic(lastBrowseRequest.kind,lastBrowseRequest.value,()=>loadBrowse(lastBrowseId));toast('正在刷新歌单…');}
+      else{render();toast('这个歌单没有可刷新的来源');}
+    }
     else if(op==='browse-retry')loadBrowse(val);
     else if(op==='search-source')pickSearchSource();
     else if(op==='recommend-source')pickRecommendation(val);

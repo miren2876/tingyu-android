@@ -488,7 +488,10 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
         @JavascriptInterface public String currentQuality() { return sources.lastQuality(); }
-        @JavascriptInterface public String cacheStats() {
+        @JavascriptInterface public void trace(String message) {
+            Diagnostics.log("ui", message == null ? "" : message);
+        }
+@JavascriptInterface public String cacheStats() {
             try {
                 PlaybackCache audio = PlaybackCache.get(MainActivity.this);
                 return new org.json.JSONObject()
