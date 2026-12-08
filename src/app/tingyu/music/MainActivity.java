@@ -637,6 +637,32 @@ public final class MainActivity extends Activity {
                 return true;
             }catch(JSONException e){toast("播放队列格式不正确。");return false;}
         }
+        @JavascriptInterface public void askSigner() {
+            runOnUiThread(()->{
+                android.widget.LinearLayout box=new android.widget.LinearLayout(MainActivity.this);
+                box.setOrientation(android.widget.LinearLayout.VERTICAL);
+                int pad=(int)(16*MainActivity.this.getResources().getDisplayMetrics().density);
+                box.setPadding(pad,pad,pad,0);
+                android.widget.EditText url=new android.widget.EditText(MainActivity.this);
+                url.setHint("签名器地址，例如 http://192.168.1.10:8080/sign");
+                url.setText(accounts.signerUrl());
+                android.widget.EditText token=new android.widget.EditText(MainActivity.this);
+                token.setHint("Token（可选）");
+                token.setText(accounts.signerToken());
+                android.widget.TextView help=new android.widget.TextView(MainActivity.this);
+                help.setText("汽水的账号口味流（luna 网关）只认客户端签名。这里填一个签名服务的地址，取流时会用它的签名头。留空则关闭。");
+                box.addView(help);box.addView(url);box.addView(token);
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setTitle("汽水签名器")
+                    .setView(box)
+                    .setPositiveButton("保存",(d,w)->{
+                        accounts.saveSigner(url.getText().toString().trim(),token.getText().toString().trim());
+                        android.widget.Toast.makeText(MainActivity.this,"签名器已保存",android.widget.Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("取消",null)
+                    .show();
+            });
+        }
         @JavascriptInterface public void appendQueue(String text) {
             if (text == null || text.length() > 24000) return;
             try {

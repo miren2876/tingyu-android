@@ -432,6 +432,25 @@ final class PlatformCatalog {
     /** A 401/403 from the platform: the difference between "session is gone" and "network is down". */
     static final class Rejected extends IOException{Rejected(String message){super(message);}}
     static String enc(String text)throws IOException{return URLEncoder.encode(text,"UTF-8");}
+    static JSONObject postWithHeaders(String platform,String route,String session,String body,int max,String userAgent,java.util.Map<String,String> headers)throws IOException,JSONException{
+        if(!accountPlatform(platform)||route==null||!route.startsWith("/luna/"))throw new IOException("平台请求类型无效。");
+        HttpsURLConnection c=connection(URI.create(site(platform)+route),"application/json",session,userAgent);
+        if(headers!=null)for(java.util.Map.Entry<String,String> e:headers.entrySet()){
+            if(e.getKey()!=null&&e.getValue()!=null&&!e.getValue().isEmpty())c.setRequestProperty(e.getKey(),e.getValue());
+        }
+        try{
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type","application/json; charset=utf-8");
+            byte[] payload=body.getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(payload.length);
+            try(java.io.OutputStream out=c.getOutputStream()){out.write(payload);}
+            int code=c.getResponseCode();
+            if(code==401||code==403)throw new Rejected("平台拒绝访问，可能需要重新登录或该资源不可读取。");
+            if(code!=200)throw new IOException("平台接口返回 HTTP "+code+"。");
+            try(InputStream in=c.getInputStream()){return new JSONObject(new String(LyricsLookup.readBounded(in,max),StandardCharsets.UTF_8));}
+        }finally{c.disconnect();}
+    }
     static JSONObject post(String platform,String route,String session,String body,int max)throws IOException,JSONException{
         return post(platform,route,session,body,max,null);
     }

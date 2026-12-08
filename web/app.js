@@ -377,7 +377,7 @@
     const picks=online&&Array.isArray(publicFeed.entities)?publicFeed.entities:[];
     const lists=picks.length?'<section class="utility-section"><h2>平台精选歌单</h2><div class="surface">'+picks.map((row,i)=>'<button type="button" class="group-row entity-row" '+attrs('discover-list',i)+'>'+thumb(row,'entity-thumb')+'<span class="grow">'+esc(row.title)+'</span>'+icon('chevron-right',true)+'</button>').join('')+'</div></section>':'';
     const qishuiSigned=String(native?.accountState?.()||'').includes('"qishui"')&&(parse(native?.accountState?.(),{}).qishui?.connected===true);
-    const modes=native?`<section class="utility-section"><h2>汽水播放模式</h2><div class="surface"><button type="button" class="group-row" ${attrs('qishui-modes','')}><span class="grow">默认模式与其他场景</span>${icon('chevron-right',true)}</button>${qishuiSigned?`<span class="group-row"><span class="grow">按我的口味推荐</span><span class="value">需要客户端签名，暂不可用</span></span>`:''}</div><p class="utility-note">默认模式走汽水车载推荐流，整首、无限、不需要登录。账号口味流（luna 网关）要求客户端级签名，没法用登录会话冒充，所以这里只保留默认模式。</p></section>`:'';
+    const modes=native?`<section class="utility-section"><h2>汽水播放模式</h2><div class="surface"><button type="button" class="group-row" ${attrs('qishui-modes','')}><span class="grow">默认模式与其他场景</span>${icon('chevron-right',true)}</button>${qishuiSigned?`<button type="button" class="group-row" ${attrs('qishui-personalised','')}><span class="grow">按我的口味推荐</span>${icon('chevron-right',true)}</button><button type="button" class="group-row" ${attrs('signer-setup','')}><span class="grow">设置汽水签名器</span>${icon('chevron-right',true)}</button>`:''}</div><p class="utility-note">默认模式走汽水车载推荐流，整首、无限、不需要登录。账号口味流（luna 网关）要求客户端级签名：在「设置汽水签名器」里填一个签名服务地址，取流时会用它的签名头。</p></section>`:'';
     return `<main class="discovery-main"><header class="discovery-heading"><div><h1>随心听</h1><p>${esc(sourceNames[source])}${online?' · 公开精选':' · 根据已加入的曲目推荐'}</p></div><a href="#search" class="icon-btn soft-btn" aria-label="搜索音乐">${icon('search')}</a></header><div class="discover-toolbar">${routeLink('settings','设置推荐来源','text-link','settings')}${online?action('discover-refresh',publicFeed.busy?'刷新中…':'刷新榜单',undefined,'text-link','',publicFeed.busy?'disabled':''):''}</div>${card}${modes}${lists}</main>`;
   }
   let editingPlaylists=false;
@@ -1807,6 +1807,7 @@
     else if(op==='qishui-more')loadMoreQishui();
     else if(op==='qishui-mode'){const [scene,name]=String(val).split('|');openQishuiFeed(scene,name);}
     else if(op==='qishui-personalised')openQishuiFeed('','汽水 · 按我的口味','personal');
+    else if(op==='signer-setup')useNative(n=>n.askSigner&&n.askSigner());
     else if(op==='account-disconnect')panel('断开账号关联？',`<div class="dialog-copy"><p>仅移除听屿保存的本机会话，不删除平台数据或已导入歌单。</p><div class="utility-actions">${action('close-panel','取消')}${action('panel-action','断开关联',val,'primary-btn destructive')}</div></div>`,null,id=>{dialog.close();useNative(n=>n.accountDisconnect(id));});
     else if(op==='search-history-clear'){if(store({...data,searchHistory:[]}))fillSearch();}
     else if(op==='artist'){query=val;searchTab='songs';render('#global-query');}

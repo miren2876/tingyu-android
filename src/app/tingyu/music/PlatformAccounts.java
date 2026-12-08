@@ -611,6 +611,53 @@ final class PlatformAccounts {
         String art=PlatformCatalog.qsImage(cover);
         return art.isEmpty()?track:track.withArtwork(art);
     }
+    /** 签名器（libmssdk 兼容）配置：本机或局域网上的签名服务地址 + 可选 Token。 */
+    String signerUrl(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("url","");}
+    String signerToken(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("token","");}
+    void saveSigner(String url,String token){
+        activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).edit()
+            .putString("url",Library.label(url,"",300))
+            .putString("token",Library.label(token,"",200)).apply();
+    }
+    /** 问签名器要一组签名头（x-helios / x-medusa / ms_token / a_bogus）。 */
+    private java.util.Map<String,String> signLuna(String url,String body)throws Exception{
+        String endpoint=signerUrl();
+        if(endpoint.isEmpty())throw new IOException("还没有配置签名器地址。");
+        if(!endpoint.matches("^https?://[^\\s]+$"))throw new IOException("签名器地址格式不对。");
+        java.util.Map<String,String> out=new java.util.LinkedHashMap<>();
+        JSONObject request=new JSONObject()
+            .put("url",url).put("method","POST").put("body",body)
+            .put("ts_ms",System.currentTimeMillis()).put("headers",new JSONObject());
+        javax.net.ssl.HttpsURLConnection conn=(javax.net.ssl.HttpsURLConnection)java.net.URI.create(endpoint).toURL().openConnection();
+        conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(12000);
+        conn.setRequestMethod("POST");conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
+        String token=signerToken();
+        if(!token.isEmpty())conn.setRequestProperty("Authorization","Bearer "+token);
+        byte[] payload=request.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        conn.setFixedLengthStreamingMode(payload.length);
+        try(java.io.OutputStream stream=conn.getOutputStream()){stream.write(payload);}
+        int code=conn.getResponseCode();
+        if(code!=200)throw new IOException("签名器返回 HTTP "+code+"。");
+        String text;
+        try(java.io.InputStream in=conn.getInputStream()){
+            text=new String(LyricsLookup.readBounded(in,256*1024),java.nio.charset.StandardCharsets.UTF_8);
+        }finally{conn.disconnect();}
+        JSONObject root=new JSONObject(text);
+        JSONObject headers=root.optJSONObject("headers");
+        if(headers!=null){
+            java.util.Iterator<String> keys=headers.keys();
+            while(keys.hasNext()){
+                String key=keys.next();
+                String value=headers.optString(key);
+                if(!key.isEmpty()&&!value.isEmpty())out.put(key,value);
+            }
+        }
+        for(String alias:new String[]{"X-Helios","x-helios"})if(root.optString(alias).length()>0)out.put("x-helios",root.optString(alias));
+        for(String alias:new String[]{"X-Medusa","x-medusa"})if(root.optString(alias).length()>0)out.put("x-medusa",root.optString(alias));
+        if(out.isEmpty())throw new IOException("签名器没有返回签名头。");
+        return out;
+    }
     /** luna 网关参数（App 客户端口径）。 */
     private static String lunaQuery(){
         return "&aid=386088&app_name=luna&device_platform=android&version_name=19.1.0&version_code=19010000&channel=official&region=cn&geo_region=cn&os_region=cn";
@@ -621,8 +668,6 @@ final class PlatformAccounts {
      */
     AudiusCatalog.Result personalFeed(String platform,int limit)throws Exception{
         String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
-        QishuiSigner signer=QishuiSigner.of(activity);
-        signer.cookies(value);
         JSONObject payload=new JSONObject()
             .put("played_media",new org.json.JSONArray())
             .put("is_first_request",true)
@@ -634,11 +679,21 @@ final class PlatformAccounts {
                 .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
                 .put("preference_mode_request_count",1).put("current_mode_request_count",1));
         JSONObject reply;
-        try{
-            reply=signer.request("https://api.qishui.com/luna/feed/song-tab?"+lunaQuery(),payload.toString(),25000);
-        }catch(Exception e){
-            Diagnostics.log("qishui-account","personal fail "+PublicHttps.message(e,""));
-            throw e;
+        String feedUrl="https://api.qishui.com/luna/feed/song-tab?aid=386088&app_name=luna&device_platform=android&version_name=19.1.0&version_code=19010000&channel=official&region=cn&geo_region=cn&os_region=cn";
+        if(!signerUrl().isEmpty()){
+            java.util.Map<String,String> signed=signLuna(feedUrl,payload.toString());
+            Diagnostics.log("qishui-account","personal signed="+signed.keySet());
+            reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
+                feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"Luna/19.1.0 Android",signed);
+        }else{
+            QishuiSigner page=QishuiSigner.of(activity);
+            page.cookies(value);
+            try{
+                reply=page.request(feedUrl,payload.toString(),25000);
+            }catch(Exception e){
+                Diagnostics.log("qishui-account","personal fail "+PublicHttps.message(e,""));
+                throw new IOException("没有配置签名器，这条流取不到。");
+            }
         }
         Diagnostics.log("qishui-account","personal status="+reply.optString("status_code")+" keys="+reply.names());
         JSONObject data=reply.optJSONObject("data");
