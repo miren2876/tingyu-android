@@ -409,32 +409,64 @@ final class PlatformAccounts {
         }
         return new AudiusCatalog.Result(recent?"汽水 · 最近播放":"汽水 · 我喜欢的",new java.util.ArrayList<>(out.values()),0);
     }
-    /** 汽水歌单详情：POST /luna/playlist/detail，回包里的媒体列表按 sodaTrack 递归解析。 */
+    /**
+     * 汽水歌单详情：GET /luna/pc/playlist/detail?playlist_id=…&cursor=0&count=N（带 PC 客户端参数）。
+     * 参考实现用 POST /luna/playlist/detail，但客户端实际用的是 PC 网关这一条，两条都试。
+     */
     private AudiusCatalog.Result qishuiDetail(String id,String value,int limit)throws Exception{
-        JSONObject payload=new JSONObject().put("playlist_id",id).put("cursor",0).put("count",Math.max(1,Math.min(100,limit)));
-        JSONObject reply=PlatformCatalog.post(PlatformCatalog.QS,"/luna/playlist/detail",value,payload.toString(),2*1024*1024,QS_PC_UA);
-        Diagnostics.log("qishui-account","detail status="+reply.optString("status_code")+" keys="+reply.names());
-        String title=Library.label(reply.optString("name",reply.optString("title")),"汽水歌单",100);
-        JSONObject playlist=reply.optJSONObject("playlist");
-        if(playlist!=null)title=Library.label(playlist.optString("name",playlist.optString("title")),title,100);
-        JSONArray rows=null;
-        for(String key:new String[]{"media","medias","tracks","items"}){
-            rows=reply.optJSONArray(key);
-            if(rows!=null)break;
-        }
-        if(rows==null&&playlist!=null){
-            for(String key:new String[]{"media","medias","tracks","items"}){
-                rows=playlist.optJSONArray(key);
-                if(rows!=null)break;
+        int count=Math.max(1,Math.min(100,limit));
+        String query="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)
+            +"&cursor=0&count="+count+"&aid=386088&version_code=30000000";
+        JSONObject reply=null;
+        String title="汽水歌单";
+        for(int attempt=0;attempt<2;attempt++){
+            try{
+                if(attempt==0){
+                    reply=PlatformCatalog.get(PlatformCatalog.QS,query,value,2*1024*1024,QS_PC_UA);
+                }else{
+                    JSONObject payload=new JSONObject().put("playlist_id",id).put("cursor",0).put("count",count);
+                    reply=PlatformCatalog.post(PlatformCatalog.QS,"/luna/playlist/detail",value,payload.toString(),2*1024*1024,QS_PC_UA);
+                }
+            }catch(Exception e){
+                Diagnostics.log("qishui-account","detail attempt"+attempt+" fail "+PublicHttps.message(e,""));
+                continue;
+            }
+            Diagnostics.log("qishui-account","detail attempt"+attempt+" status="+reply.optString("status_code")+" keys="+reply.names());
+            JSONArray rows=detailRows(reply);
+            if(rows!=null&&rows.length()>0){
+                title=detailTitle(reply,title);
+                return new AudiusCatalog.Result(title,detailTracks(rows,limit),0);
             }
         }
-        if(rows==null)Diagnostics.log("qishui-account","detail body="+shape(reply,2));
+        if(reply!=null)Diagnostics.log("qishui-account","detail body="+shape(reply,2));
+        return new AudiusCatalog.Result(detailTitle(reply,title),new java.util.ArrayList<>(),0);
+    }
+    private static JSONArray detailRows(JSONObject reply){
+        if(reply==null)return null;
+        for(String key:new String[]{"media_list","media_resources","media","tracks","items","medias"}){
+            JSONArray rows=reply.optJSONArray(key);
+            if(rows!=null)return rows;
+        }
+        JSONObject playlist=reply.optJSONObject("playlist");
+        if(playlist!=null)for(String key:new String[]{"media_list","media_resources","media","tracks","items"}){
+            JSONArray rows=playlist.optJSONArray(key);
+            if(rows!=null)return rows;
+        }
+        return null;
+    }
+    private static String detailTitle(JSONObject reply,String fallback){
+        if(reply==null)return fallback;
+        JSONObject playlist=reply.optJSONObject("playlist");
+        String name=(playlist==null?reply:playlist).optString("title",(playlist==null?reply:playlist).optString("name"));
+        return Library.label(name,fallback,100);
+    }
+    private static java.util.ArrayList<Library.Track> detailTracks(JSONArray rows,int limit){
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
-        for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
+        for(int i=0;i<rows.length()&&out.size()<limit;i++){
             Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
         }
-        return new AudiusCatalog.Result(title,new java.util.ArrayList<>(out.values()),0);
+        return new java.util.ArrayList<>(out.values());
     }
     private static JSONObject firstObj(JSONObject node,String... keys){
         for(String key:keys){
