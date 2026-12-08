@@ -92,6 +92,7 @@ public final class PlaybackService extends Service {
     private static final java.util.concurrent.ExecutorService MEDIA=java.util.concurrent.Executors.newFixedThreadPool(2);
     private android.graphics.Bitmap trackArtwork;
     private int index = -1, duration, position, consecutiveFailures;
+    private boolean preparedCache;
     private String status = "idle", error = "", notice = "";
     private PlaybackMode mode = PlaybackMode.ALL;
     private boolean prepared, wantsPlay, hasFocus, resumeOnGain, foreground, radio;
@@ -226,6 +227,13 @@ public final class PlaybackService extends Service {
             handler.post(()->{if(player==fresh&&active==this&&image!=null){trackArtwork=image;changed();}});
         });
         if(!PlatformCatalog.isReference(track)){prepare(fresh,track,null,"");return;}
+        // 播过一次的音频已留在本地时直接用它，既快又能离线。
+        if(PlaybackCache.get(this).has(track.id)){
+            preparedCache=true;
+            prepare(fresh,track,"file://"+PlaybackCache.get(this).file(track.id).getAbsolutePath(),"");
+            preparedCache=false;
+            return;
+        }
         // An enabled script source tries first; when it yields no usable URL the platform's own address is
         // still fetched (even if only a trial clip), so a failing script never leaves the user with silence.
         if(playbackSources.resolveEnabled(track,(grant,headers,reason)->handler.post(()->{
@@ -273,6 +281,8 @@ public final class PlaybackService extends Service {
     };
     private void prepare(MediaPlayer fresh,Library.Track track,String grantedUrl,String headersJson){
         final MediaPlayer target=fresh;
+        // 网络地址播出来的同时留一份本地副本；下一首之前就绪，不阻塞播放。
+        if(grantedUrl!=null&&grantedUrl.startsWith("http"))PlaybackCache.get(this).save(track.id,grantedUrl,headersJson);
         try {
             fresh.setAudioAttributes(attributes);
             fresh.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);

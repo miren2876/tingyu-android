@@ -311,6 +311,18 @@ final class Library {
     }
     private File offline(Track track) { return new File(new File(context.getFilesDir(), "offline"), track.id + ".audio"); }
 
+    long offlineBytes() {
+        long total = 0;
+        File[] files = new File(context.getFilesDir(), "offline").listFiles();
+        if (files != null) for (File file : files) total += file.length();
+        return total;
+    }
+    int clearOfflineAll() {
+        File[] files = new File(context.getFilesDir(), "offline").listFiles();
+        int removed = 0;
+        if (files != null) for (File file : files) if (file.delete()) removed++;
+        return removed;
+    }
     private boolean hasOffline(Track track) { return offline(track).isFile() || documents.saved(track.id) != null; }
 
     void bind(MediaPlayer player, Track track) throws IOException {

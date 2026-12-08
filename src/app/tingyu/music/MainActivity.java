@@ -487,7 +487,26 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
         @JavascriptInterface public String currentQuality() { return sources.lastQuality(); }
-        @JavascriptInterface public void queueEdit(String op, int a, int b) {
+        @JavascriptInterface public String cacheStats() {
+            try {
+                PlaybackCache audio = PlaybackCache.get(MainActivity.this);
+                return new org.json.JSONObject()
+                    .put("audio", audio.bytes())
+                    .put("audioCount", audio.count())
+                    .put("covers", ArtworkCache.get(MainActivity.this).diskBytes())
+                    .put("offline", library.offlineBytes())
+                    .toString();
+            } catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface public void clearCache(String kind) {
+            try {
+                if ("audio".equals(kind)) PlaybackCache.get(MainActivity.this).clear();
+                else if ("covers".equals(kind)) ArtworkCache.get(MainActivity.this).clearDisk();
+                else if ("offline".equals(kind)) library.clearOfflineAll();
+            } catch (RuntimeException ignored) {}
+            toast("缓存已清理。");
+        }
+@JavascriptInterface public void queueEdit(String op, int a, int b) {
             try {
                 startForegroundService(new Intent(MainActivity.this, PlaybackService.class)
                     .setAction(PlaybackService.QUEUE_EDIT).putExtra("op", op).putExtra("a", a).putExtra("b", b));

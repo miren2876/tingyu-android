@@ -21,16 +21,57 @@ final class ArtworkCache {
     private ArtworkCache(Context context) { this.context=context.getApplicationContext(); }
     static synchronized ArtworkCache get(Context context){if(shared==null)shared=new ArtworkCache(context);return shared;}
     Bitmap thumbnail(Library.Track track){byte[] bytes=load(track);return bytes==null||bytes.length==0?null:BitmapFactory.decodeByteArray(bytes,0,bytes.length);}
+    /** 封面按「曲目 + 封面地址」落盘，进程重启后第一帧就能显示，不必先看到占位图。 */
+    private static final java.util.concurrent.Executor DISK=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private java.io.File coverDir(){return new java.io.File(context.getFilesDir(),"covers");}
+    private java.io.File diskFor(Library.Track t){
+        try{
+            java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest=md.digest((t.id+"|"+(t.artwork==null?"":t.artwork)).getBytes("UTF-8"));
+            StringBuilder name=new StringBuilder();
+            for(int i=0;i<12;i++)name.append(String.format(java.util.Locale.ROOT,"%02x",digest[i]&255));
+            return new java.io.File(coverDir(),name+".img");
+        }catch(Exception e){return null;}
+    }
+    long diskBytes(){
+        long total=0;
+        java.io.File[] files=coverDir().listFiles();
+        if(files!=null)for(java.io.File file:files)total+=file.length();
+        return total;
+    }
+    void clearDisk(){
+        java.io.File[] files=coverDir().listFiles();
+        if(files!=null)for(java.io.File file:files)file.delete();
+        cache.evictAll();
+    }
     private byte[] load(Library.Track track) {
         byte[] cover = null;
         if (track != null) {
             String key = track.id + ':' + track.artwork.hashCode();
             cover = cache.get(key);
             if (cover == null) {
-                try {
-                    cover = fromTrack(track);
-                    cache.put(key,cover==null?NONE:cover);
-                } catch (Exception ignored) { cover = null; }
+                java.io.File saved = diskFor(track);
+                if (saved != null && saved.isFile() && saved.length() > 0) {
+                    try { cover = java.nio.file.Files.readAllBytes(saved.toPath()); cache.put(key, cover); }
+                    catch (Exception ignored) { cover = null; }
+                }
+                if (cover == null) {
+                    try {
+                        cover = fromTrack(track);
+                        cache.put(key,cover==null?NONE:cover);
+                        if (cover != null && cover.length > 0 && saved != null) {
+                            final byte[] data = cover;
+                            final java.io.File target = saved;
+                            DISK.execute(() -> {
+                                try {
+                                    java.io.File dir = target.getParentFile();
+                                    if (dir != null && !dir.isDirectory()) dir.mkdirs();
+                                    java.nio.file.Files.write(target.toPath(), data);
+                                } catch (Exception ignored) {}
+                            });
+                        }
+                    } catch (Exception ignored) { cover = null; }
+                }
             }
         }
         return cover;
