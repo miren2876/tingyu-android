@@ -619,17 +619,30 @@ final class PlatformAccounts {
             .putString("url",Library.label(url,"",300))
             .putString("token",Library.label(token,"",200)).apply();
     }
-    /** 问签名器要一组签名头（x-helios / x-medusa / ms_token / a_bogus）。 */
-    private java.util.Map<String,String> signLuna(String url,String body)throws Exception{
+    /**
+     * 问签名器要一组签名头。契约见 libresoda docs/SIGNER-SERVICE.md：
+     * 汽水的应用签名覆盖「URL + 这次请求的全部请求头」，所以必须把即将发送的头交过去，
+     * 回包里的头再原样写回真实请求。
+     */
+    private java.util.Map<String,String> signLuna(String url,String body,String cookie)throws Exception{
         String endpoint=signerUrl();
         if(endpoint.isEmpty())throw new IOException("还没有配置签名器地址。");
-        if(!endpoint.matches("^https?://[^\\s]+$"))throw new IOException("签名器地址格式不对。");
-        java.util.Map<String,String> out=new java.util.LinkedHashMap<>();
+        String agent="LunaPC/3.8.0(467160162)";
+        java.util.Map<String,String> sent=new java.util.LinkedHashMap<>();
+        sent.put("User-Agent",agent);
+        sent.put("Content-Type","application/json; charset=utf-8");
+        sent.put("X-SS-STUB",md5Upper(body));
+        if(cookie!=null&&!cookie.isEmpty())sent.put("Cookie",cookie);
+        sent.put("x-luna-background-type","foreground");
+        sent.put("x-luna-is-background-req","0");
+        sent.put("x-luna-is-local-user","1");
+        JSONObject headerPayload=new JSONObject();
+        for(java.util.Map.Entry<String,String> e:sent.entrySet())headerPayload.put(e.getKey(),e.getValue());
         JSONObject request=new JSONObject()
             .put("url",url).put("method","POST").put("body",body)
-            .put("ts_ms",System.currentTimeMillis()).put("headers",new JSONObject());
+            .put("ts_ms",System.currentTimeMillis()).put("headers",headerPayload);
         javax.net.ssl.HttpsURLConnection conn=(javax.net.ssl.HttpsURLConnection)java.net.URI.create(endpoint).toURL().openConnection();
-        conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(12000);
+        conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(15000);
         conn.setRequestMethod("POST");conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
         String token=signerToken();
@@ -644,19 +657,32 @@ final class PlatformAccounts {
             text=new String(LyricsLookup.readBounded(in,256*1024),java.nio.charset.StandardCharsets.UTF_8);
         }finally{conn.disconnect();}
         JSONObject root=new JSONObject(text);
+        if(root.has("ok")&&!root.optBoolean("ok")){
+            throw new IOException("签名器拒绝签名："+root.optString("error",root.optString("message","未知原因")));
+        }
+        java.util.Map<String,String> out=new java.util.LinkedHashMap<>(sent);
         JSONObject headers=root.optJSONObject("headers");
         if(headers!=null){
             java.util.Iterator<String> keys=headers.keys();
             while(keys.hasNext()){
                 String key=keys.next();
                 String value=headers.optString(key);
-                if(!key.isEmpty()&&!value.isEmpty())out.put(key,value);
+                if(!key.isEmpty()&&!value.isEmpty()&&!"Cookie".equalsIgnoreCase(key))out.put(key,value);
             }
         }
-        for(String alias:new String[]{"X-Helios","x-helios"})if(root.optString(alias).length()>0)out.put("x-helios",root.optString(alias));
-        for(String alias:new String[]{"X-Medusa","x-medusa"})if(root.optString(alias).length()>0)out.put("x-medusa",root.optString(alias));
-        if(out.isEmpty())throw new IOException("签名器没有返回签名头。");
+        boolean signed=false;
+        for(String name:new String[]{"x-helios","x-medusa"})if(out.containsKey(name))signed=true;
+        if(!signed)throw new IOException("签名器没有返回签名头。");
         return out;
+    }
+    private static String md5Upper(String text){
+        try{
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("MD5");
+            byte[] bytes=digest.digest((text==null?"":text).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder out=new StringBuilder();
+            for(byte b:bytes)out.append(String.format("%02X",b));
+            return out.toString();
+        }catch(java.security.NoSuchAlgorithmException e){return "";}
     }
     /** luna 网关参数（App 客户端口径）。 */
     private static String lunaQuery(){
@@ -681,10 +707,10 @@ final class PlatformAccounts {
         JSONObject reply;
         String feedUrl="https://api.qishui.com/luna/feed/song-tab?aid=386088&app_name=luna&device_platform=android&version_name=19.1.0&version_code=19010000&channel=official&region=cn&geo_region=cn&os_region=cn";
         if(!signerUrl().isEmpty()){
-            java.util.Map<String,String> signed=signLuna(feedUrl,payload.toString());
+            java.util.Map<String,String> signed=signLuna(feedUrl,payload.toString(),value);
             Diagnostics.log("qishui-account","personal signed="+signed.keySet());
             reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
-                feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"Luna/19.1.0 Android",signed);
+                feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.8.0(467160162)",signed);
         }else{
             QishuiSigner page=QishuiSigner.of(activity);
             page.cookies(value);
