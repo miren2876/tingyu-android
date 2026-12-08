@@ -293,8 +293,8 @@ public final class PlaybackService extends Service {
         StreamQuality tier=candidate==null?StreamQuality.UNKNOWN:candidate.tier;
         String source=candidate==null?"":candidate.platform;
         stage="buffering";changed();
-        if(grantedUrl!=null&&Qmc2.looksEncryptedUrl(grantedUrl)){
-            if(Qmc2.ekeyFor(grantedUrl)==null){failedCandidate(fresh,track,candidate,"音频没有可用解密数据。");return;}
+        if(grantedUrl!=null&&(Qmc2.looksEncryptedUrl(grantedUrl)||QishuiPlayback.keyFor(grantedUrl)!=null)){
+            if(QishuiPlayback.keyFor(grantedUrl)==null&&Qmc2.ekeyFor(grantedUrl)==null){failedCandidate(fresh,track,candidate,"音频没有可用解密数据。");return;}
             PlaybackCache.get(this).save(track.id,grantedUrl,headers,tier,source);
             awaitDecrypted(fresh,track,candidate,0);return;
         }

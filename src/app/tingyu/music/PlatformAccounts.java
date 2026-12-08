@@ -637,8 +637,9 @@ final class PlatformAccounts {
      *  - openhongguo（unidbg 跑安卓 libmetasec_ml.so）：{"url","body_hex"} → {"headers"}
      * 汽水签名覆盖「URL + 请求头」，所以必须把即将发送的头交给第一类服务；第二类只吃 URL 与 body。
      */
-    private java.util.Map<String,String> signLuna(String url,String body,String cookie)throws Exception{
-        String endpoint=signerUrl().trim();
+    private java.util.Map<String,String> signLuna(String url,String body,String cookie)throws Exception{return signLuna(activity,url,body,cookie);}
+    static java.util.Map<String,String> signLuna(Context context,String url,String body,String cookie)throws Exception{
+        String endpoint=context.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("url","").trim();
         if(endpoint.isEmpty())throw new IOException("还没有配置签名器地址。");
         String agent="LunaPC/3.5.2(432650163)";
         java.util.Map<String,String> sent=new java.util.LinkedHashMap<>();
@@ -664,7 +665,7 @@ final class PlatformAccounts {
         conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(25000);
         conn.setRequestMethod("POST");conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type","application/json; charset=utf-8");
-        String token=signerToken().trim();
+        String token=context.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("token","").trim();
         if(!token.isEmpty()){
             conn.setRequestProperty("Authorization","Bearer "+token);
             conn.setRequestProperty("X-Signer-Token",token);

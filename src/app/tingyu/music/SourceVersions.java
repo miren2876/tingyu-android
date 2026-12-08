@@ -10,7 +10,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Reads version declarations as text. A check never runs the downloaded script. */
 final class SourceVersions {
-    static final int MAX_SCRIPT=1024*1024;
+    static final int MAX_SCRIPT=4*1024*1024;
     private static final Pattern VERSION=Pattern.compile("^v?(\\d{1,8}(?:\\.\\d{1,8}){0,3})(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?(?:\\+[0-9A-Za-z.-]+)?$");
     private static final Pattern EXPORT_VERSION=Pattern.compile("(?:[,{;]|^)\\s*['\"]?version['\"]?\\s*:\\s*(['\"])([^'\"\\r\\n]{1,32})\\1");
     private SourceVersions(){}
@@ -61,7 +61,7 @@ final class SourceVersions {
         c.setRequestProperty("Accept","application/javascript, text/plain, */*");
         try{
             if(c.getResponseCode()!=200)throw new IOException("更新地址未直接返回 HTTPS 文件。");
-            if(c.getContentLengthLong()>MAX_SCRIPT)throw new IOException("更新文件超过 1 MB。");
+            if(c.getContentLengthLong()>MAX_SCRIPT)throw new IOException("更新文件超过 4 MB。");
             try(InputStream in=c.getInputStream()){
                 String code=new String(LyricsLookup.readBounded(in,MAX_SCRIPT),StandardCharsets.UTF_8).replaceFirst("^\uFEFF","").trim();
                 if(code.isEmpty()||code.startsWith("<")||code.startsWith("{")||code.startsWith("["))throw new IOException("更新地址没有返回 JS 脚本。");

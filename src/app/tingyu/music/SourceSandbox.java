@@ -76,9 +76,9 @@ final class SourceSandbox {
                 @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                     Uri url=request.getUrl(); String path=url.getPath();
                     if(!"GET".equals(request.getMethod()) || !"https".equals(url.getScheme()) || !"tingyu-source.invalid".equals(url.getHost())
-                        || url.getPort()!=-1 || url.getUserInfo()!=null || url.getQuery()!=null || path==null || !path.matches("/(index\\.html|runner\\.js|worker\\.js)"))return denied();
+                        || url.getPort()!=-1 || url.getUserInfo()!=null || url.getQuery()!=null || path==null || !path.matches("/(index\\.html|runner\\.js|worker\\.js|crypto-js\\.js|he\\.js)"))return denied();
                     Map<String,String> headers=new HashMap<>(); headers.put("X-Content-Type-Options","nosniff");
-                    if(path.equals("/worker.js"))headers.put("Content-Security-Policy","default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'; child-src 'none'");
+                    if(path.equals("/worker.js"))headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'; worker-src 'none'; child-src 'none'");
                     try {return new WebResourceResponse(path.endsWith(".html")?"text/html":"application/javascript","UTF-8",200,"OK",headers,context.getAssets().open("web/sandbox"+path));}
                     catch(IOException e){return denied();}
                 }

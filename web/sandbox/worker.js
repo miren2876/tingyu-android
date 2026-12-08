@@ -303,7 +303,15 @@ axios.create=config=>Object.assign(options=>axios({...config,...options}),{get:(
 axios.default=axios;
 const qs={stringify:obj=>new URLSearchParams(obj).toString(),parse:value=>Object.fromEntries(new URLSearchParams(value))};
 qs.default=qs;
-const requireModule=name=>{if(name==='axios')return axios;if(name==='qs')return qs;throw Error(`暂不支持脚本依赖 ${bounded(name,48)}。`);};
+const requireModule=name=>{
+  if(name==='axios')return axios;if(name==='qs')return qs;
+  if(name==='crypto-js'||name==='he'){
+    const key=name==='he'?'he':'CryptoJS';
+    if(!globalThis[key]&&typeof importScripts==='function')importScripts(name+'.js');
+    if(globalThis[key])return globalThis[key];
+  }
+  throw Error(`暂不支持脚本依赖 ${bounded(name,48)}。`);
+};
 function audio(result) {
   if(typeof result==='string')return {url:result,headers:{}};
   if(result && typeof result.url==='string') {

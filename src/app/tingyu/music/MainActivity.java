@@ -236,7 +236,7 @@ public final class MainActivity extends Activity {
                             String text = LyricsLookup.decode(LyricsLookup.readBounded(in, TEXT_LIMIT));
                             send("lyrics", new JSONObject().put("id", track).put("text", text).put("source", "手动导入").toString());
                         }
-                    } else send(request == SOURCE ? "sources" : "collection", readText(uri));
+                    } else send(request == SOURCE ? "sources" : "collection", readText(uri,request==SOURCE?SourceVersions.MAX_SCRIPT:TEXT_LIMIT));
                 } catch (IOException | JSONException | RuntimeException e) { toast("文件无法读取或写入，或超过 512 KB。"); }
             });
         }
@@ -266,6 +266,11 @@ public final class MainActivity extends Activity {
     private void deliverLyrics(String id,String text,String translation,String source)throws JSONException{
         send("lyrics",new JSONObject().put("id",id).put("text",text).put("translation",translation).put("source",source).toString());
     }
+    private PlatformCatalog.LyricText platformLyrics(Library.Track track)throws IOException,JSONException{
+        String session=PlatformAccounts.availableSession(this,track.kind);
+        if(PlatformCatalog.QS.equals(track.kind)&&QishuiPlayback.configured(this))try{return QishuiPlayback.lyrics(this,track,session);}catch(Exception e){Diagnostics.log("qishui-play","官方歌词读取失败，尝试原有歌词接口。");}
+        return PlatformCatalog.lyrics(track,session);
+    }
     private void lookupLyrics(String id, boolean online) { lookupLyrics(id,online,null,null); }
     private void lookupLyrics(String id, boolean online,String newTitle,String newArtist) {
         Library.Track track=library.find(id);
@@ -274,7 +279,7 @@ public final class MainActivity extends Activity {
         try {
             if(!online){deliverLyrics(id,library.documents.matchLocal(track),"同名 LRC");return;}
             if(newTitle==null&&PlatformCatalog.isReference(track))try{
-                PlatformCatalog.LyricText exact=PlatformCatalog.lyrics(track,PlatformAccounts.availableSession(this,track.kind));
+                PlatformCatalog.LyricText exact=platformLyrics(track);
                 if(!exact.original.isEmpty()){deliverLyrics(id,exact.original,exact.translation,PlatformCatalog.name(track.kind));return;}
             }catch(IOException|JSONException ignored){}
             String title=newTitle==null?track.title:Library.label(newTitle,"",160),performer=newTitle==null?track.artist:Library.label(newArtist,"",160);
@@ -304,12 +309,12 @@ public final class MainActivity extends Activity {
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) scanMusic();
         else send("scan-error", "未获得音频读取权限。可以手动导入，或在系统设置中允许听屿读取音乐和音频。");
     }
-    private String readText(Uri uri) throws IOException {
+    private String readText(Uri uri,int limit) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(uri); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             if (in == null) throw new IOException("文件不可读。");
             byte[] buffer = new byte[8192]; int n;
             while ((n = in.read(buffer)) != -1) {
-                if (out.size() + n > TEXT_LIMIT) throw new IOException("文件过大。");
+                if (out.size() + n > limit) throw new IOException("文件过大。");
                 out.write(buffer, 0, n);
             }
             return LyricsLookup.decode(out.toByteArray());
@@ -730,13 +735,20 @@ public final class MainActivity extends Activity {
             ONLINE.execute(()->{
                 try{
                     if(track==null)throw new IOException("曲目已失效，请重新搜索。");
-                    PlatformCatalog.LyricText lyric=PlatformCatalog.lyrics(track,PlatformAccounts.availableSession(MainActivity.this,track.kind));
+                    PlatformCatalog.LyricText lyric=platformLyrics(track);
                     if(lyric.original.isEmpty())throw new IOException("原平台未返回可用歌词，可以按歌名和歌手另行匹配。");
                     deliverLyrics(id,lyric.original,lyric.translation,PlatformCatalog.name(track.kind));
                 }catch(Exception e){send("lyrics-error",PublicHttps.message(e,"暂时无法读取原平台歌词。"));}
             });
         }
+        @JavascriptInterface public boolean qishuiOfficialFirst(){return getSharedPreferences("playback",MODE_PRIVATE).getBoolean("qishui-official-first",true);}
+        @JavascriptInterface public void setQishuiOfficialFirst(boolean on){getSharedPreferences("playback",MODE_PRIVATE).edit().putBoolean("qishui-official-first",on).apply();}
         @JavascriptInterface public String scripts() { return sources.catalog(); }
+        @JavascriptInterface public String subscriptions() { return sources.subscriptions.catalog(); }
+        @JavascriptInterface public void importSubscription(String text,String url,String domains) { sources.subscriptions.start(text,url,domains); }
+        @JavascriptInterface public void updateSubscription(String id) { sources.subscriptions.refresh(id); }
+        @JavascriptInterface public void cancelSubscription() { sources.subscriptions.cancel(); }
+        @JavascriptInterface public void removeSubscription(String id) { sources.subscriptions.remove(id); }
         @JavascriptInterface public void fetchScript(String url,String mode,String hosts) { sources.fetch(url,mode,hosts); }
         @JavascriptInterface public void installScript(String token) { sources.install(token); }
         @JavascriptInterface public void checkScriptUpdates(boolean manual) { sources.checkUpdates(manual); }

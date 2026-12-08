@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const root=path.resolve(__dirname,'../web/sandbox');
+function execute(code,mode='musicfree',op='inspect',args={}){return new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>reject(Error('Plugin timeout')),10000);
+ const self={postMessage(raw){const result=JSON.parse(raw);if(result.type==='console')return;if(result.type==='http'){clearTimeout(timer);reject(Error('Unexpected network during inspection'));return;}clearTimeout(timer);resolve(result);}};
+ const ctx=vm.createContext({self,URL,URLSearchParams,TextEncoder,TextDecoder,atob,btoa,crypto,Blob,Response,CompressionStream,DecompressionStream});
+ ctx.importScripts=(name)=>{assert.ok(['crypto-js.js','he.js'].includes(name));vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),ctx,{timeout:3000});};
+ vm.runInContext(fs.readFileSync(path.join(root,'worker.js'),'utf8'),ctx,{timeout:3000});self.onmessage({data:JSON.stringify({code,mode,op,args})});
+});}
+(async()=>{
+ const fixture=`const c=require('crypto-js'),he=require('he');module.exports={platform:'dep-test',search(){return {data:[]}},getMediaSource(){return {url:'https://example.org/a.mp3'}},version:c.MD5('abc').toString(),getLyric(){return {rawLrc:he.decode('A &amp; B &#x4e2d;')}}};`;
+ assert.equal((await execute(fixture)).value.version,'900150983cd24fb0d6963f7d28e17f72');
+ assert.equal((await execute(fixture,'musicfree','lyric')).value.text,'A & B 中');
+ const dir=process.argv[2];if(dir)for(const file of fs.readdirSync(dir).filter(x=>x.endsWith('.plugin.js'))){const r=await execute(fs.readFileSync(path.join(dir,file),'utf8'));assert.ok(r.value?.platform,`${file}: ${r.error}`);console.log('INSPECT PASS '+file+' '+r.value.platform);}
+ console.log('PASS bundled crypto-js/he, sandbox dependencies'+(dir?', seven supplied subscription plugins':''));
+})().catch(e=>{console.error(e);process.exitCode=1;});

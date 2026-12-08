@@ -79,6 +79,8 @@ final class PlaybackResolver {
         for(StreamQuality.Slot slot:StreamQuality.plan(mode,platforms)){
             String provider=slot.platform;
             if(cache!=null&&cache.matches(slot.tier,provider))steps.add(new Step(slot,CACHE,""));
+            boolean officialFirst="qs".equals(provider)&&context.getSharedPreferences("playback",Context.MODE_PRIVATE).getBoolean("qishui-official-first",true);
+            if(officialFirst&&nativeFor(provider,slot.tier))steps.add(new Step(slot,NATIVE,""));
             List<String> declared=aliases.get(provider);
             if(declared!=null&&(TrackMatcher.knownOnly(provider)||TrackMatcher.supported(provider))){
                 String type=slot.tier.scriptType(declared);
@@ -86,7 +88,7 @@ final class PlaybackResolver {
                 if(type.isEmpty()&&declared.size()==6)type=slot.tier.scriptTypes[0];
                 steps.add(new Step(slot,LX,type));
             }
-            if(nativeFor(provider,slot.tier))steps.add(new Step(slot,NATIVE,""));
+            if(!officialFirst&&nativeFor(provider,slot.tier))steps.add(new Step(slot,NATIVE,""));
         }
     }
     private boolean nativeFor(String platform,StreamQuality grade){
@@ -152,7 +154,12 @@ final class PlaybackResolver {
         if(!sessions.containsKey(p))sessions.put(p,PlatformAccounts.availableSession(context,kind));
         PlatformCatalog.Media media;
         if("qs".equals(p)){
-            if(qishui==null){qishui=new ArrayList<>();qishui.addAll(PlatformCatalog.qishuiChoices(item,sessions.get(p)));}
+            if(qishui==null){
+                qishui=new ArrayList<>();
+                if(QishuiPlayback.configured(context))try{qishui.addAll(QishuiPlayback.choices(context,item,sessions.get(p)));}
+                catch(Exception e){Diagnostics.log("qishui-play",PublicHttps.message(e,"官方取流失败，保留音源回退。"));}
+                if(qishui.isEmpty())qishui.addAll(PlatformCatalog.qishuiChoices(item,sessions.get(p)));
+            }
             media=null;
             for(PlatformCatalog.Media row:qishui)if(row.tier==step.slot.tier){media=row;break;}
             if(media==null&&step.slot.tier==StreamQuality.LOW)for(PlatformCatalog.Media row:qishui)if(row.tier==StreamQuality.UNKNOWN){media=row;break;}

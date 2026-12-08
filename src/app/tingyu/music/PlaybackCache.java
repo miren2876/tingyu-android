@@ -150,6 +150,12 @@ final class PlaybackCache {
     /** 加密流（.mflac/.mgg 等）下载完就地解密；没有 ekey 就放弃，别留下不能播的文件。 */
     private boolean decryptIfNeeded(File tmp, String url) {
         try {
+            byte[] qsKey=QishuiPlayback.keyFor(url);
+            if(qsKey!=null){
+                if(tmp.length()>120L*1024*1024)throw new java.io.IOException("汽水音频超过 120MB。");
+                byte[] plain=QishuiAudio.decrypt(java.nio.file.Files.readAllBytes(tmp.toPath()),qsKey);
+                java.nio.file.Files.write(tmp.toPath(),plain);return true;
+            }
             byte[] head = new byte[8];
             try (java.io.FileInputStream in = new java.io.FileInputStream(tmp)) {
                 if (in.read(head) < 4) return true;

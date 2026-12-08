@@ -43,6 +43,7 @@ cpSync(join(root, 'web'), join(assets, 'web'), { recursive: true });
 run(process.execPath, join(root, 'scripts/demo-audio.mjs'), audios);
 run(process.execPath, join(root, 'scripts/verify.cjs'), audios);
 run(process.execPath, join(root, 'scripts/source-worker-check.cjs'));
+run(process.execPath, join(root, 'scripts/musicfree-subscription-check.cjs'));
 run(process.execPath, join(root, 'scripts/qq-mobile-qr-check.cjs'));
 run(aapt, 'compile', '--dir', join(root, 'res'), '-o', res);
 run(aapt, 'link', '-I', platform, '--manifest', join(root, 'AndroidManifest.xml'), '-o', base, res);
@@ -51,12 +52,13 @@ const files = readdirSync(src, { recursive: true }).filter(file => file.endsWith
 run(jtool('javac'), '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', platform, '-d', classes, ...files);
 const tests = make(join(stage, 'test-classes'));
 const testCp = [classes, tests, platform].join(process.platform === 'win32' ? ';' : ':');
-run(jtool('javac'), '-encoding', 'UTF-8', '-cp', classes, '-d', tests, ...['PlaybackModeCheck','ProxyCheck','CacheFileCheck','StreamQualityCheck','SourceVersionCheck'].map(name=>join(root, `scripts/${name}.java`)));
+run(jtool('javac'), '-encoding', 'UTF-8', '-cp', classes, '-d', tests, ...['PlaybackModeCheck','ProxyCheck','CacheFileCheck','StreamQualityCheck','SourceVersionCheck','QishuiAudioCheck'].map(name=>join(root, `scripts/${name}.java`)));
 run(java, '-cp', testCp, 'app.tingyu.music.PlaybackModeCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.ProxyCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.CacheFileCheck', join(audios, 'demo-wave.wav'));
 run(java, '-cp', testCp, 'app.tingyu.music.StreamQualityCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.SourceVersionCheck');
+run(java, '-cp', testCp, 'app.tingyu.music.QishuiAudioCheck');
 run(jar, 'cf', classJar, '-C', classes, '.');
 run(java, '-cp', d8, 'com.android.tools.r8.D8', '--release', '--min-api', '28', '--lib', platform, '--output', dex, classJar);
 // Windows AAPT2 can emit backslashes with -A; jar writes canonical asset names.

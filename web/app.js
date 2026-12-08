@@ -858,8 +858,8 @@
     const badge=p=>p.mode==='lx'?'LX':p.mode==='musicfree'?'MF':'清单';
     const meta=p=>[p.origin||p.hosts?.[0]||'本地文件',p.version?'v '+p.version:'未声明版本'].join(' · ');
     const card=p=>`<article class="utility-card" data-plugin-card="${esc(p.id)}"><div class="card-top"><span class="format-badge">${badge(p)}</span><div class="grow"><h2>${routeLink('script/'+p.id,p.name,'text-link')}</h2><p>${esc(meta(p))}</p></div>${sourceToggle(p)}</div>${sourcePlatforms(p)}${sourceVersionNote(p)}<div class="utility-actions">${sourceUpdateActions(p)}${action('script-remove','移除',p.id,'secondary-btn')}</div></article>`;
-    const playbackSources=`<section class="utility-section"><h2>播放音源</h2><div class="surface preferences-fields"><label class="toggle-row">允许跨平台换源<input id="cross-source" type="checkbox" ${native?.crossSource?.()?'checked':''} aria-label="允许跨平台换源"></label><button type="button" class="control-row destination-row" ${attrs('source-priority')} aria-haspopup="dialog"><span>音源优先顺序</span><span class="quality-value">${esc(priorityNames[sourcePriority()[0]])}${icon('chevron-right',true)}</span></button></div><p class="utility-note">同一音质按顺序尝试，全部无法播放才降档。</p></section>`;
-    const body=`${playbackSources}<div class="demo-note">${icon('music')}<span>${lx?`${esc(lx.name)} 正在取播放链接：点歌或播列表即可，不需要填写曲目信息。`:'导入 LX 或 MusicFree 脚本后，点歌时自动取播放链接。'}</span></div><button type="button" class="primary-btn wide-btn" ${attrs('source-import')}>${icon('plus',true)}导入插件</button>${plugins.length?`<section class="utility-section plugin-populated">${headingRow('已导入 · LX / MusicFree',action('source-check-updates','检查更新',undefined,'text-link','',plugins.some(p=>p.updateState==='checking')?'disabled':''))}<div>${plugins.map(card).join('')}</div></section>`:`<section class="plugin-empty empty-message"><h2>先带来一个音源</h2><p>导入你信任的 LX 或 MusicFree 插件。<br>脚本只拿到曲目 ID、歌名和歌手。</p><button type="button" class="secondary-btn" ${attrs('source-import')}>选择插件文件</button></section>`}<section class="utility-section"><h2>音源检查</h2><div class="utility-card"><h3>搜索与取链测试</h3><p class="utility-note">当前：${esc(lx?lx.name:(plugins[0]?.name||'未导入'))}</p><label class="form-field">搜索关键词<input type="search" id="probe-keyword" value="${esc(probe.q)}" maxlength="80" aria-label="测试歌曲关键词"></label><button type="button" class="secondary-btn wide-btn" ${attrs('source-probe')}>${probe.busy?'测试中…':'开始测试'}</button><div id="probe-results" class="probe-results" aria-live="polite">${probeRow('插件加载',probe.load)}${probeRow('歌曲搜索',probe.search)}${probeRow('播放取链',probe.play)}${(probe.results||[]).length?'<div class="chips probe-picks" role="group" aria-label="选择要测试的曲目">'+(probe.results||[]).map((track,index)=>action('probe-pick',track.title,index,'chip '+(probe.picked===index?'selected':''),'','aria-pressed="'+(probe.picked===index)+'"')).join('')+'</div>':''}${probe.picked!==undefined?`<div class="utility-actions">${action('probe-play',probe.loading?'准备中…':'试听选中','','secondary-btn')}${action('probe-stop','停止试听','','secondary-btn')}</div>`:''}</div><p class="feedback" role="status">${esc(probe.note||'不会向音乐平台发送请求。')}</p></div></section>`;
+    const playbackSources=`<section class="utility-section"><h2>播放音源</h2><div class="surface preferences-fields"><label class="toggle-row">汽水官方播放优先<input id="qishui-official-first" type="checkbox" ${native?.qishuiOfficialFirst?.()!==false?'checked':''} aria-label="汽水官方播放优先"></label><p class="utility-note">需已配置签名器。关闭后优先使用已启用音源；任一路失败会尝试另一路，试听仍明确提示。</p><label class="toggle-row">允许跨平台换源<input id="cross-source" type="checkbox" ${native?.crossSource?.()?'checked':''} aria-label="允许跨平台换源"></label><button type="button" class="control-row destination-row" ${attrs('source-priority')} aria-haspopup="dialog"><span>音源优先顺序</span><span class="quality-value">${esc(priorityNames[sourcePriority()[0]])}${icon('chevron-right',true)}</span></button></div><p class="utility-note">同一音质按顺序尝试，全部无法播放才降档。</p></section>`;
+    const body=`${playbackSources}${subscriptionCards()}<div class="demo-note">${icon('music')}<span>${lx?`${esc(lx.name)} 正在取播放链接：点歌或播列表即可，不需要填写曲目信息。`:'导入 LX 或 MusicFree 脚本后，点歌时自动取播放链接。'}</span></div><button type="button" class="primary-btn wide-btn" ${attrs('source-import')}>${icon('plus',true)}导入插件</button>${plugins.length?`<section class="utility-section plugin-populated">${headingRow('已导入 · LX / MusicFree',action('source-check-updates','检查更新',undefined,'text-link','',plugins.some(p=>p.updateState==='checking')?'disabled':''))}<div>${plugins.map(card).join('')}</div></section>`:`<section class="plugin-empty empty-message"><h2>先带来一个音源</h2><p>导入你信任的 LX 或 MusicFree 插件。<br>脚本只拿到曲目 ID、歌名和歌手。</p><button type="button" class="secondary-btn" ${attrs('source-import')}>选择插件文件</button></section>`}<section class="utility-section"><h2>音源检查</h2><div class="utility-card"><h3>搜索与取链测试</h3><p class="utility-note">当前：${esc(lx?lx.name:(plugins[0]?.name||'未导入'))}</p><label class="form-field">搜索关键词<input type="search" id="probe-keyword" value="${esc(probe.q)}" maxlength="80" aria-label="测试歌曲关键词"></label><button type="button" class="secondary-btn wide-btn" ${attrs('source-probe')}>${probe.busy?'测试中…':'开始测试'}</button><div id="probe-results" class="probe-results" aria-live="polite">${probeRow('插件加载',probe.load)}${probeRow('歌曲搜索',probe.search)}${probeRow('播放取链',probe.play)}${(probe.results||[]).length?'<div class="chips probe-picks" role="group" aria-label="选择要测试的曲目">'+(probe.results||[]).map((track,index)=>action('probe-pick',track.title,index,'chip '+(probe.picked===index?'selected':''),'','aria-pressed="'+(probe.picked===index)+'"')).join('')+'</div>':''}${probe.picked!==undefined?`<div class="utility-actions">${action('probe-play',probe.loading?'准备中…':'试听选中','','secondary-btn')}${action('probe-stop','停止试听','','secondary-btn')}</div>`:''}</div><p class="feedback" role="status">${esc(probe.note||'不会向音乐平台发送请求。')}</p></div></section>`;
     return utility('音源与插件','喜欢的音乐，用顺手的方式听。','settings',body);
   }
   function scriptPage(){
@@ -918,7 +918,15 @@
       });
       return;
     }
-    panel('选择要导入的音源',`<p class="sheet-note">读取到 ${feed.rows.length} 个插件${feed.skipped?`，已跳过 ${feed.skipped} 个无效条目`:''}。点选后先查看脚本来源，不会批量安装。</p><div class="quality-options">${feed.rows.map((row,i)=>`<button type="button" class="quality-option lyric-pick" ${attrs('panel-action',i)}><span>${esc(row.name)}<small>${esc(new URL(row.url).hostname)}${row.version?` · ${esc(row.version)}`:''}</small></span>${icon('chevron-right',true)}</button>`).join('')}</div>`,null,i=>{const row=feed.rows[Number(i)];if(row)scriptImportForm({...row,domains});});
+    panel('订阅音源',`<p class="sheet-note">共 ${feed.rows.length} 个插件${feed.skipped?`，跳过 ${feed.skipped} 个无效条目`:''}。全部导入会逐个在隔离环境校验；失败保留旧版本，不自动启用。${origin?'保存订阅地址，之后可一键更新。':'本地清单只批量导入，不保存在线订阅。'}</p><div class="utility-actions">${action('panel-action','全部导入'+(origin?'并订阅':''),'all','primary-btn')}</div><div class="quality-options">${feed.rows.map((row,i)=>`<button type="button" class="quality-option lyric-pick" ${attrs('panel-action',i)}><span>${esc(row.name)}<small>${esc(new URL(row.url).hostname)}${row.version?` · ${esc(row.version)}`:''}</small></span>${icon('chevron-right',true)}</button>`).join('')}</div>`,null,i=>{if(i==='all'){subscriptionProgress();useNative(n=>n.importSubscription(text,origin,domains));return;}const row=feed.rows[Number(i)];if(row)scriptImportForm({...row,domains});});
+  }
+  function subscriptionProgress(state={}){
+    const done=Boolean(state.done),failed=state.failures||[];
+    panel(done?'订阅处理完成':'正在导入订阅',`<div class="dialog-copy" data-subscription-progress><p role="status">${done?`${state.cancelled?'已取消。':''}成功 ${state.success||0} 个，失败 ${failed.length} 个。`:`${state.completed||0} / ${state.total||'…'} · ${esc(state.name||'正在读取清单…')}`}</p>${failed.length?`<ul>${failed.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}<p class="utility-note">旧插件与启用状态保留。失败项可用「更新订阅」重试。</p><div class="utility-actions">${done?action('close-panel','完成',undefined,'primary-btn'):action('panel-action','取消剩余任务','cancel','secondary-btn')}</div></div>`,null,()=>{useNative(n=>n.cancelSubscription());const p=content.querySelector('[role=status]');if(p)p.textContent='当前插件完成后取消…';});
+  }
+  function subscriptionCards(){
+    let rows=[];try{rows=JSON.parse(native?.subscriptions?.()||'[]');}catch{}
+    return rows.length?`<section class="utility-section"><h2>已订阅</h2>${rows.map(row=>`<article class="utility-card"><h3>${esc(new URL(row.url).hostname)}</h3><p class="utility-note">${esc(row.url)} · ${row.count} 个插件</p><div class="utility-actions">${action('subscription-update','更新订阅',row.id,'secondary-btn')}${action('subscription-remove','取消订阅',row.id,'text-link')}</div></article>`).join('')}</section>`:'';
   }
   function scriptPreview(info) {
     if(!dialog.open||!content.querySelector('[data-script-import]'))return;
@@ -1600,6 +1608,8 @@
       input.click();
     }
     else if(op==='script-import')scriptImportForm();
+    else if(op==='subscription-update'){subscriptionProgress();useNative(n=>n.updateSubscription(val));}
+    else if(op==='subscription-remove')panel('取消订阅？','<p>只移除订阅地址，已导入的插件和启用状态不会删除。</p><div class="utility-actions">'+action('close-panel','返回')+action('panel-action','取消订阅',val,'primary-btn')+'</div>',null,id=>{dialog.close();useNative(n=>n.removeSubscription(id));});
     else if(op==='script-play'){toast('正在获取播放地址…');useNative(n=>n.playScript(val));}
     else if(op==='script-retry'){
       const form=root.querySelector('#script-search-form');
@@ -1873,6 +1883,7 @@
     const target=event.target;
     if(target.id==='seek'){playerCommand('seek',Number(target.value));seeking=false;}
     if(target.id==='wifi'&&!store({...data,wifiOnly:target.checked}))target.checked=data.wifiOnly;
+    if(target.id==='qishui-official-first')useNative(n=>n.setQishuiOfficialFirst(target.checked));
     if(target.id==='cross-source')useNative(n=>n.setCrossSource(target.checked));
     if(target.dataset.scanId && mediaScan.phase==='ready') {
       if (target.checked) mediaScan.chosen.add(target.dataset.scanId); else mediaScan.chosen.delete(target.dataset.scanId);
@@ -1957,6 +1968,7 @@
       }
       else if(name==='account-playlists')showAccountPlaylists(JSON.parse(value));
       else if(name==='account-error'||name==='account-notice')toast(value);
+      else if(name==='source-batch'){const state=JSON.parse(value);if(state.done){refreshSourceFlags();if(page==='sources')render();}subscriptionProgress(state);}
       else if(name==='source-preview') scriptPreview(JSON.parse(value));
       else if(name==='source-update-preview')sourceUpdatePreview(JSON.parse(value));
       else if(name==='source-versions'){if((page==='sources'||page==='script')&&!dialog.open)render();}
@@ -1975,7 +1987,7 @@
       }
       else if(name==='source-error') {
         requestedSourceUpdate='';
-        const form=content.querySelector('[data-script-import],[data-script-preview],[data-script-update-link]');
+        const form=content.querySelector('[data-script-import],[data-script-preview],[data-script-update-link],[data-subscription-progress]');
         if(dialog.open&&form){
           form.querySelector('[role="status"]').textContent=value;
           if(form.matches('[data-script-import],[data-script-update-link]'))form.querySelector('[type="submit"]').disabled=false;

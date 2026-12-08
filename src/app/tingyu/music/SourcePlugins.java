@@ -35,9 +35,11 @@ final class SourcePlugins {
     private final java.util.List<BiConsumer<String,String>> listeners=new java.util.concurrent.CopyOnWriteArrayList<>();
     private final LinkedHashMap<String,Item> results=new LinkedHashMap<>();
     private volatile Draft pending;
+    final SourceSubscriptions subscriptions;
     private SourcePlugins(Context context,Library library) {
         this.prefs=context.getSharedPreferences("source_scripts",Context.MODE_PRIVATE);
         this.context=context; this.library=library; sandbox=new SourceSandbox(context);
+        subscriptions=new SourceSubscriptions(context,this,this::send);
     }
     /** One instance per process: the playback service and the UI must share the sandbox and the result cache. */
     static synchronized SourcePlugins get(Context context) {
@@ -122,7 +124,7 @@ final class SourcePlugins {
         final String plugin; final JSONObject raw; final Library.Track view;
         Item(String plugin,JSONObject raw,Library.Track view){this.plugin=plugin;this.raw=raw;this.view=view;}
     }
-    private static String digest(byte[] bytes)throws Exception {
+    static String digest(byte[] bytes)throws Exception {
         StringBuilder digest=new StringBuilder();
         for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(Locale.ROOT,"%02x",b&255));
         return digest.toString();
@@ -244,7 +246,7 @@ final class SourcePlugins {
     /** Public hosts a script declares for itself, so its own API calls are not blocked as unapproved. */
     static Set<String> declaredHosts(String code){
         Set<String> hosts=new LinkedHashSet<>();
-        if(code==null||code.isEmpty()||code.length()>1024*1024)return hosts;
+        if(code==null||code.isEmpty()||code.length()>SourceVersions.MAX_SCRIPT)return hosts;
         for(Matcher url=HTTPS_HOST.matcher(code);url.find()&&hosts.size()<MAX_HOSTS;){
             String host=cleanHost(url.group(1));
             if(!host.isEmpty())hosts.add(host);
@@ -270,6 +272,49 @@ final class SourcePlugins {
         if(value==null||hosts.size()>=MAX_HOSTS)return;
         String host=cleanHost(value);
         if(!host.isEmpty())hosts.add(host);
+    }
+    void installSubscription(JSONObject member,String extra,Consumer<String> done){
+        IO.execute(()->{try{
+            String address=PublicHttps.parse(member.getString("url"),null).toASCIIString();
+            PublicHttps.Data got=PublicHttps.get(address,null,SourceVersions.MAX_SCRIPT,"application/javascript, text/plain, */*");
+            String code=got.utf8().replaceFirst("^\uFEFF","").trim();
+            if(code.isEmpty()||code.startsWith("<")||code.startsWith("{")||code.startsWith("["))throw new IOException("插件地址没有返回 JS 脚本。");
+            String protocol=member.optString("mode","musicfree"),hash=digest(code.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String existing="";JSONObject previous=null;
+            for(String key:prefs.getAll().keySet())if(key.matches("js-[0-9a-f]{24}")){
+                JSONObject record=read(key);
+                if(address.equals(record.optString("subscriptionUrl"))||address.equals(record.optString("updateUrl"))){existing=key;previous=record;break;}
+            }
+            final String id=existing.isEmpty()?"js-"+hash.substring(0,24):existing;
+            final JSONObject old=previous;
+            final String snapshot=prefs.getString(id,"");
+            if(old!=null&&hash.equals(storedHash(old))){done.accept("");return;}
+            Set<String> allow=PublicHttps.hosts(extra==null?"":extra);
+            addHost(allow,got.uri.getHost());for(String host:declaredHosts(code))addHost(allow,host);
+            if(old!=null){
+                Set<String> prior=hosts(old);
+                if(!prior.containsAll(declaredHosts(code)))throw new IOException("新版增加了访问域名，请单独预览确认后更新。");
+                allow.clear();allow.addAll(prior);
+            }
+            if(allow.size()>MAX_HOSTS)throw new IOException("插件域名声明超过上限。");
+            sandbox.run(SourceSandbox.INSPECT,new JSONObject().put("code",code).put("mode",protocol).put("op","inspect").put("args",new JSONObject()),allow,result->IO.execute(()->{
+                try{
+                    JSONObject info=result.optJSONObject("value");
+                    if(info==null)throw new IOException(result.optString("error","隔离校验失败。"));
+                    if(!snapshot.equals(prefs.getString(id,"")))throw new IOException("插件已被修改，请重新更新订阅。");
+                    long count=prefs.getAll().keySet().stream().filter(k->k.matches("js-[0-9a-f]{24}")).count();
+                    if(count>=64&&!prefs.contains(id))throw new IOException("最多保存 64 个插件。");
+                    JSONObject view=new JSONObject().put("id",id).put("mode",protocol).put("origin",got.uri.getHost())
+                        .put("name",Library.label(info.optString("name"),member.optString("name","MusicFree"),80))
+                        .put("platform",info.optString("platform")).put("version",info.optString("version"))
+                        .put("providers",info.optJSONArray("providers")).put("lyric",info.optBoolean("lyric"));
+                    JSONObject record=new JSONObject().put("view",view).put("code",code).put("hosts",new JSONArray(allow)).put("updateUrl",address).put("subscriptionUrl",address);
+                    if(!prefs.edit().putString(id,record.toString()).commit())throw new IOException("无法保存插件。");
+                    synchronized(results){results.values().removeIf(item->item.plugin.equals(id));}updates.remove(id);
+                    done.accept("");
+                }catch(Exception e){done.accept(PublicHttps.message(e,"导入失败，旧插件保留。"));}
+            }));
+        }catch(Exception e){done.accept(PublicHttps.message(e,"插件下载失败。"));}});
     }
     void fetch(String address,String mode,String allowed){
         pending=null;
@@ -327,7 +372,7 @@ final class SourcePlugins {
                     JSONObject current=replacing?read(id):null;
                     if(replacing&&(!draft.baseHash.equals(storedHash(current))||!draft.updateUrl.equals(updateAddress(current))||!draft.hosts.equals(hosts(current))))
                         throw new IOException("音源设置已变化，旧版本未改动；请重新检查更新。");
-                    if(prefs.getAll().keySet().stream().filter(k->k.startsWith("js-")).count()>=8&&!prefs.contains(id))throw new IOException("最多保存 8 个 JS 音源。");
+                    if(prefs.getAll().keySet().stream().filter(k->k.startsWith("js-")).count()>=64&&!prefs.contains(id))throw new IOException("最多保存 64 个 JS 音源。");
                     String version=Library.label(result.optString("version"),"",32);
                     if(replacing&&(!SourceVersions.valid(version)||SourceVersions.compare(version,draft.version)!=0))throw new IOException("新版声明与检查结果不符，旧版本未改动。");
                     JSONObject view=new JSONObject().put("id",id).put("mode",draft.mode).put("origin",draft.origin)
