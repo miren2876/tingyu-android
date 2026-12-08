@@ -347,7 +347,15 @@ final class Library {
             }
         }
         if (track.kind.equals("file") || track.kind.equals("media")) player.setDataSource(context, Uri.parse(track.source));
-        else if (track.kind.equals("url")) player.setDataSource(track.source);
+        else if (track.kind.equals("url")) {
+            // Some CDNs (汽水/抖音 VOD) reject a request with no user agent, which shows up as
+            // "player cannot open this source" while the previous track keeps playing.
+            java.util.Map<String,String> headers=new java.util.HashMap<>();
+            headers.put("User-Agent","LunaOpenSDK/1.0.10");
+            headers.put("Accept","*/*");
+            try{player.setDataSource(context,android.net.Uri.parse(track.source),headers);}
+            catch(RuntimeException e){player.setDataSource(track.source);}
+        }
         else if (track.kind.equals("audius")) player.setDataSource(AudiusCatalog.stream(track.source));
         else if (track.kind.equals("script")) player.setDataSource(context,Uri.parse(track.source),java.util.Collections.singletonMap("android-allow-cross-domain-redirect","0"));
         else try (AssetFileDescriptor fd = context.getAssets().openFd("web/" + track.source)) {

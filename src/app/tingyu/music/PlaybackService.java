@@ -298,10 +298,17 @@ public final class PlaybackService extends Service {
             });
             fresh.setOnCompletionListener(p->{if(p==player)step(1,true);});
             fresh.setOnErrorListener((p,what,extra)->{
-                failedCandidate(p,track,candidate,"播放器无法打开此音源（"+what+"/"+extra+"）。");return true;
+                Diagnostics.log("play","media player error what="+what+" extra="+extra+" kind="+track.kind+" src="+(track.source==null?"":track.source.substring(0,Math.min(80,track.source.length()))));
+            failedCandidate(p,track,candidate,"播放器无法打开此音源（"+what+"/"+extra+"）。");return true;
             });
             if(saved!=null)PlaybackCache.bind(saved,fresh::setDataSource);
-            else if(grantedUrl==null)library.bind(fresh,track);
+            else if(grantedUrl==null&&"url".equals(track.kind)){
+            // Straight CDN urls go through the same local proxy the script sources use: it holds the
+            // request headers and range handling, and it is the path already proven on this device.
+            String proxy=LocalAudioProxy.get().register(track.source,"{\"User-Agent\":\"LunaOpenSDK/1.0.10\"}");
+            if(proxy!=null)fresh.setDataSource(proxy);else library.bind(fresh,track);
+        }
+        else if(grantedUrl==null)library.bind(fresh,track);
             else{
                 proxyUrl=LocalAudioProxy.get().register(grantedUrl,headers);
                 if(proxyUrl==null)throw new IOException("无法建立本地播放通道。");
