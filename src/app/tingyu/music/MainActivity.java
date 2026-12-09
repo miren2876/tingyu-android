@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
     private SourcePlugins sources;
     private final java.util.function.BiConsumer<String,String> sourceEvents = this::send;
     private PlatformAccounts accounts;
-    private String lyricTrack = "", exportText;
+    private String lyricTrack = "", exportText, replaceScriptId="";
     private boolean pickerBusy, scanBusy;
 
     @Override public void onCreate(Bundle state) {
@@ -122,7 +122,7 @@ public final class MainActivity extends Activity {
         setContentView(web);
         if (state != null) {
             lyricTrack = state.getString("lyricTrack", ""); exportText = state.getString("exportText");
-            pickerBusy = state.getBoolean("pickerBusy");
+            pickerBusy = state.getBoolean("pickerBusy"); replaceScriptId=state.getString("replaceScriptId","");
             if (web.restoreState(state) != null) return;
         }
         web.loadUrl(HOME);
@@ -136,7 +136,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString("lyricTrack", lyricTrack); state.putString("exportText", exportText); state.putBoolean("pickerBusy", pickerBusy);
+        state.putString("lyricTrack", lyricTrack); state.putString("exportText", exportText); state.putBoolean("pickerBusy", pickerBusy); state.putString("replaceScriptId",replaceScriptId);
         web.saveState(state);
     }
     @Override public void onBackPressed() {
@@ -190,7 +190,8 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request < AUDIO || request > LYRIC_FOLDER) return;
         pickerBusy = false;
-        final String payload = exportText, track = lyricTrack;
+        final String payload = exportText, track = lyricTrack, replace = replaceScriptId;
+        if (request == SOURCE) replaceScriptId="";
         if (request == EXPORT) exportText = null;
         if (result != RESULT_OK || data == null) {
             if (request == LYRIC_FOLDER) send("lyrics-error", "已取消选择歌词文件夹。");
@@ -236,8 +237,12 @@ public final class MainActivity extends Activity {
                             String text = LyricsLookup.decode(LyricsLookup.readBounded(in, TEXT_LIMIT));
                             send("lyrics", new JSONObject().put("id", track).put("text", text).put("source", "手动导入").toString());
                         }
-                    } else send(request == SOURCE ? "sources" : "collection", readText(uri,request==SOURCE?SourceVersions.MAX_SCRIPT:TEXT_LIMIT));
-                } catch (IOException | JSONException | RuntimeException e) { toast("文件无法读取或写入，或超过 512 KB。"); }
+                    } else if(request==SOURCE){
+                        String text=readText(uri,SourceVersions.MAX_SCRIPT).replaceFirst("^\uFEFF", "");
+                        if(replace.isEmpty()&&(text.trim().startsWith("{")||text.trim().startsWith("[")))send("sources",text);
+                        else sources.previewFile(text,replace);
+                    } else send("collection",readText(uri,TEXT_LIMIT));
+                } catch (IOException | JSONException | RuntimeException e) { toast(request==SOURCE?"无法读取脚本，或文件超过 4 MB。":"文件无法读取或写入，或超过 512 KB。"); }
             });
         }
     }
@@ -395,7 +400,7 @@ public final class MainActivity extends Activity {
                 switch (kind) {
                     case "audio": launchPicker(AUDIO, ""); break;
                     case "collection": launchPicker(COLLECTION, ""); break;
-                    case "sources": launchPicker(SOURCE, ""); break;
+                    case "sources": if(!pickerBusy){replaceScriptId=SourcePlugins.scriptId(id)?id:"";launchPicker(SOURCE, "");} break;
                     case "download-folder": launchPicker(DOWNLOAD_FOLDER, ""); break;
                     case "lyrics": if (!pickerBusy && library.find(id) != null) { lyricTrack = id; launchPicker(LYRICS, ""); } break;
                     default: break;
@@ -538,9 +543,7 @@ public final class MainActivity extends Activity {
             catch (Exception e) { return ""; }
         }
         @JavascriptInterface public String quality() { return PlaybackService.quality(MainActivity.this); }
-        @JavascriptInterface public String sourcePriority() { return sources.priority(); }
         @JavascriptInterface public String qishuiScenes() { try { return QishuiCar.scenes().toString(); } catch (Exception e) { return "[]"; } }
-        @JavascriptInterface public boolean setSourcePriority(String order) { return sources.setPriority(order); }
         @JavascriptInterface public void restorePlatformAccounts() { accounts.restore(); }
         @JavascriptInterface public void trace(String message) {
             Diagnostics.log("ui", message == null ? "" : message);
@@ -741,8 +744,9 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){send("lyrics-error",PublicHttps.message(e,"暂时无法读取原平台歌词。"));}
             });
         }
-        @JavascriptInterface public boolean qishuiOfficialFirst(){return getSharedPreferences("playback",MODE_PRIVATE).getBoolean("qishui-official-first",true);}
-        @JavascriptInterface public void setQishuiOfficialFirst(boolean on){getSharedPreferences("playback",MODE_PRIVATE).edit().putBoolean("qishui-official-first",on).apply();}
+        @JavascriptInterface public String playbackGroups(){return sources.playbackGroups();}
+        @JavascriptInterface public void enablePlaybackGroup(String id,boolean on){sources.enableGroup(id,on);}
+        @JavascriptInterface public void movePlaybackGroup(String id,int delta){sources.moveGroup(id,delta);}
         @JavascriptInterface public String scripts() { return sources.catalog(); }
         @JavascriptInterface public String subscriptions() { return sources.subscriptions.catalog(); }
         @JavascriptInterface public void importSubscription(String text,String url,String domains) { sources.subscriptions.start(text,url,domains); }
@@ -754,16 +758,23 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void checkScriptUpdates(boolean manual) { sources.checkUpdates(manual); }
         @JavascriptInterface public void previewScriptUpdate(String id) { sources.previewUpdate(id); }
         @JavascriptInterface public void setScriptUpdateUrl(String id,String url) { sources.setUpdateUrl(id,url); }
-        @JavascriptInterface public void installScriptText(String text,String name) { sources.installText(text,name); }
         @JavascriptInterface public void removeScript(String id) { sources.remove(id); }
-        @JavascriptInterface public void searchScript(String id,String query,int request) { sources.search(id,query,request); }
-        @JavascriptInterface public void enableMusicFree(String id,boolean on){sources.enableMusicFree(id,on);}
-        @JavascriptInterface public void moveMusicFree(String id,int delta){sources.moveMusicFree(id,delta);}
-        @JavascriptInterface public void activateSource(String id){sources.activate(id==null?"":id);}
+        @JavascriptInterface public void searchScript(String id,String query,int request) { sources.search(id,query,request,false); }
+        @JavascriptInterface public void searchTestScript(String id,String query,int request) { sources.search(id,query,request,true); }
+        @JavascriptInterface public void enableScript(String id,boolean on){sources.enableScript(id,on);}
+        @JavascriptInterface public void moveScript(String id,int delta){sources.moveScript(id,delta);}
+        @JavascriptInterface public void openScriptHomepage(String id){
+            String url=sources.homepage(id);if(url.isEmpty()){toast("脚本未声明可用的主页。");return;}
+            runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(RuntimeException e){toast("没有可打开该链接的浏览器。");}});
+        }
         @JavascriptInterface public void sourceDomains(String id,String raw){if(raw!=null&&raw.length()<=1800)sources.setDomains(id,raw);}
         @JavascriptInterface public boolean crossSource() { return sources.crossSource(); }
         @JavascriptInterface public void setCrossSource(boolean on) { sources.setCrossSource(on); }
-        @JavascriptInterface public void probeScript(String id) { sources.probeResult(id); }
+        @JavascriptInterface public void testSource(String id,String trackId,int request){
+            Library.Track track=library.find(trackId);
+            if(track==null)synchronized(onlineCandidates){track=onlineCandidates.get(trackId);}
+            sources.test(id,trackId,track,request);
+        }
         @JavascriptInterface public void playScript(String id) { sources.playResult(id,MainActivity.this::startScriptTrack); }
         @JavascriptInterface public void chooseLyric(String id,int index) {
             LyricDraft choice=lyricDraft;

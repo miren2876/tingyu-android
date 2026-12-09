@@ -52,11 +52,12 @@ const files = readdirSync(src, { recursive: true }).filter(file => file.endsWith
 run(jtool('javac'), '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', platform, '-d', classes, ...files);
 const tests = make(join(stage, 'test-classes'));
 const testCp = [classes, tests, platform].join(process.platform === 'win32' ? ';' : ':');
-run(jtool('javac'), '-encoding', 'UTF-8', '-cp', classes, '-d', tests, ...['PlaybackModeCheck','ProxyCheck','CacheFileCheck','StreamQualityCheck','SourceVersionCheck','QishuiAudioCheck'].map(name=>join(root, `scripts/${name}.java`)));
+run(jtool('javac'), '-encoding', 'UTF-8', '-cp', classes, '-d', tests, ...['PlaybackModeCheck','ProxyCheck','CacheFileCheck','StreamQualityCheck','PlaybackOrderCheck','SourceVersionCheck','QishuiAudioCheck'].map(name=>join(root, `scripts/${name}.java`)));
 run(java, '-cp', testCp, 'app.tingyu.music.PlaybackModeCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.ProxyCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.CacheFileCheck', join(audios, 'demo-wave.wav'));
 run(java, '-cp', testCp, 'app.tingyu.music.StreamQualityCheck');
+run(java, '-cp', testCp, 'app.tingyu.music.PlaybackOrderCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.SourceVersionCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.QishuiAudioCheck');
 run(jar, 'cf', classJar, '-C', classes, '.');

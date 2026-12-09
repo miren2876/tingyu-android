@@ -53,10 +53,13 @@ assert.deepEqual(model.lyricLines('[00:01]a\n[00:05]b','[00:01.19]译文 A\n[00:
 assert.equal(model.state(JSON.stringify({dailySource:'netease',discoverSource:'qishui',showTranslation:false})).dailySource,'netease');
 assert.equal(model.state(JSON.stringify({discoverSource:'invalid'})).discoverSource,'audius');
 const web = path.join(__dirname, '../web');
-const app = fs.readFileSync(path.join(web,'app.js'),'utf8');
 const svg = fs.readFileSync(path.join(web,'icons.svg'),'utf8');
-for (const [,icon] of app.matchAll(/\bicon\('([a-z-]+)'/g)) assert.ok(svg.includes(`id="ic-tabler-${icon}-outline"`), `Missing symbol: ${icon}`);
-for (const file of ['index.html','app.js','model.js','tokens.css','app.css','manage.css','android.css','icons.svg']) assert.ok(fs.statSync(path.join(web,file)).size > 0, file);
+for (const file of ['app.js','source-manager.js']) {
+  const code = fs.readFileSync(path.join(web,file),'utf8');
+  new (require('node:vm').Script)(code,{filename:file});
+  for (const [,icon] of code.matchAll(/\bicon\('([a-z-]+)'/g)) assert.ok(svg.includes(`id="ic-tabler-${icon}-outline"`), `Missing symbol: ${icon}`);
+}
+for (const file of ['index.html','app.js','model.js','source-manager.js','tokens.css','app.css','manage.css','android.css','source-manager.css','icons.svg']) assert.ok(fs.statSync(path.join(web,file)).size > 0, file);
 const demo = process.argv[2];
 if (demo) for (const [id, seconds] of [['wave',16],['night',20],['fog',16]]) {
   const wave = fs.readFileSync(path.join(demo,`demo-${id}.wav`));

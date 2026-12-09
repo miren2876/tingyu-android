@@ -75,7 +75,7 @@ class PlaybackModeCheck {
         check(PlatformCatalog.approvedMedia("https://m123.music.126.net/song.mp3?opaque=fixture"),"approved CDN HTTPS");
         check(!PlatformCatalog.approvedMedia("https://m123.music.126.net.example.org/song.mp3"),"reject deceptive CDN suffix");
         check(QrMatrix.encode("https://music.163.com/login?codekey=01234567-89ab-cdef-0123-456789abcdef").length==37,"v5 QR dimensions");
-        check("wy".equals(SourcePlugins.lxPlatform("netease"))&&"qs".equals(SourcePlugins.lxPlatform("qishui"))&&SourcePlugins.lxPlatform("file").isEmpty(),"only compatible platform tracks get sent to LX");
+        check("wy".equals(PlatformBrowse.code("netease"))&&"qs".equals(PlatformBrowse.code("qishui"))&&PlatformBrowse.code("file").isEmpty(),"only compatible platform tracks get sent to LX");
         String merged=NeteaseLogin.mergeCookies("NMTID=challenge; unknown=skip","MUSIC_U=body; __csrf=fixture","NMTID=newer; expires=never");
         check(merged.equals("NMTID=newer; MUSIC_U=body; __csrf=fixture"),"QR carries first-party challenge cookie and keeps body session");
         check(NeteaseLogin.mergeCookies("NMTID=abc\r\nCookie: MUSIC_U=bad").isEmpty(),"no injected headers");
