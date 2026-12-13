@@ -1066,6 +1066,7 @@ public final class MainActivity extends Activity implements NativePageHost {
             Library.Track track=id.isEmpty()?null:library.find(id);nativeTrackReady=track!=null;
             if(nativeHome!=null)nativeHome.bindPlayback(track,row.optString("status"),row.optLong("position",0));
             if(nativeLibrary!=null)nativeLibrary.bindPlayback(track,row.optString("status"));
+            if(nativePlaylist!=null)nativePlaylist.playbackChanged();
             if(nativeDiscover!=null)nativeDiscover.playback(row);
             nativeShell.bindPlayback(track,row.optString("status"),row.optLong("position",0),row.optLong("duration",0));
             if(nativePlayer!=null&&nativePlayer.isAttachedToWindow()){

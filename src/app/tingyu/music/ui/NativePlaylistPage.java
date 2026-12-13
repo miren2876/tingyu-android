@@ -202,7 +202,7 @@ final class NativePlaylistPage extends LinearLayout {
         sort.setEnabled(source.size()>1);sort.setContentDescription("排序："+SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);MiuixSheet.playText(play,playLabel,playPrimary?0xffffffff:PRIMARY);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));MiuixSheet.playText(play,playLabel,0xff6b7280);}
         if(importList!=null)importList.setEnabled(loaded&&!ordered.isEmpty());
         select.setVisibility(temporary||selecting?GONE:VISIBLE);select.setEnabled(!temporary&&!shown.isEmpty());select.setContentDescription("多选");
-        String current=currentTrackId();jumpCurrent.setVisibility(current.isEmpty()||!PlaylistOrder.ids(shown).contains(current)?GONE:VISIBLE);jumpCurrent.setEnabled(!current.isEmpty());
+        refreshJump();
         all.setVisibility(selecting?VISIBLE:GONE);hint.setVisibility(!browsing&&selecting&&source.size()>1?VISIBLE:GONE);
         hint.setText(draggable?"长按歌曲上下拖动排序，轻点仍可勾选。":"切回完整歌单顺序后可长按拖动。");
         batch.setVisibility(selecting?VISIBLE:GONE);list.setPadding(dp(20),0,dp(20),dp(selecting?96:CHROME+16));
@@ -252,6 +252,8 @@ final class NativePlaylistPage extends LinearLayout {
     }
     private void repaintDrop(){for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof TrackRow)((TrackRow)list.getChildAt(i)).paintDrop();}
     private String currentTrackId(){try{String raw=PlaybackService.stateText();return raw==null?"":new org.json.JSONObject(raw).optString("id");}catch(Exception ignored){return "";}}
+    void playbackChanged(){refreshJump();}
+    private void refreshJump(){if(jumpCurrent==null)return;String current=currentTrackId();jumpCurrent.setVisibility(shown.isEmpty()?GONE:VISIBLE);jumpCurrent.setEnabled(true);}
     private void jumpToCurrent(){String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));}
     private void action(String name){action(name,Collections.emptyList());}
     private void action(String name,List<String> ids){actions.run(this,name,ids);}
