@@ -596,3 +596,9 @@
 - 洛雪 QuickJS 在 isolated process 里，`Diagnostics` 主进程看不到；现在 `LxIsolateService` 把隔离异常的真实 message 回传，`LxPlaybackClient` 在 value 为空时优先使用回传 error，不再统一吞成“未返回结果”。
 - 这样 `lx-play` 日志会显示具体初始化/脚本/网络原因。
 - 构建 239 `.build/apk-KmJl3c`，SHA-256 `3F98B1838E35F8AC7B9995D4C7D0DDB2F14B95144BEF960DD2503473AD68D0F2`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 107 轮 · 洛雪初始化异常详情
+
+- `LxQuickEngine.ensureStarted` 初始化失败时不再用 `PublicHttps.message` 过滤成“音源脚本初始化失败”，改为回传异常类型和 message（截断 300 字符），日志可看到具体 JS/QuickJS 错误。
+- 构建 240 `.build/apk-cVeqbN`，SHA-256 `776C0FFEC85A5A77466EFBFDBC510C73B9274327CC4DDF931C2D8BB0485F7F78`；按要求只上传 GitHub，不安装。106 未变。

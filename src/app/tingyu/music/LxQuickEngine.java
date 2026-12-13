@@ -99,7 +99,7 @@ final class LxQuickEngine {
         handler.post(()->{try{create(code);}catch(Exception e){failure[0]=e;initLatch.countDown();}});
         if(!initLatch.await(Math.min(15000,timeoutMs),TimeUnit.MILLISECONDS))throw new IOException("音源脚本初始化超时。");
         if(closed)throw new IOException("音源范围已变化，请重新取流。");
-        if(failure[0]!=null)throw new IOException(PublicHttps.message(failure[0],"音源脚本初始化失败。"));
+        if(failure[0]!=null){String detail=failure[0].getClass().getSimpleName();String message=failure[0].getMessage();if(message!=null&&!message.trim().isEmpty())detail+=": "+message.trim();if(detail.length()>300)detail=detail.substring(0,300);throw new IOException("音源脚本初始化失败："+detail);}
         if(initError!=null)throw new IOException(initError);
         started=true;
     }
