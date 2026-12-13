@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -158,13 +159,16 @@ final class NativeWebDavPage extends NativeBackupLayout {
     }
 
     private void pickInterval(Activity context){
-        RadioGroup choices=new RadioGroup(context);
-        for(int i=0;i<INTERVALS.length;i++){
-            RadioButton option=new RadioButton(context);option.setId(i+1);option.setText(INTERVAL_LABELS[i]);option.setMinHeight(dp(48));choices.addView(option);
-        }
-        choices.check(intervalIndex(data.optInt("interval",60))+1);
+        LinearLayout choices=column();int selected=intervalIndex(data.optInt("interval",60));
         MiuixSheet sheet=new MiuixSheet.Builder(context).setTitle("同步间隔").setView(choices).setNegativeButton("取消",null).create();
-        choices.setOnCheckedChangeListener((group,id)->{if(id>=1&&id<=INTERVALS.length){sheet.dismiss();host.nativeWebDavInterval(INTERVALS[id-1]);}});
+        for(int i=0;i<INTERVALS.length;i++){
+            final int index=i;boolean on=index==selected;LinearLayout row=row();row.setMinimumHeight(dp(50));row.setPadding(dp(14),0,dp(14),0);
+            GradientDrawable bg=new GradientDrawable();bg.setColor(on?0xffdbe8ff:NativeBackupLayout.SURFACE);bg.setCornerRadius(dp(14));row.setBackground(bg);
+            row.addView(text(INTERVAL_LABELS[i],14,on?NativeBackupLayout.PRIMARY:NativeBackupLayout.TEXT),new LayoutParams(0,WRAP_CONTENT,1));
+            ImageView check=icon(R.drawable.ic_check_white,NativeBackupLayout.PRIMARY);check.setVisibility(on?VISIBLE:INVISIBLE);row.addView(check,new LayoutParams(dp(18),dp(18)));
+            row.setContentDescription(INTERVAL_LABELS[i]);row.setOnClickListener(v->{sheet.dismiss();host.nativeWebDavInterval(INTERVALS[index]);});
+            LayoutParams rp=new LayoutParams(-1,WRAP_CONTENT);rp.bottomMargin=dp(4);choices.addView(row,rp);
+        }
         sheet.show();
     }
 

@@ -180,7 +180,7 @@ final class NativePlayerActions {
         dismiss();List<Library.Track> searched=searchTracks.get();LinearLayout body=column();
         body.addView(text("关联「"+target.title+" · "+target.artist+"」在不同平台的同一录音。仅在本机生效，可拆分，不删除歌曲或歌单。",14,NativeBackupLayout.MUTED));
         TextView status=text("正在核对已有曲目…",14,NativeBackupLayout.MUTED);status.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);add(body,status,8);
-        RadioGroup choices=new RadioGroup(activity);choices.setOrientation(LinearLayout.VERTICAL);add(body,choices,8);
+        LinearLayout choices=column();final int[] picked={-1};add(body,choices,8);
         MiuixSheet panel=new MiuixSheet.Builder(activity).setTitle("合并到…").setCentered().setView(body)
             .setNegativeButton("返回音源",(d,w)->{if(current(expected))sources();}).setPositiveButton("合并",null).create();
         sheet=panel;Button save=panel.getButton(android.content.DialogInterface.BUTTON_POSITIVE);save.setEnabled(false);panel.show();
@@ -197,13 +197,16 @@ final class NativePlayerActions {
                 ui(()->{
                     if(!accepts(panel,expected))return;
                     status.setText(matching.isEmpty()?"没有已核对的其他来源。请先搜索到另一平台的同一录音。":"请选择要关联的版本。仅同名、不同录音不会合并。");
+                    final TextView[] labels=new TextView[matching.size()];final ImageView[] checks=new ImageView[matching.size()];
                     for(int i=0;i<matching.size();i++){
-                        Library.Track item=matching.get(i);RadioButton button=new RadioButton(activity);button.setId(i+1);
-                        button.setText(item.title+"\n"+item.artist+" · "+PlatformCatalog.name(item.kind)+" · "+NativePlayerPage.clock(item.duration));
-                        button.setTextColor(NativeBackupLayout.TEXT);button.setMinHeight(dp(54));choices.addView(button);
+                        final int index=i;Library.Track item=matching.get(i);LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(54));row.setPadding(dp(14),dp(6),dp(14),dp(6));
+                        GradientDrawable bg=new GradientDrawable();bg.setColor(0xffffffff);bg.setCornerRadius(dp(14));row.setBackground(bg);
+                        TextView label=text(item.title+"\n"+item.artist+" · "+PlatformCatalog.name(item.kind)+" · "+NativePlayerPage.clock(item.duration),14,NativeBackupLayout.TEXT);labels[i]=label;row.addView(label,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));
+                        ImageView check=new ImageView(activity);check.setImageResource(R.drawable.ic_check_white);check.setColorFilter(NativeBackupLayout.PRIMARY);check.setVisibility(ImageView.INVISIBLE);checks[i]=check;row.addView(check,new LinearLayout.LayoutParams(dp(18),dp(18)));
+                        row.setOnClickListener(v->{picked[0]=index;for(int j=0;j<labels.length;j++){boolean on=j==index;labels[j].setTextColor(on?NativeBackupLayout.PRIMARY:NativeBackupLayout.TEXT);checks[j].setVisibility(on?ImageView.VISIBLE:ImageView.INVISIBLE);GradientDrawable rowBg=new GradientDrawable();rowBg.setColor(on?0xffdbe8ff:0xffffffff);rowBg.setCornerRadius(dp(14));if(choices.getChildAt(j)!=null)choices.getChildAt(j).setBackground(rowBg);}save.setEnabled(!editingGroup);});
+                        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,LinearLayout.LayoutParams.WRAP_CONTENT);rp.bottomMargin=dp(4);choices.addView(row,rp);
                     }
-                    choices.setOnCheckedChangeListener((group,id)->save.setEnabled(id>0&&!editingGroup));
-                    save.setOnClickListener(v->{int at=choices.getCheckedRadioButtonId()-1;if(at<0||at>=matching.size())return;
+                    save.setOnClickListener(v->{int at=picked[0];if(at<0||at>=matching.size())return;
                         Library.Track other=matching.get(at);editGroup(panel,expected,target,other,other.id,revision,"merge",save);
                     });
                 });
