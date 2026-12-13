@@ -66,7 +66,7 @@ final class NativeLibraryView extends LinearLayout {
         profileCopy.addView(profileNote);
         profile.addView(profileCopy,pcp);
         profile.addView(iconBox(R.drawable.ic_chevron,18,MUTED,18,0,0),new LinearLayout.LayoutParams(dp(18),dp(18)));
-        activate(profile,0x00000000,0,()->navigate.accept(Route.SETTINGS));
+        activate(profile,0x00000000,0,()->navigate.accept(Route.ACCOUNTS));
         main.addView(profile);
 
         LinearLayout grid=horizontal();

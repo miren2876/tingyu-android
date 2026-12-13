@@ -253,8 +253,6 @@ final class NativePlaylistPage extends LinearLayout {
         String dragged="";
         TrackRow(){
             super(NativePlaylistPage.this.getContext());setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),0,dp(4),0);setMinimumHeight(dp(72));
-            check=new CheckBox(getContext());check.setButtonDrawable(R.drawable.check_circle);check.setButtonTintList(null);check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-            check.setOnClickListener(v->toggle());addView(check,new LayoutParams(dp(44),dp(48)));
             FrameLayout art=new FrameLayout(getContext());art.setBackground(bg(TINT,12));art.setClipToOutline(true);
             letter=text("",16,PRIMARY,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));
             image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));addView(art,new LayoutParams(dp(48),dp(48)));
@@ -262,6 +260,8 @@ final class NativePlaylistPage extends LinearLayout {
             artist=text("",12,MUTED,false);artist.setSingleLine(true);artist.setEllipsize(TextUtils.TruncateAt.END);put(copy,artist,4);
             LayoutParams p=new LayoutParams(0,WRAP_CONTENT,1);p.setMarginStart(dp(12));addView(copy,p);
             more=iconButton(R.drawable.ic_more,"歌曲操作",()->action("more",Collections.singletonList(track.id)));addView(more,new LayoutParams(dp(44),dp(44)));
+            check=new CheckBox(getContext());check.setButtonDrawable(R.drawable.check_circle);check.setButtonTintList(null);check.setGravity(Gravity.CENTER);check.setPadding(0,0,0,0);check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            check.setOnClickListener(v->toggle());addView(check,new LayoutParams(dp(44),dp(48)));
             setFocusable(true);setOnClickListener(v->{if(selecting)toggle();else action("play-open",playQueue(track.id));});
             setOnLongClickListener(v->{
                 if(!draggable||track==null)return false;

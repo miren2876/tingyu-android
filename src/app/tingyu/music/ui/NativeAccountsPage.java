@@ -29,7 +29,7 @@ final class NativeAccountsPage extends NativeBackupLayout {
         status=note("");status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);status.setVisibility(GONE);append(body,status,10);
         append(body,note("断开只解除听屿与该账号的关联，不删除已导入的本地歌单。"),14);
         append(body,heading("不登录也能导入"),24);
-        LinearLayout option=card();LinearLayout importRow=row();importRow.setMinimumHeight(dp(72));importRow.setPadding(dp(16),dp(8),dp(16),dp(8));
+        LinearLayout option=card();option.setPadding(0,0,0,0);LinearLayout importRow=row();importRow.setMinimumHeight(dp(72));importRow.setPadding(dp(16),dp(8),dp(16),dp(8));
         FrameLayout importIcon=new FrameLayout(activity);importIcon.setBackground(shape(0xffdbe8ff,12));importIcon.addView(icon(R.drawable.ic_plus,PRIMARY),new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));importRow.addView(importIcon,new LayoutParams(dp(44),dp(44)));
         LinearLayout importCopy=column();LayoutParams importCopyParams=new LayoutParams(0,-2,1);importCopyParams.setMarginStart(dp(12));importCopy.addView(heading("通过分享链接导入"));append(importCopy,note("导入公开歌单，无需连接账号。"),4);importRow.addView(importCopy,importCopyParams);
         importRow.addView(icon(R.drawable.ic_chevron,MUTED),new LayoutParams(dp(20),dp(20)));importRow.setOnClickListener(v->publicImport.run());option.addView(importRow);append(body,option,10);
