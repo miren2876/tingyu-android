@@ -76,7 +76,7 @@ final class NativeWebDavPage extends NativeBackupLayout {
             }
         };
         logScroll.setNestedScrollingEnabled(true);logScroll.setBackground(shape(ALT,12));
-        logs=note("");logs.setPadding(dp(12),dp(8),dp(12),dp(8));logScroll.addView(logs);append(logCard,logScroll,8);append(body,logCard,16);
+        logs=note("");logs.setPadding(dp(12),dp(8),dp(12),dp(8));logScroll.addView(logs);append(logCard,logScroll,8);append(logCard,note("日志保留最近 160 条，超限自动清理最早记录。"),8);append(body,logCard,16);
         TextWatcher edits=new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int count){if(!binding)edited();}

@@ -509,3 +509,10 @@
 - 拖拽目标蓝线按指针在行的上半/下半切换行顶/行底，拖到末尾时显示在最后一行底部；落点计算同步修正为 before/after 目标位置。
 - 已关闭来源也加入拖动列表，使用 `moveSourceDisabled` 只在关闭项之间移动；脚本列表全部项都加入拖动，使用 `moveScriptAny`。
 - 构建 222 `.build/apk-IbPRYD`，SHA-256 `B44F722AAB6729809B628EACAC8BD02E1EBB590B3798762DE01309F45A72F308`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 95 轮 · WebDAV 日志持久化
+
+- 同步日志写入 `webdav` SharedPreferences，应用重启后从 `logs` JSONArray 恢复，不再只保存在内存。
+- 上限 160 条、约 48 KB；每次追加后按条数和字符数清理最早记录；界面注明“保留最近 160 条”。
+- 构建 223 `.build/apk-clMMwB`，SHA-256 `C041790F1D54AA31BCA0ED61FB92C4EE5F37844D561DFC562EDCB90B96F89131`；按要求只上传 GitHub，不安装。106 未变。

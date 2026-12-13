@@ -23,6 +23,7 @@ import org.json.JSONObject;
 /** This owner is native: connection credentials and encrypted account sections never enter WebView. */
 final class WebDavController {
     private static final String ALIAS="tingyu-webdav-v1";
+    private static final int LOG_MAX=160,LOG_CHARS=48*1024;
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private final Activity activity;
     private final SharedPreferences prefs, playback;
@@ -49,6 +50,7 @@ final class WebDavController {
     WebDavController(Activity a,Library library,LibraryStateStore libraryState,SourcePlugins sources,PlatformAccounts accounts,BiConsumer<String,String> emit){
         activity=a;this.library=library;this.libraryState=libraryState;this.sources=sources;this.accounts=accounts;this.emit=emit;
         prefs=a.getSharedPreferences("webdav",Context.MODE_PRIVATE);playback=a.getSharedPreferences("playback",Context.MODE_PRIVATE);
+        loadLogs();
     }
     int manualMask(){return prefs.getInt("mask",1)&15;}
     int automaticMask(){return prefs.getInt("autoMask",1)&15;}
@@ -59,9 +61,16 @@ final class WebDavController {
         message=note;
         if(closed)return;
         String stamp=new java.text.SimpleDateFormat("HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date());
-        synchronized(logs){if(logs.size()>=24)logs.removeFirst();logs.addLast("["+stamp+"] "+note);}
+        synchronized(logs){logs.addLast("["+stamp+"] "+note);trimLogs();saveLogs();}
         emit.accept("webdav-status",statusJson());
     }
+    private void loadLogs(){
+        try{JSONArray stored=new JSONArray(prefs.getString("logs","[]"));for(int i=0;i<stored.length();i++){String row=stored.optString(i);if(!row.isEmpty())logs.addLast(row);}if(trimLogs())saveLogs();}catch(Exception ignored){}
+    }
+    private boolean trimLogs(){
+        boolean changed=false;while(logs.size()>LOG_MAX){logs.removeFirst();changed=true;}int chars=0;for(String row:logs)chars+=row.length()+1;while(chars>LOG_CHARS&&logs.size()>1){String row=logs.removeFirst();chars-=row.length()+1;changed=true;}return changed;
+    }
+    private void saveLogs(){try{JSONArray out=new JSONArray();for(String row:logs)out.put(row);prefs.edit().putString("logs",out.toString()).apply();}catch(Exception ignored){}}
     private JSONObject prior(){try{return config().isEmpty()?new JSONObject():credentials(config());}catch(Exception ignored){return new JSONObject();}}
     private static String serverOf(JSONObject cfg){return cfg.optString("server",cfg.optString("uri"));}
     String statusJson(){try{
