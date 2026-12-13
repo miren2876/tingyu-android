@@ -516,3 +516,10 @@
 - 同步日志写入 `webdav` SharedPreferences，应用重启后从 `logs` JSONArray 恢复，不再只保存在内存。
 - 上限 160 条、约 48 KB；每次追加后按条数和字符数清理最早记录；界面注明“保留最近 160 条”。
 - 构建 223 `.build/apk-clMMwB`，SHA-256 `C041790F1D54AA31BCA0ED61FB92C4EE5F37844D561DFC562EDCB90B96F89131`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 96 轮 · 播放器换源面板对齐 mymusic
+
+- 换源面板改为平台行：来源徽标、名称、当前/解析方式说明、当前勾选、首选标记；底部保留“以后先放这个平台”开关。
+- 关联的同录音版本收进“其他版本 · N”可折叠区，点开才显示；底部继续提供合并/拆分入口。
+- 参考 `.build/mymusic-src/myMusic-main/.../SourcePickerSheet.kt` 的结构；构建 224 `.build/apk-6rVS8c`，SHA-256 `BEBF0CD04B88E09B9DE41052EBFB332A63E66A8A48C4C04049C26BE4DF62238A`；按要求只上传 GitHub，不安装。106 未变。

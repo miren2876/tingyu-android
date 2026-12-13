@@ -127,23 +127,46 @@ final class NativePlayerActions {
                     if(!accepts(panel,expected))return;sourceNames.putAll(labels);paintAudio();
                     String actual=name(frame.source);status.setText(actual.isEmpty()?"":("当前音源："+actual));
                     status.setVisibility(actual.isEmpty()?TextView.GONE:TextView.VISIBLE);
-                    Switch remember=new Switch(activity);remember.setText("成功后将所选设为首选");remember.setTextColor(TEXT);remember.setMinHeight(dp(48));
-                    int count=0;
+                    MiuixSwitch remember=new MiuixSwitch(activity);remember.setContentDescription("以后先放这个平台");
+                    LinearLayout preference=row();preference.setGravity(Gravity.CENTER_VERTICAL);preference.setMinimumHeight(dp(52));preference.setPadding(dp(12),0,dp(8),0);
+                    LinearLayout preferenceCopy=column();preferenceCopy.addView(text("以后先放这个平台",15,TEXT));preferenceCopy.addView(text("换源模式改成「首选平台」，可在播放与换源里改回",12,MUTED));preference.addView(preferenceCopy,new LinearLayout.LayoutParams(0,-2,1));preference.addView(remember,new LinearLayout.LayoutParams(dp(44),dp(44)));
+                    List<Map.Entry<String,Library.Track>> alternatives=new ArrayList<>();int count=0;
                     for(Map.Entry<String,Library.Track> option:options.entrySet()){
-                        String key=option.getKey(),label=name(key);Library.Track alternate=option.getValue();if(label.isEmpty())continue;count++;
+                        String key=option.getKey(),label=name(key);Library.Track alternate=option.getValue();if(label.isEmpty())continue;
+                        if(alternate!=null){alternatives.add(option);continue;}
+                        count++;
                         boolean selected=key.equals(PlayerAudioChoices.optionKey(frame.source));
-                        String detail=selected?"当前来源 · "+PlayerAudioChoices.qualityLabel(frame.tier):alternate!=null?"本机关联的同录音版本":key.equals("lx")?"按已启用的洛雪脚本顺序解析":"尝试查找同一录音";
-                        choice(body,label,detail,selected,selected?"当前":"播放",!expected.run.isEmpty(),()->{
+                        boolean pinned=key.equals(preferred);
+                        String detail=selected?"当前来源 · "+PlayerAudioChoices.qualityLabel(frame.tier):"lx".equals(key)?"按已启用的洛雪脚本顺序解析":"mf".equals(key)?"按已启用的 MusicFree 插件解析":"原生平台 · 尝试查找同一录音";
+                        sourceChoice(body,key,label,detail,selected,pinned,!expected.run.isEmpty(),()->{
                             if(!accepts(panel,expected))return;
-                            if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())){
+                            if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())){
                                 status.setVisibility(TextView.VISIBLE);status.setText("此音源当前无法切换，请检查网络或音源设置。");return;
                             }
                             dismiss();
                         });
                     }
-                    if(count>0){
+                    if(!alternatives.isEmpty()){
+                        LinearLayout altHead=row();altHead.setGravity(Gravity.CENTER_VERTICAL);altHead.setMinimumHeight(dp(52));altHead.setPadding(dp(12),0,dp(8),0);
+                        TextView altTitle=text("其他版本 · "+alternatives.size(),14,TEXT);altTitle.setTypeface(Typeface.DEFAULT,Typeface.BOLD);altHead.addView(altTitle,new LinearLayout.LayoutParams(0,-2,1));
+                        ImageView altArrow=new ImageView(activity);altArrow.setImageResource(R.drawable.ic_chevron);altArrow.setColorFilter(MUTED);altArrow.setRotation(90);altHead.addView(altArrow,new LinearLayout.LayoutParams(dp(18),dp(18)));
+                        LinearLayout altBox=column();altBox.setVisibility(android.view.View.GONE);
+                        for(Map.Entry<String,Library.Track> option:alternatives){
+                            String key=option.getKey(),label=name(key);Library.Track alternate=option.getValue();
+                            boolean selected=key.equals(PlayerAudioChoices.optionKey(frame.source));
+                            String detail=PlatformCatalog.name(alternate.kind)+" · 本机关联"+(alternate.duration>0?" · "+NativePlayerPage.clock(alternate.duration):"");
+                            sourceChoice(altBox,key,label,detail,selected,false,!expected.run.isEmpty(),()->{
+                                if(!accepts(panel,expected))return;
+                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
+                                dismiss();
+                            });
+                        }
+                        altHead.setOnClickListener(v->{boolean show=altBox.getVisibility()!=android.view.View.VISIBLE;altBox.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);altArrow.setRotation(show?270:90);});
+                        add(body,altHead,8);add(body,altBox,0);
+                    }
+                    if(count>0||!alternatives.isEmpty()){
                         if(expected.run.isEmpty())add(body,text("请先开始播放，再为这首歌切换音源。",14,MUTED),8);
-                        else add(body,remember,8);
+                        else add(body,preference,8);
                     }else add(body,text(target==null?"请先选择一首歌曲。":"当前没有适用的已启用音源，本地音频无需换源。",14,MUTED),8);
                     if(!preferred.isEmpty()){
                         String preferredLabel=name(preferred);
@@ -156,6 +179,21 @@ final class NativePlayerActions {
                 });
             }catch(RuntimeException failure){ui(()->{if(accepts(panel,expected))status.setText("未能读取音源，可关闭后重试。");});}
         });
+    }
+    private String sourceBadge(String key){
+        if("lx".equals(key))return "LX";if("mf".equals(key))return "MF";if(key.startsWith("native:")){String code=PlatformBrowse.code(key.substring(7));return "tx".equals(code)||"qq".equals(code)?"QQ":code.isEmpty()?"音":code.toUpperCase(java.util.Locale.ROOT);}return "音";
+    }
+    private void sourceChoice(LinearLayout body,String key,String title,String detail,boolean selected,boolean pinned,boolean enabled,Runnable action){
+        LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(68));row.setPadding(dp(12),dp(8),dp(12),dp(8));
+        TextView badge=text(sourceBadge(key),12,selected?TEXT:0xffbfd4ff);badge.setTypeface(Typeface.DEFAULT,Typeface.BOLD);badge.setGravity(Gravity.CENTER);badge.setBackground(background(selected?ACTIVE:TINT));row.addView(badge,new LinearLayout.LayoutParams(dp(38),dp(38)));
+        LinearLayout copy=column();LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);slot.setMarginStart(dp(12));row.addView(copy,slot);
+        LinearLayout titleRow=row();TextView titleText=text(title,16,TEXT);titleText.setTypeface(Typeface.DEFAULT,Typeface.BOLD);titleText.setMaxLines(1);titleText.setEllipsize(TextUtils.TruncateAt.END);titleRow.addView(titleText,new LinearLayout.LayoutParams(0,-2,1));
+        if(pinned){TextView pin=text("首选",10,0xffdbe8ff);pin.setGravity(Gravity.CENTER);pin.setBackground(background(0xff2e5bc7));pin.setPadding(dp(6),dp(2),dp(6),dp(2));titleRow.addView(pin,new LinearLayout.LayoutParams(-2,-2));}
+        copy.addView(titleRow);if(!detail.isEmpty())copy.addView(text(detail,12,MUTED));
+        if(selected){ImageView check=new ImageView(activity);check.setImageResource(R.drawable.ic_check_white);check.setColorFilter(0xff9dc4ff);row.addView(check,new LinearLayout.LayoutParams(dp(18),dp(18)));}
+        else row.addView(text("播放",12,0xff9dc4ff),new LinearLayout.LayoutParams(-2,-2));
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff),background(selected?ACTIVE:TINT),null));
+        row.setContentDescription(title+"，"+detail);row.setSelected(selected);row.setEnabled(enabled);row.setFocusable(enabled);row.setOnClickListener(v->{if(enabled)action.run();});add(body,row,6);
     }
     private void appendGroupActions(MiuixSheet panel,PlayerAudioChoices.Frame expected,Library.Track target,LinearLayout body,String revision,Map<String,Library.Track> linked){
         if(revision==null){
@@ -302,6 +340,7 @@ final class NativePlayerActions {
         sheet=builder.create();sheet.show();return sheet;
     }
     private int dp(int n){return MiuixSheet.dp(activity,n);}
+    private LinearLayout row(){LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.HORIZONTAL);return layout;}
     private LinearLayout column(){LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);return layout;}
     private TextView text(String value,int size,int color){TextView view=new TextView(activity);view.setText(value);view.setTextSize(size);view.setTextColor(color);return view;}
     private void add(LinearLayout parent,android.view.View child,int margin){LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-1,-2);size.topMargin=dp(margin);parent.addView(child,size);}
