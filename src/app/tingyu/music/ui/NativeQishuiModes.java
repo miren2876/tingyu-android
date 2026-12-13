@@ -21,12 +21,14 @@ final class NativeQishuiModes extends LinearLayout {
     private final LinearLayout tabs;
     private final TextView description,status;
     private final Button open,play,retry;
+    private final Runnable openSigner;
+    private final boolean qishuiConnected;
     private List<QishuiMode> modes=QishuiMode.modes(null);
     private QishuiMode selected=QishuiMode.DEFAULT;
     private boolean requested,loading;
 
-    NativeQishuiModes(Activity context,Executor network,BiConsumer<QishuiMode,Boolean> choose){
-        super(context);activity=context;this.network=network;this.choose=choose;setOrientation(VERTICAL);
+    NativeQishuiModes(Activity context,Executor network,BiConsumer<QishuiMode,Boolean> choose,Runnable openSigner,boolean qishuiConnected){
+        super(context);activity=context;this.network=network;this.choose=choose;this.openSigner=openSigner;this.qishuiConnected=qishuiConnected;setOrientation(VERTICAL);
         TextView heading=text("汽水播放模式",20,NativeBackupLayout.TEXT);heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setAccessibilityHeading(true);addView(heading);
         HorizontalScrollView scroll=new HorizontalScrollView(context);scroll.setHorizontalScrollBarEnabled(false);
         tabs=new LinearLayout(context);scroll.addView(tabs,new android.widget.FrameLayout.LayoutParams(-2,-2));put(scroll,8);
@@ -37,6 +39,10 @@ final class NativeQishuiModes extends LinearLayout {
         actions.addView(open,new LayoutParams(0,-2,1));LayoutParams playSize=new LayoutParams(-2,-2);playSize.setMarginStart(dp(8));actions.addView(play,playSize);put(actions,8);
         status=text("",13,NativeBackupLayout.MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);status.setVisibility(GONE);put(status,8);
         retry=button("重试读取场景",false,this::load);retry.setVisibility(GONE);put(retry,4);
+        LinearLayout signerRow=new LinearLayout(context);signerRow.setGravity(Gravity.CENTER_VERTICAL);signerRow.setMinimumHeight(dp(44));
+        android.widget.ImageView gear=new android.widget.ImageView(context);gear.setImageResource(R.drawable.ic_settings);gear.setColorFilter(NativeBackupLayout.PRIMARY);signerRow.addView(gear,new LayoutParams(dp(18),dp(18)));
+        TextView signer=text("设置汽水签名器",13,NativeBackupLayout.PRIMARY);LayoutParams sp=new LayoutParams(-2,-2);sp.setMarginStart(dp(6));signerRow.addView(signer,sp);
+        signerRow.setOnClickListener(v->openSigner.run());signerRow.setVisibility(qishuiConnected?VISIBLE:GONE);addView(signerRow);
         populateTabs();showChoice();
     }
     void resume(){if(!requested&&isShown())load();}

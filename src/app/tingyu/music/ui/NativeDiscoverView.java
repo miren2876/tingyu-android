@@ -56,7 +56,7 @@ final class NativeDiscoverView extends LinearLayout {
     private boolean follow;
 
     NativeDiscoverView(Activity context,NativePageHost host,NativeRecommendations feeds,Play play,Consumer<CatalogSearch.Hit> open,
-                       java.util.concurrent.Executor network,java.util.function.BiConsumer<QishuiMode,Boolean> openMode){
+                       java.util.concurrent.Executor network,java.util.function.BiConsumer<QishuiMode,Boolean> openMode,Runnable openSigner,boolean qishuiConnected){
         super(context);this.activity=context;this.host=host;this.feeds=feeds;this.play=play;this.open=open;
         setOrientation(VERTICAL);setBackgroundColor(BG);
         scroll=new ScrollView(context);scroll.setVerticalScrollBarEnabled(false);
@@ -95,7 +95,7 @@ final class NativeDiscoverView extends LinearLayout {
         roamStart=button("开始漫游",true,this::startRoam);roamConfigure=button("配置来源",false,this::chooseRoamSources);
         weighted(roamActions,roamStart,0);weighted(roamActions,roamConfigure,8);append(roam,roamActions,12);
         roamStatus=text("",13,MUTED);roamStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);append(roam,roamStatus,4);append(main,roam,16);
-        mode=new NativeQishuiModes(context,network,openMode);append(main,mode,20);
+        mode=new NativeQishuiModes(context,network,openMode,openSigner,qishuiConnected);append(main,mode,20);
 
         append(main,title("平台精选歌单",22),20);
         listStatus=text("正在读取平台精选…",13,MUTED);listStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);append(main,listStatus,8);
@@ -161,16 +161,27 @@ final class NativeDiscoverView extends LinearLayout {
             float x,y;boolean horizontal;
             @Override public boolean onTouch(View view,MotionEvent event){
                 switch(event.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:x=event.getX();y=event.getY();horizontal=false;break;
-                    case MotionEvent.ACTION_MOVE:
-                        if(!horizontal&&Math.abs(event.getX()-x)>dp(10)&&Math.abs(event.getX()-x)>Math.abs(event.getY()-y)*1.3f){
+                    case MotionEvent.ACTION_DOWN:
+                        x=event.getX();y=event.getY();horizontal=false;coverBox.animate().cancel();coverBox.setTranslationX(0);break;
+                    case MotionEvent.ACTION_MOVE:{
+                        float dx=event.getX()-x,dy=event.getY()-y;
+                        if(!horizontal&&Math.abs(dx)>dp(10)&&Math.abs(dx)>Math.abs(dy)*1.3f){
                             horizontal=true;view.getParent().requestDisallowInterceptTouchEvent(true);
                         }
+                        if(horizontal)coverBox.setTranslationX(dx);
                         break;
-                    case MotionEvent.ACTION_UP:
-                        float dx=event.getX()-x;if(horizontal&&Math.abs(dx)>=Math.min(dp(82),view.getWidth()*.24f))step(dx<0?1:-1);
-                        view.getParent().requestDisallowInterceptTouchEvent(false);break;
-                    case MotionEvent.ACTION_CANCEL:view.getParent().requestDisallowInterceptTouchEvent(false);break;
+                    }
+                    case MotionEvent.ACTION_UP:{
+                        float dx=event.getX()-x;view.getParent().requestDisallowInterceptTouchEvent(false);
+                        boolean commit=horizontal&&Math.abs(dx)>=Math.min(dp(82),view.getWidth()*.24f);
+                        if(commit){
+                            float target=dx<0?-view.getWidth()*.18f:view.getWidth()*.18f;
+                            coverBox.animate().translationX(target).setDuration(110).withEndAction(()->{step(dx<0?1:-1);coverBox.setTranslationX(0);}).start();
+                        }else coverBox.animate().translationX(0).setDuration(140).start();
+                        break;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        view.getParent().requestDisallowInterceptTouchEvent(false);coverBox.animate().translationX(0).setDuration(140).start();break;
                     default:break;
                 }
                 return true;

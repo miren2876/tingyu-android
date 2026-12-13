@@ -974,10 +974,11 @@ public final class MainActivity extends Activity implements NativePageHost {
         if(isFinishing())return;
         boolean reuse=discoverReturn!=null;
         NativeDiscoverView page=reuse?discoverReturn:new NativeDiscoverView(this,this,recommendations,
-            (tracks,id,origin)->playRecommendations(tracks,id,origin,true,false),this::openDiscoveryList,ONLINE,this::openQishuiMode);
+            (tracks,id,origin)->playRecommendations(tracks,id,origin,true,false),this::openDiscoveryList,ONLINE,this::openQishuiMode,this::openQishuiSigner,accounts.connected(PlatformCatalog.QS));
         discoverReturn=null;applyUiTheme(false);showNativePage(page,NativeHomePolicy.Route.DISCOVER,true);nativeDiscover=page;
         page.resumeFeeds();bindNativePlayback(PlaybackService.state(this));
     }
+    private void openQishuiSigner(){new NativeBridge().askSigner();}
     private void openQishuiMode(QishuiMode mode,boolean playNow){
         if(nativeRoute()!=NativeHomePolicy.Route.DISCOVER)return;
         PlatformAccounts.QishuiScope scope=mode.personal?accounts.qishuiScope():null;
