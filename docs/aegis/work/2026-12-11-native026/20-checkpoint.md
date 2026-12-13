@@ -495,4 +495,10 @@
 
 - 长按监听只挂到行和文本容器，不再递归到开关/图标等所有子控件，单击行或文字都能进入脚本详情。
 - 未启用脚本不加入拖动列表；已启用脚本的拖动 delta 通过 `shift` 连续调用 `PlaybackOrder.move` 逐格移动，可跨多行排序，不再只换相邻一项。
-- 构建 220 `.build/apk-xu8EcO`，SHA-256 `3447F4FE5C5BECEAFA81667F34310C772FE31F2BC4A5BAD22A73EDF853D68821`；真机 220 已安装。106 未变。
+- 构建 220 `.build/apk-xu8EcO`，SHA-256 `3447F4FE5C5BECEAFA81667F34310C772FE31F2BC4A5BAD22A73EDF853D68821`；安装 220 时被系统以 INSTALL_FAILED_ABORTED（User rejected permissions）拒绝，真机仍为 219，待用户批准覆盖安装。106 未变。
+
+
+## 第 93 轮 · 推荐搜索改用公开推荐
+
+- 推荐搜索不再取本机曲库：MainActivity 记住首页网易云公开推荐的前 4 个歌名/歌手，搜索页通过 supplier 读取，标注“公开推荐”；没有公开推荐时才回退示例词。
+- 按用户要求不再用 adb 实测安装，只构建并上传 GitHub；221 未安装。构建 `.build/apk-GmHOTY`，SHA-256 `0536C66EC08CB2E505CA26BF977B7B9CA34BF7AF3B85ADAE28A2334BE3ABD002`。106 未变。

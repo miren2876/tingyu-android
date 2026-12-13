@@ -31,6 +31,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -50,6 +51,7 @@ public final class MainActivity extends Activity implements NativePageHost {
     private NativeDiscoverView nativeDiscover,discoverReturn;
     private NativeChartsPage chartsPage;
     private NativeRecommendations recommendations;
+    private final List<String> recommendedSearchTerms=new java.util.ArrayList<>();
     private NativeDailyFeed nativeDaily;
     private NativeQishuiFeed nativeQishui;
     private NativeShell nativeShell;
@@ -289,7 +291,7 @@ public final class MainActivity extends Activity implements NativePageHost {
         });
         homeDaily(screen);
         recommendations.load("netease",false,false,state->{
-            if(nativeHome==screen)screen.bindCharts(state,(queue,id)->playRecommendations(queue,id,state.reply==null?"网易云公开榜单":state.reply.result.title,false,true));
+            if(nativeHome==screen){rememberRecommendedTerms(state.tracks());screen.bindCharts(state,(queue,id)->playRecommendations(queue,id,state.reply==null?"网易云公开榜单":state.reply.result.title,false,true));}
         });
     }
     private void homeDaily(NativeHomeView screen){
@@ -342,7 +344,11 @@ public final class MainActivity extends Activity implements NativePageHost {
         searchParent=from==NativeHomePolicy.Route.DISCOVER||from==NativeHomePolicy.Route.LIBRARY||from==NativeHomePolicy.Route.DOWNLOADS?from:NativeHomePolicy.Route.HOME;
         if(nativeSearch!=null)nativeSearch.close();
         if(searchReturn!=null){searchReturn.close();searchReturn=null;}
-        mountSearch(new NativeSearchPage(this,this,library,libraryState,sources,FILES,ONLINE,this::openSearchHit));
+        mountSearch(new NativeSearchPage(this,this,library,libraryState,sources,FILES,ONLINE,this::openSearchHit,this::recommendedSearchTerms));
+    }
+    private List<String> recommendedSearchTerms(){synchronized(recommendedSearchTerms){return new java.util.ArrayList<>(recommendedSearchTerms);}}
+    private void rememberRecommendedTerms(List<Library.Track> tracks){
+        synchronized(recommendedSearchTerms){recommendedSearchTerms.clear();for(Library.Track track:tracks){if(track==null)continue;if(track.title!=null&&!track.title.trim().isEmpty()&&!recommendedSearchTerms.contains(track.title.trim()))recommendedSearchTerms.add(track.title.trim());if(track.artist!=null&&!track.artist.trim().isEmpty()&&!recommendedSearchTerms.contains(track.artist.trim()))recommendedSearchTerms.add(track.artist.trim());if(recommendedSearchTerms.size()>=4)break;}}
     }
     private void mountSearch(NativeSearchPage page){
         applyUiTheme(false);showNativePage(page,NativeHomePolicy.Route.SEARCH,true);nativeSearch=page;page.shown();

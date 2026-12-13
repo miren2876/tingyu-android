@@ -59,6 +59,7 @@ final class NativeSearchPage extends LinearLayout {
     private final View[] tabBars=new View[3];
     private final BaseAdapter rows;
     private final BiConsumer<CatalogSearch.Hit,Boolean> open;
+    private final java.util.function.Supplier<List<String>> recommended;
     private List<CatalogSearch.Hit> hits=Collections.emptyList();
     private List<Library.Track> catalog=Collections.emptyList();
     private JSONObject collections=new JSONObject();
@@ -69,8 +70,8 @@ final class NativeSearchPage extends LinearLayout {
     private SourcePlugins.MusicFreeSource selectedPlugin;
     private int type;
 
-    NativeSearchPage(Activity context,NativePageHost host,Library library,LibraryStateStore store,SourcePlugins plugins,Executor files,ExecutorService network,BiConsumer<CatalogSearch.Hit,Boolean> open){
-        super(context);this.activity=context;this.library=library;this.store=store;this.files=files;this.network=network;this.open=open;this.plugins=plugins;
+    NativeSearchPage(Activity context,NativePageHost host,Library library,LibraryStateStore store,SourcePlugins plugins,Executor files,ExecutorService network,BiConsumer<CatalogSearch.Hit,Boolean> open,java.util.function.Supplier<List<String>> recommended){
+        super(context);this.recommended=recommended;this.activity=context;this.library=library;this.store=store;this.files=files;this.network=network;this.open=open;this.plugins=plugins;
         setOrientation(VERTICAL);setBackgroundColor(BG);setFocusableInTouchMode(true);
         LinearLayout bar=row();bar.setPadding(dp(12),dp(6),dp(12),dp(6));
         FrameLayout back=iconButton(R.drawable.ic_chevron,"返回",host::nativeBack);back.getChildAt(0).setRotation(180);bar.addView(back,new LayoutParams(dp(44),dp(48)));
@@ -255,7 +256,7 @@ final class NativeSearchPage extends LinearLayout {
                 top.addView(textAction("清空",()->confirmHistory("")));history.addView(top);
                 LayoutParams chipParams=new LayoutParams(-1,-2);chipParams.topMargin=dp(8);history.addView(chipWrap,chipParams);
             }
-            LinearLayout hotHead=row();hotHead.setPadding(0,dp(18),0,dp(8));TextView hotTitle=text("推荐搜索",20,TEXT);hotTitle.setAccessibilityHeading(true);hotHead.addView(hotTitle,new LayoutParams(0,-2,1));hotHead.addView(text(catalog.isEmpty()?"推荐曲库":"本机曲库",12,MUTED));history.addView(hotHead);
+            LinearLayout hotHead=row();hotHead.setPadding(0,dp(18),0,dp(8));TextView hotTitle=text("推荐搜索",20,TEXT);hotTitle.setAccessibilityHeading(true);hotHead.addView(hotTitle,new LayoutParams(0,-2,1));hotHead.addView(text(recommendedTerms().isEmpty()?"推荐":"公开推荐",12,MUTED));history.addView(hotHead);
             LinearLayout hotCard=column();hotCard.setBackground(shape(SURFACE,16));String[][] hot=hotWords();
             for(int i=0;i<hot.length;i++){final String word=hot[i][0];final String note=hot[i][1];LinearLayout hotRow=row();hotRow.setMinimumHeight(dp(58));hotRow.setPadding(dp(16),dp(6),dp(16),dp(6));TextView num=text(String.valueOf(i+1),16,0xffb8432b);num.setGravity(Gravity.CENTER);hotRow.addView(num,new LayoutParams(dp(24),-2));TextView term=text(word,16,TEXT);hotRow.addView(term,new LayoutParams(0,-2,1));if(!note.isEmpty())hotRow.addView(text(note,12,MUTED));hotRow.setOnClickListener(v->{input.setText(word);submit();});hotCard.addView(hotRow,-1,-2);}
             history.addView(hotCard,-1,-2);
@@ -263,9 +264,11 @@ final class NativeSearchPage extends LinearLayout {
         }
         rows.notifyDataSetChanged();
     }
+    private List<String> recommendedTerms(){
+        List<String> out=new ArrayList<>();if(recommended==null)return out;try{for(String word:recommended.get()){if(word==null)continue;String clean=word.trim();if(!clean.isEmpty()&&!out.contains(clean))out.add(clean);if(out.size()>=4)break;}}catch(Exception ignored){}return out;
+    }
     private String[][] hotWords(){
-        java.util.LinkedHashSet<String> terms=new java.util.LinkedHashSet<>();for(Library.Track track:catalog){if(track.title!=null&&!track.title.trim().isEmpty())terms.add(track.title.trim());if(track.artist!=null&&!track.artist.trim().isEmpty())terms.add(track.artist.trim());if(terms.size()>=4)break;}
-        String[][] fallback={{"向云端",""},{"梁博","歌手与作品"},{"海风","歌单"},{"如果有来生",""}};if(terms.isEmpty())return fallback;List<String[]> out=new ArrayList<>();for(String term:terms)out.add(new String[]{term,""});while(out.size()<4)out.add(fallback[out.size()]);return out.toArray(new String[0][]);
+        List<String> terms=recommendedTerms();String[][] fallback={{"向云端",""},{"梁博","歌手与作品"},{"海风","歌单"},{"如果有来生",""}};if(terms.isEmpty())return fallback;List<String[]> out=new ArrayList<>();for(String term:terms)out.add(new String[]{term,""});while(out.size()<4)out.add(fallback[out.size()]);return out.toArray(new String[0][]);
     }
     private final class SearchRow extends LinearLayout {
         final FrameLayout imageBox,action;
