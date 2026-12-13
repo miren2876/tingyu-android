@@ -575,3 +575,10 @@
 - 旧记录迁移：`allowDomains=true` 且 hosts 恰好等于脚本声明域名＋origin（即没有手工追加）时自动改回 false；手工追加过的保留。
 - 音源详情新增“设置域名白名单…”/“编辑域名白名单…”和“关闭域名限制”；保存白名单会同时开启限制，关闭后脚本可访问任意公网地址。
 - 构建 236 `.build/apk-viu3Do`，SHA-256 `7974C3590833659F91A6F16A6656538059336F3E862E9AD2F4963C5820F7E621`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 104 轮 · 洛雪脚本曲目解析
+
+- 根因：`SourcePlugins.resolve` 对所有 `kind=script` 曲目都只建 `MF` 组解析器；MusicFree 正常，但洛雪脚本结果也是 script，导致 LX 曲目永远走 MF 路径。
+- 现在按脚本记录 `mode` 分流：lx 用 `LX` 组 + 该脚本记录，mf 用 `MF`；LX 搜索结果的原始平台/id/歌名/歌手/时长通过 `PlaybackResolver.lxItem` 预置成 `TrackMatcher.Match`，避免重新匹配。
+- 构建 237 `.build/apk-E1YQ2w`，SHA-256 `9E56A1EEC8AB0F2B10EE470E70B5B51D3A075D20817D8139CEFEA7A92F3347AC`；按要求只上传 GitHub，不安装。106 未变。

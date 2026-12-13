@@ -222,9 +222,10 @@ final class SourcePlugins {
         if("script".equals(track.kind))try{
             Item item=playableItem(track.id);
             if(item==null)return null;
-            PlaybackResolver request=new PlaybackResolver(context,track,preference,Collections.singletonList(PlaybackOrder.MF),storedPriority(),true,
-                Collections.emptyList(),Collections.singletonList(new JSONObject(item.stamp.record)),false);
-            request.pluginItem(item.plugin,item.raw);return request;
+            JSONObject record=new JSONObject(item.stamp.record);boolean lx="lx".equals(mode(record));
+            PlaybackResolver request=new PlaybackResolver(context,track,preference,Collections.singletonList(lx?PlaybackOrder.LX:PlaybackOrder.MF),storedPriority(),true,
+                lx?Collections.singletonList(record):Collections.emptyList(),lx?Collections.emptyList():Collections.singletonList(record),false);
+            if(lx)request.lxItem(item.raw);else request.pluginItem(item.plugin,item.raw);return request;
         }catch(Exception e){return null;}
         List<String> legacy=legacyOrder();
         List<String> groups=PlaybackOrder.activeSources(rankedSources(legacy),legacy,this::sourceOn,PlatformBrowse.code(track.kind));

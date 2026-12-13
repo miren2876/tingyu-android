@@ -176,7 +176,16 @@ final class PlaybackResolver {
         deliver(done,null);
     }
     private void deliver(Consumer<Candidate> done,Candidate value){if(!cancelled)done.accept(value);}
+    private final java.util.Map<String,TrackMatcher.Match> lxItems=new java.util.LinkedHashMap<>();
+    void lxItem(org.json.JSONObject raw){
+        if(raw==null)return;String provider=PlatformBrowse.code(raw.optString("source"));if(provider.isEmpty())provider=PlatformBrowse.code(raw.optString("platform"));if(provider.isEmpty())return;
+        String id=Library.label(raw.optString("id",raw.optString("songmid",raw.optString("hash",raw.optString("musicrid")))),"",240);if(id.isEmpty())return;
+        String title=Library.label(raw.optString("title",raw.optString("name")),"JS 音源曲目",160),artist=TrackCredits.names(raw,"artists","ar","artist","singers","singer");
+        int seconds=(int)Math.min(86400,Math.max(0,raw.optDouble("duration",0)));
+        lxItems.put(provider,new TrackMatcher.Match(id,raw.optString("mediaMid",raw.optString("media_mid")),title,artist,seconds));
+    }
     private TrackMatcher.Match match(String key){
+        TrackMatcher.Match preset=lxItems.get(key);if(preset!=null)return preset;
         if(key.equals(origin))return PlatformCatalog.trackId(track.kind,track.source)?TrackMatcher.own(track):null;
         if(TrackMatcher.knownOnly(key)){
             if(!knownMatches.containsKey(key)){
