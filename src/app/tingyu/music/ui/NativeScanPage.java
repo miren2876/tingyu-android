@@ -154,7 +154,7 @@ final class NativeScanPage extends NativeBackupLayout {
         updatingChecks=false;updateActions();
     }
     private void updateActions(){
-        selectAll.setText(available>0&&selected.size()==available?"取消全选":"全选未加入");selectAll.setEnabled(!adding&&available>0);
+        selectAll.setText(available>0&&selected.size()==available?"取消全选":"全选");selectAll.setEnabled(!adding&&available>0);
         apply.setEnabled(!adding&&!selected.isEmpty());apply.setText(adding?"正在加入…":"加入本地音乐（"+selected.size()+"）");
     }
 }

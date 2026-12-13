@@ -58,12 +58,15 @@ class NativeBackupLayout extends LinearLayout {
     GradientDrawable shape(int color,int radius){GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(radius));return bg;}
     ImageView icon(int drawable,int color){ImageView view=new ImageView(getContext());view.setImageResource(drawable);view.setImageTintList(ColorStateList.valueOf(color));view.setScaleType(ImageView.ScaleType.FIT_CENTER);return view;}
     Button button(String title,int drawable,boolean primary,Runnable click){
-        Button b=new Button(getContext());b.setText(title);MiuixSheet.styleButton(b,primary);
+        Button b;
         if(drawable!=0){
-            android.graphics.drawable.Drawable icon=getContext().getDrawable(drawable).mutate();
-            icon.setTintList(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,primary?SURFACE:TEXT}));icon.setBounds(0,0,dp(18),dp(18));
-            b.setCompoundDrawablePadding(dp(6));b.setCompoundDrawablesRelative(icon,null,null,null);b.setGravity(Gravity.CENTER);
-        }
+            final int res=drawable;final String label=title;final int tint=primary?SURFACE:TEXT;
+            b=new Button(getContext()){
+                @Override public void setEnabled(boolean enabled){super.setEnabled(enabled);MiuixSheet.iconText(this,res,label,enabled?tint:MUTED);}
+            };
+        }else b=new Button(getContext());
+        b.setText(title);MiuixSheet.styleButton(b,primary);
+        if(drawable!=0)MiuixSheet.iconText(b,drawable,title,primary?SURFACE:TEXT);
         b.setOnClickListener(v->click.run());return b;
     }
     void append(LinearLayout parent,View view,int gap){LayoutParams p=new LayoutParams(MATCH_PARENT,WRAP_CONTENT);p.topMargin=dp(gap);parent.addView(view,p);}

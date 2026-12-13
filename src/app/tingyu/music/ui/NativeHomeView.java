@@ -114,8 +114,9 @@ final class NativeHomeView extends LinearLayout {
         heroCopy.addView(new View(context),new LinearLayout.LayoutParams(MATCH_PARENT,0,1));
         LinearLayout bottom=horizontal();
         heroStatus=text("正在读取推荐…",12,0xffffffff,false);bottom.addView(heroStatus,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
-        TextView playCircle=text("›",26,0xff174b59,true);
-        playCircle.setGravity(Gravity.CENTER);rounded(playCircle,0xffffffff,22);
+        FrameLayout playCircle=new FrameLayout(context);playCircle.setBackground(round(0xffffffff,22));
+        ImageView arrow=new ImageView(context);arrow.setImageResource(R.drawable.ic_chevron);arrow.setColorFilter(0xff174b59);arrow.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        playCircle.addView(arrow,new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));
         bottom.addView(playCircle,new LinearLayout.LayoutParams(dp(44),dp(44)));
         heroCopy.addView(bottom);
         hero.addView(heroCopy,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));

@@ -290,6 +290,14 @@
 - 播放全部/开始连播/开始漫游/播放此模式统一走该 helper；禁用时图标 tint 同步变灰，动态“读取中…”也保持对齐。
 - 真机 177 截图确认空心三角紧贴“播放全部”文字、间距自然；构建 `.build/apk-AUUkuZ`，SHA-256 `20FEEDEC6EF34AA0DC1976994CC0E834577B13B5C2E1EA893C64DEF18F49C42B`；真机 177 已安装，firstInstallTime 保持。106 未变。
 
+## 第 64 轮 · 备份开关、图标与歌单工具
+
+- WebDAV“自动同步”和备份“同步内容”的默认 Android Switch 全部换成统一 `MiuixSwitch`，胶囊轨道与全站一致。
+- `MiuixSheet.iconText` 用 `ImageSpan` 把矢量图标嵌入按钮文字前；DAV 拉取/推送、本地备份导入/导出不再使用会被推到按钮左端的 compound drawable；备份按钮改为可重写 `setEnabled` 的图标按钮，禁用时图标同步变灰。
+- 首页“今日为你”右下箭头从文本 `›` 改为白色圆内的 `ic_chevron` ImageView，垂直居中；播放三角改为 `ImageSpan.ALIGN_CENTER`，与文字高度对齐。
+- 歌单工具行“排序/全选/多选”改为图标控件（列表/勾/编辑），删除浏览歌单的“刷新”按钮；`listenForRefresh()` 对所有歌单启用下拉刷新，下拉后走原有 reload。扫描页“全选未加入”改为“全选”。
+- 构建 178 `.build/apk-Ew5jK2`，SHA-256 `2178A697431D83A9CC326C0E42147987E2F88F6B9EAC3DEB32338EFCD2782027`。真机 178 安装被 vivo 权限弹窗拒绝（`INSTALL_FAILED_ABORTED: User rejected permissions`），设备仍为 177；本版只有编译与上一版设备证据，未声称真机通过。106 未变。
+
 ## 第 41–44 轮 · 真机整批验收与读器崩溃修复
 
 - 授权：用户以一次弹窗批准单个 vivo 批次的离线覆盖、测试和恢复：同原签名生成私有测试包、保留版本码 149、只在这台机保数据覆盖、用内置素材验证、结束后覆盖回发布版 149、清理临时文件；不卸载、不清数据、不操作真实账号或备份远端、不上传 APK。发布版 149 先备份到 `.build/stable-149-backup.apk`，哈希确认为 `4A352113B3CB4EDA12D42C472DF42D80F752FD4A3D8A9B3B14CDD7DD058E0D24`。

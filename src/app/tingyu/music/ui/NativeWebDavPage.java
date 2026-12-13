@@ -30,7 +30,7 @@ final class NativeWebDavPage extends NativeBackupLayout {
     private final NativePageHost host;
     private final EditText server,user,password,path,passphrase;
     private final CheckBox clearPassword;
-    private final Switch automatic;
+    private final MiuixSwitch automatic;
     private final TextView intervalValue,scopeValue,status,logs;
     private final ScrollView logScroll;
     private final View intervalRow,scopeRow;
@@ -58,10 +58,8 @@ final class NativeWebDavPage extends NativeBackupLayout {
         LinearLayout toggle=row();toggle.setMinimumHeight(dp(52));toggle.setPadding(0,dp(8),0,dp(8));
         LinearLayout copy=column();copy.addView(heading("自动同步"));append(copy,note("应用运行时按间隔推送，遇到远端冲突不覆盖"),4);
         toggle.addView(copy,new LayoutParams(0,WRAP_CONTENT,1));
-        automatic=new Switch(context);automatic.setContentDescription("自动同步");automatic.setShowText(false);automatic.setSwitchMinWidth(dp(44));
-        automatic.setThumbTintList(ColorStateList.valueOf(SURFACE));
-        automatic.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{PRIMARY,LINE}));
-        toggle.addView(automatic,new LayoutParams(WRAP_CONTENT,dp(44)));append(config,toggle,8);divider(config);
+        automatic=new MiuixSwitch(context);automatic.setContentDescription("自动同步");
+        toggle.addView(automatic,new LayoutParams(dp(44),dp(44)));append(config,toggle,8);divider(config);
         intervalValue=text("",14,MUTED);intervalRow=option("同步间隔",intervalValue,()->pickInterval(context));config.addView(intervalRow);divider(config);
         scopeValue=text("",14,MUTED);scopeRow=option("同步内容",scopeValue,()->host.nativeOpen(NativeHomePolicy.Route.WEBDAV_SCOPE));config.addView(scopeRow);divider(config);
         LinearLayout actions=row();
@@ -86,7 +84,7 @@ final class NativeWebDavPage extends NativeBackupLayout {
         };
         for(EditText field:new EditText[]{server,user,password,path,passphrase})field.addTextChangedListener(edits);
         clearPassword.setOnCheckedChangeListener((v,on)->{if(!binding)edited();});
-        automatic.setOnCheckedChangeListener((v,on)->{
+        automatic.setOnChange(on->{
             if(binding)return;
             if(on&&!data.optBoolean("configured"))host.nativeToast("请先保存 WebDAV 配置。");
             else if(on&&data.optInt("autoMask",1)==0){host.nativeToast("请先选择自动同步内容。");host.nativeOpen(NativeHomePolicy.Route.WEBDAV_SCOPE);}

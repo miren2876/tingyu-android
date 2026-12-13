@@ -50,7 +50,7 @@ final class NativePlaylistPage extends LinearLayout {
     private final ImageView heroCover;
     private final TextView noteView,sourceLabel;
     private final FrameLayout sourceAction;
-    private Button importList,refresh,feedMore;
+    private Button importList,feedMore;
     private String artKey="";
     private boolean refreshing;
     private final Activity activity;
@@ -58,7 +58,8 @@ final class NativePlaylistPage extends LinearLayout {
     private final TextView label,title,summary,count,message,hint;
     private final EditText search;
     private final ListView list;
-    private final Button play,select,all,sort,restore;
+    private final Button play,restore;
+    private final View select,all,sort;
     private final View add,like,remove;
     private final boolean playPrimary;
     private final String playLabel;
@@ -113,9 +114,8 @@ final class NativePlaylistPage extends LinearLayout {
         }else restore=null;
         LinearLayout tools=row(),section=column();section.addView(text(artist?"代表作品":daily?"推荐曲目":"歌曲",16,TEXT,true));
         count=text("",12,MUTED,false);section.addView(count);tools.addView(section,new LayoutParams(0,WRAP_CONTENT,1));
-        if(browsing){refresh=small("刷新",()->action("reload"));tools.addView(refresh);}
-        sort=small("排序",this::sortMenu);tools.addView(sort);all=small("全选",this::toggleAll);tools.addView(all);
-        select=small("多选",()->setSelecting(!selecting));tools.addView(select);put(header,tools,16);
+        sort=toolButton(R.drawable.ic_order,"排序",this::sortMenu);tools.addView(sort);all=toolButton(R.drawable.ic_check_white,"全选",this::toggleAll);tools.addView(all);
+        select=toolButton(R.drawable.ic_edit,"多选",()->setSelecting(!selecting));tools.addView(select);put(header,tools,16);
         hint=text("长按歌曲上下拖动排序，轻点仍可勾选。",12,MUTED,false);put(header,hint,4);
         message=text("正在读取曲目…",14,MUTED,false);message.setGravity(Gravity.CENTER);message.setPadding(dp(12),dp(28),dp(12),dp(28));
         message.setBackground(bg(SURFACE,20));message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);put(header,message,12);
@@ -130,7 +130,7 @@ final class NativePlaylistPage extends LinearLayout {
             }
         };
         list.setAdapter(adapter);list.setOnDragListener(this::drop);
-        if(browsing)listenForRefresh();
+        listenForRefresh();
         batch=row();batch.setPadding(dp(8),dp(6),dp(8),dp(6));batch.setBackground(bg(SURFACE,22));batch.setElevation(dp(8));
         add=batchAction("加入歌单",R.drawable.ic_plus,()->action("add",chosen()));batch.addView(add,new LayoutParams(0,dp(56),1));
         like=batchAction("加入喜欢",R.drawable.ic_heart,()->action("like",chosen()));if(!"likes".equals(key))batch.addView(like,new LayoutParams(0,dp(56),1));
@@ -197,10 +197,9 @@ final class NativePlaylistPage extends LinearLayout {
         String copy=!error.isEmpty()?error+" · 点此重试":!loaded||refreshing?"正在读取曲目…":!query.isEmpty()?"没有找到歌曲，换个歌名或歌手试试。":"歌单还是空的";
         message.setText(copy);message.setVisibility(shown.isEmpty()||!error.isEmpty()||refreshing?VISIBLE:GONE);
         message.setOnClickListener(!error.isEmpty()?v->action("reload"):null);
-        sort.setEnabled(source.size()>1);sort.setText(sortMode==0?"排序":SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);MiuixSheet.playText(play,playLabel,playPrimary?0xffffffff:PRIMARY);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));MiuixSheet.playText(play,playLabel,0xff6b7280);}
-        if(refresh!=null){refresh.setEnabled(!refreshing);refresh.setText(refreshing?"读取中…":"刷新");}
+        sort.setEnabled(source.size()>1);sort.setContentDescription("排序："+SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);MiuixSheet.playText(play,playLabel,playPrimary?0xffffffff:PRIMARY);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));MiuixSheet.playText(play,playLabel,0xff6b7280);}
         if(importList!=null)importList.setEnabled(loaded&&!ordered.isEmpty());
-        select.setVisibility(temporary||selecting?GONE:VISIBLE);select.setEnabled(!temporary&&!shown.isEmpty());select.setText("多选");
+        select.setVisibility(temporary||selecting?GONE:VISIBLE);select.setEnabled(!temporary&&!shown.isEmpty());select.setContentDescription("多选");
         all.setVisibility(selecting?VISIBLE:GONE);hint.setVisibility(!browsing&&selecting&&source.size()>1?VISIBLE:GONE);
         hint.setText(draggable?"长按歌曲上下拖动排序，轻点仍可勾选。":"切回完整歌单顺序后可长按拖动。");
         batch.setVisibility(selecting?VISIBLE:GONE);list.setPadding(dp(20),0,dp(20),dp(selecting?96:CHROME+16));
@@ -208,7 +207,7 @@ final class NativePlaylistPage extends LinearLayout {
     }
     private void updateCount(){
         int n=selected.size();count.setText(selecting?"已选 "+n+" 首":query.isEmpty()?shown.size()+" 首":shown.size()+" 条结果");
-        all.setEnabled(!shown.isEmpty());all.setText(n>0&&n==shown.size()?"取消全选":"全选");
+        all.setEnabled(!shown.isEmpty());all.setContentDescription(n>0&&n==shown.size()?"取消全选":"全选");
         for(View action:new View[]{add,like,remove})if(action instanceof BatchAction)((BatchAction)action).setActionEnabled(n>0);
     }
     private List<String> chosen(){List<String> ids=new ArrayList<>();for(Library.Track track:shown)if(selected.contains(track.id))ids.add(track.id);return ids;}
@@ -312,6 +311,10 @@ final class NativePlaylistPage extends LinearLayout {
     }
     private View batchAction(String label,int drawable,Runnable call){return new BatchAction(label,drawable,false,call);}
     private Button button(String name,boolean primary,Runnable call){Button b=new Button(getContext());b.setText(name);MiuixSheet.styleButton(b,primary);b.setOnClickListener(v->call.run());return b;}
+    private View toolButton(int drawable,String description,Runnable call){
+        FrameLayout box=new FrameLayout(activity);ImageView icon=icon(drawable,TEXT);box.addView(icon,new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));box.setContentDescription(description);box.setFocusable(true);box.setOnClickListener(v->call.run());
+        LayoutParams p=new LayoutParams(dp(40),dp(40));p.setMarginStart(dp(4));box.setLayoutParams(p);return box;
+    }
     private Button small(String name,Runnable call){Button b=button(name,false,call);b.setTextSize(13);b.setBackgroundColor(ColorStateList.valueOf(BG).getDefaultColor());b.setPadding(dp(8),0,dp(8),0);return b;}
     private ImageView icon(int drawable,int tint){ImageView v=new ImageView(getContext());v.setImageResource(drawable);v.setColorFilter(tint);v.setScaleType(ImageView.ScaleType.FIT_CENTER);return v;}
     private FrameLayout iconButton(int drawable,String name,Runnable call){FrameLayout v=new FrameLayout(getContext());v.addView(icon(drawable,TEXT),new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));v.setContentDescription(name);v.setFocusable(true);v.setOnClickListener(w->call.run());return v;}
