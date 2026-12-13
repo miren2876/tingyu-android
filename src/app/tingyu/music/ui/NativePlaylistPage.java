@@ -59,6 +59,7 @@ final class NativePlaylistPage extends LinearLayout {
     private final EditText search;
     private final ListView list;
     private final Button play,select,all,sort,restore,add,like,remove;
+    private final boolean playPrimary;
     private final LinearLayout batch;
     private final BaseAdapter adapter;
     private List<Library.Track> source=Collections.emptyList(),ordered=Collections.emptyList(),shown=Collections.emptyList();
@@ -99,7 +100,7 @@ final class NativePlaylistPage extends LinearLayout {
         LayoutParams mp=new LayoutParams(0,WRAP_CONTENT,1);mp.setMarginStart(dp(16));hero.addView(meta,mp);header.addView(hero);
         LinearLayout controls=row();
         if("local".equals(key))controls.addView(button("扫描本机音乐",true,()->action("scan")),new LayoutParams(0,WRAP_CONTENT,1.35f));
-        play=button(artist?"播放全部作品":"播放全部",!"local".equals(key),()->{if(!ordered.isEmpty())action("play",playQueue(ordered.get(0).id));});
+        playPrimary=!"local".equals(key);play=button(artist?"播放全部作品":"播放全部",playPrimary,()->{if(!ordered.isEmpty())action("play",playQueue(ordered.get(0).id));});
         appendButton(controls,play,1);
         if(browsing&&!daily&&!temporary){importList=button("导入列表",false,()->action("browse-import",PlaylistOrder.ids(ordered)));appendButton(controls,importList,1);}
         put(header,controls,20);
@@ -191,7 +192,7 @@ final class NativePlaylistPage extends LinearLayout {
         String copy=!error.isEmpty()?error+" · 点此重试":!loaded||refreshing?"正在读取曲目…":!query.isEmpty()?"没有找到歌曲，换个歌名或歌手试试。":"歌单还是空的";
         message.setText(copy);message.setVisibility(shown.isEmpty()||!error.isEmpty()||refreshing?VISIBLE:GONE);
         message.setOnClickListener(!error.isEmpty()?v->action("reload"):null);
-        sort.setEnabled(source.size()>1);sort.setText(sortMode==0?"排序":SORT[sortMode]);play.setEnabled(loaded&&!ordered.isEmpty());
+        sort.setEnabled(source.size()>1);sort.setText(sortMode==0?"排序":SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));}
         if(refresh!=null){refresh.setEnabled(!refreshing);refresh.setText(refreshing?"读取中…":"刷新");}
         if(importList!=null)importList.setEnabled(loaded&&!ordered.isEmpty());
         select.setVisibility(temporary?GONE:VISIBLE);select.setEnabled(!temporary&&(selecting||!shown.isEmpty()));select.setText(selecting?"完成":"多选");

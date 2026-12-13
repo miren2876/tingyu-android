@@ -55,7 +55,7 @@ final class NativeSourcesPage extends NativeBackupLayout {
     private void showGroup(String value){
         importRead++;fileTarget=null;cancelReview();closeAction();if(!installing)message("");
         group=value;utilityTitle(group.isEmpty()?"设置":"音乐源");
-        body.setPadding(dp(16),dp(8),dp(16),dp(value.isEmpty()?64:148));chrome.accept(!value.isEmpty());render();
+        body.setPadding(dp(16),dp(8),dp(16),dp(24));chrome.accept(false);render();
     }
     void message(String value){status.setText(value);status.setVisibility(value.isEmpty()?GONE:VISIBLE);}
     void changed(String value,boolean error){if(isAttachedToWindow()){message(error?"操作未完成，现有配置保持不变。":value);reload();}}
@@ -106,7 +106,6 @@ final class NativeSourcesPage extends NativeBackupLayout {
             if(i>0)divider(box);JSONObject row=rows.get(i);String id=row.optString("id"),label=name(id);int ready=row.optInt("ready");boolean custom=custom(id);
             LinearLayout line=row();line.setMinimumHeight(dp(64));line.setPadding(0,dp(4),0,dp(4));
             if(enabled){TextView index=text(String.valueOf(i+1),13,MUTED);index.setGravity(Gravity.CENTER);line.addView(index,new LayoutParams(dp(22),dp(32)));}
-            else line.addView(new View(activity),new LayoutParams(dp(22),dp(32)));
             TextView badge=text(badge(id),13,PRIMARY);badge.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));badge.setGravity(Gravity.CENTER);badge.setBackground(shape(0xffdbe8ff,10));
             LayoutParams bp=new LayoutParams(dp(36),dp(36));bp.setMarginEnd(dp(10));line.addView(badge,bp);
             LinearLayout copy=column();line.addView(copy,new LayoutParams(0,-2,1));TextView nameView=text(label,15,TEXT);nameView.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));copy.addView(nameView);
