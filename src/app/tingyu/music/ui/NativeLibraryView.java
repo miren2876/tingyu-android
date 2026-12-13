@@ -159,7 +159,9 @@ final class NativeLibraryView extends LinearLayout {
             org.json.JSONObject account=state.optJSONObject(platform);
             if(account==null||!account.optBoolean("connected")||!AccountPlaylists.validOwner(account.optString("accountKey")))continue;
             if(count++==0){TextView heading=text("平台歌单",22,TEXT,true);heading.setAccessibilityHeading(true);addWithMargin(platformRows,heading,0,8);}
-            TextView entry=text(PlatformCatalog.name(platform)+"  ›",15,TEXT,true);entry.setGravity(Gravity.CENTER_VERTICAL);entry.setMinHeight(dp(52));entry.setPadding(dp(16),0,dp(12),0);
+            LinearLayout entry=horizontal();entry.setMinimumHeight(dp(60));entry.setPadding(dp(16),0,dp(12),0);
+            FrameLayout mark=new FrameLayout(getContext());mark.setBackground(round(0xffdbe8ff,12));ImageView glyph=new ImageView(getContext());glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);glyph.setColorFilter(PRIMARY);glyph.setImageResource(PlatformCatalog.WY.equals(platform)?R.drawable.platform_netease:PlatformCatalog.QQ.equals(platform)?R.drawable.platform_qq:R.drawable.platform_qishui);mark.addView(glyph,new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));entry.addView(mark,new LinearLayout.LayoutParams(dp(44),dp(44)));
+            TextView label=text(PlatformCatalog.name(platform)+"  ›",15,TEXT,true);label.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMarginStart(dp(12));entry.addView(label,lp);
             activate(entry,SURFACE,16,()->open.accept(platform));addWithMargin(platformRows,entry,6,0);
         }
         profileNote.setText(count>0?"已验证 "+count+" 个平台 · 查看平台歌单":"未验证平台账号 · 仅本地保存");

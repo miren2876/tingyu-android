@@ -200,6 +200,12 @@
 - `QishuiCar.searchTrack` 增加搜索单曲封面解析（display_info/album/base_info 的 cover_url），并在曲库搜索中实际显示汽水单曲封面；154/155/156 真机查询「向云端」选择汽水来源，20 首单曲均显示封面。
 - 构建 156 `.build/apk-HL1ON6`，SHA-256 `B6A2CFB39CFA7854DE2A76F904E7CF03CF27DF39E7C67971CE91F63F4B7AFFB7`；真机 156 已安装，搜索默认页与结果页截过图，firstInstallTime 保持。106 未变。
 
+## 第 50 轮 · 平台账号图标与登录按钮设计对齐
+
+- 把设计稿的 `netease-mark.png` / `qq-mark.png` / `qishui-mark.png` 复制为 `res/drawable-nodpi/platform_netease.png` 等，并在原生平台账号页以 44dp 浅蓝圆角徽标＋26dp 品牌图标显示；图标使用 PRIMARY 着色，不再用“音乐/耳机/播放”通用图标。我的页平台歌单入口也加了同一品牌图标。
+- 登录按钮按设计改为 56×44dp、浅蓝底（0xffe8efff）、PRIMARY 文字、圆角 12；副标题改为设计文案；“不通过账号导入”改为图标＋标题＋说明＋右箭头的整行卡片，不再是一个巨大胶囊按钮。
+- 构建 157 `.build/apk-qH8XoL`，SHA-256 `D1C7AB2CAFB7F50EF45C0F90DF5417EE4734E227B448C45DB02F9CC78236D8FE`；真机 157 已安装并截图核对，firstInstallTime 保持。106 未变。
+
 ## 第 41–44 轮 · 真机整批验收与读器崩溃修复
 
 - 授权：用户以一次弹窗批准单个 vivo 批次的离线覆盖、测试和恢复：同原签名生成私有测试包、保留版本码 149、只在这台机保数据覆盖、用内置素材验证、结束后覆盖回发布版 149、清理临时文件；不卸载、不清数据、不操作真实账号或备份远端、不上传 APK。发布版 149 先备份到 `.build/stable-149-backup.apk`，哈希确认为 `4A352113B3CB4EDA12D42C472DF42D80F752FD4A3D8A9B3B14CDD7DD058E0D24`。

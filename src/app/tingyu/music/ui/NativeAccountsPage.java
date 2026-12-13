@@ -19,18 +19,20 @@ final class NativeAccountsPage extends NativeBackupLayout {
     private final TextView status;
     private MiuixSheet activeSheet;
     private static final String[] PLATFORMS={PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS};
-    private static final int[] ICONS={R.drawable.ic_music,R.drawable.ic_headphones,R.drawable.ic_play};
+    private static final int[] MARKS={R.drawable.platform_netease,R.drawable.platform_qq,R.drawable.platform_qishui};
 
     NativeAccountsPage(Activity activity,NativePageHost host,BiConsumer<String,String> action,Runnable publicImport){
         super(activity,"设置",host::nativeBack);this.activity=activity;this.action=action;
         TextView title=heading("平台账号");title.setTextSize(32);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);append(body,title,0);
-        append(body,text("验证登录后，可在这里或「我的」查看对应平台歌单。",14,MUTED),10);
+        append(body,text("登录后，在「我的」查看对应平台的歌单。",14,MUTED),10);
         accounts=card();accounts.setPadding(dp(16),dp(2),dp(16),dp(2));append(body,accounts,20);
         status=note("");status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);status.setVisibility(GONE);append(body,status,10);
         append(body,note("断开只解除听屿与该账号的关联，不删除已导入的本地歌单。"),14);
         append(body,heading("不登录也能导入"),24);
-        LinearLayout option=card();option.addView(button("通过分享链接导入",R.drawable.ic_plus,false,publicImport));
-        append(option,note("导入公开歌单，无需连接账号。"),8);append(body,option,10);
+        LinearLayout option=card();LinearLayout importRow=row();importRow.setMinimumHeight(dp(72));importRow.setPadding(dp(16),dp(8),dp(16),dp(8));
+        FrameLayout importIcon=new FrameLayout(activity);importIcon.setBackground(shape(0xffdbe8ff,12));importIcon.addView(icon(R.drawable.ic_plus,PRIMARY),new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER));importRow.addView(importIcon,new LayoutParams(dp(44),dp(44)));
+        LinearLayout importCopy=column();LayoutParams importCopyParams=new LayoutParams(0,-2,1);importCopyParams.setMarginStart(dp(12));importCopy.addView(heading("通过分享链接导入"));append(importCopy,note("导入公开歌单，无需连接账号。"),4);importRow.addView(importCopy,importCopyParams);
+        importRow.addView(icon(R.drawable.ic_chevron,MUTED),new LayoutParams(dp(20),dp(20)));importRow.setOnClickListener(v->publicImport.run());option.addView(importRow);append(body,option,10);
     }
     @Override protected void onDetachedFromWindow(){if(activeSheet!=null)activeSheet.dismiss();super.onDetachedFromWindow();}
     private void show(MiuixSheet sheet){
@@ -41,7 +43,7 @@ final class NativeAccountsPage extends NativeBackupLayout {
     void authorization(String platform,boolean saved){
         String site=AccountAuthorizationPolicy.website(platform);if(site.isEmpty())return;
         boolean scan=AccountAuthorizationPolicy.nativeQr(platform);
-        LinearLayout options=column();options.addView(heading(PlatformCatalog.name(platform)));
+        LinearLayout options=column();LinearLayout preview=row();preview.addView(platformMark(platform),new LayoutParams(dp(44),dp(44)));TextView previewName=heading(PlatformCatalog.name(platform));LayoutParams previewParams=new LayoutParams(0,-2,1);previewParams.setMarginStart(dp(12));preview.addView(previewName,previewParams);options.addView(preview);
         append(options,note("扫码由平台本人确认；只有平台核验通过才会更新听屿的本机关联。"),8);
         MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("登录平台账号").setView(options).setNegativeButton("暂不登录",null).create();
         if(scan)append(options,button("使用网易云音乐扫码",0,true,()->{sheet.dismiss();action.accept(platform,"native-qr");}),12);
@@ -65,19 +67,24 @@ final class NativeAccountsPage extends NativeBackupLayout {
             String caption=connected?nickname+(PlatformCatalog.QQ.equals(platform)&&"web".equals(known.optString("audience"))?" · 网页会话":""):
                 expired?"登录需更新":saved?"已保存 · 待验证":"未登录";
             LinearLayout row=row();row.setMinimumHeight(dp(72));row.setPadding(0,dp(8),0,dp(8));
-            FrameLayout mark=new FrameLayout(activity);mark.setBackground(shape(0xffdbe8ff,12));ImageView glyph=icon(ICONS[i],PRIMARY);
-            mark.addView(glyph,new FrameLayout.LayoutParams(dp(23),dp(23),Gravity.CENTER));row.addView(mark,new LayoutParams(dp(44),dp(44)));
+            FrameLayout mark=platformMark(platform);row.addView(mark,new LayoutParams(dp(44),dp(44)));
             LinearLayout copy=column();LayoutParams slot=new LayoutParams(0,-2,1);slot.setMarginStart(dp(12));row.addView(copy,slot);
             copy.addView(heading(name));append(copy,note(caption),5);
             String label=connected?"歌单":saved&&!expired?"验证":"登录";
             Button first=button(label,0,false,()->action.accept(platform,connected?"lists":saved&&!expired?"verify":"authorize"));
-            first.setContentDescription(name+label);row.addView(first);
+            first.setContentDescription(name+label);first.setTextColor(PRIMARY);first.setTextSize(14);first.setBackground(shape(0xffe8efff,12));first.setMinWidth(0);first.setMinimumWidth(0);first.setMinHeight(0);first.setMinimumHeight(0);first.setPadding(dp(8),0,dp(8),0);row.addView(first,new LayoutParams(dp(56),dp(44)));
             if(saved||connected){
                 android.widget.ImageButton more=new android.widget.ImageButton(activity);more.setImageResource(R.drawable.ic_more);more.setColorFilter(MUTED);more.setBackgroundColor(0);
                 more.setContentDescription(name+"的更多操作");more.setOnClickListener(v->menu(platform,connected));row.addView(more,new LayoutParams(dp(44),dp(48)));
             }
             accounts.addView(row,new LayoutParams(-1,-2));
         }
+    }
+    private FrameLayout platformMark(String platform){
+        FrameLayout mark=new FrameLayout(activity);mark.setBackground(shape(0xffdbe8ff,12));
+        ImageView glyph=new ImageView(activity);glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);glyph.setColorFilter(PRIMARY);
+        glyph.setImageResource(PlatformCatalog.WY.equals(platform)?R.drawable.platform_netease:PlatformCatalog.QQ.equals(platform)?R.drawable.platform_qq:R.drawable.platform_qishui);
+        mark.addView(glyph,new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));return mark;
     }
     private void menu(String platform,boolean connected){
         LinearLayout options=column();MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle(PlatformCatalog.name(platform))
