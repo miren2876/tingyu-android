@@ -82,8 +82,8 @@ final class LxPlaybackClient {
         if(app==null){deliver(null);return;}
         final ServiceConnection connection=new ServiceConnection(){
             @Override public void onServiceConnected(ComponentName name,IBinder binder){synchronized(SERVICE_LOCK){SERVICE=new Messenger(binder);CONNECTING=false;}deliver(SERVICE);}
-            @Override public void onServiceDisconnected(ComponentName name){synchronized(SERVICE_LOCK){SERVICE=null;CONNECTING=false;CONNECTION=null;}deliver(null);}
-            @Override public void onNullBinding(ComponentName name){synchronized(SERVICE_LOCK){SERVICE=null;CONNECTING=false;CONNECTION=null;}deliver(null);}
+            @Override public void onServiceDisconnected(ComponentName name){invalidateService();deliver(null);}
+            @Override public void onNullBinding(ComponentName name){invalidateService();deliver(null);}
             @Override public void onBindingDied(ComponentName name){onServiceDisconnected(name);}
         };
         synchronized(SERVICE_LOCK){CONNECTION=connection;}
@@ -93,6 +93,12 @@ final class LxPlaybackClient {
                 :app.bindService(new Intent(app,LxIsolateService.class),connection,Context.BIND_AUTO_CREATE);
             if(!bound){synchronized(SERVICE_LOCK){CONNECTION=null;}deliver(null);}
         }catch(RuntimeException unavailable){synchronized(SERVICE_LOCK){CONNECTION=null;}deliver(null);}
+    }
+    static void invalidateService(){
+        synchronized(SERVICE_LOCK){
+            ServiceConnection old=CONNECTION;CONNECTION=null;SERVICE=null;CONNECTING=false;
+            if(old!=null&&appContext!=null)try{appContext.unbindService(old);}catch(RuntimeException ignored){}
+        }
     }
     private static void deliver(Messenger messenger){
         java.util.List<Consumer<Messenger>> callbacks;
@@ -179,7 +185,9 @@ final class LxPlaybackClient {
     }
     private void finish(JSONObject result){
         if(closed)return;
-        closed=true;main.removeCallbacks(deadline);
+        closed=true;
+        String error=result==null?"":result.optString("error","");
+        if(error.contains("EPIPE")||error.contains("隔离任务未完成")||error.contains("无法连接")||error.contains("取流超时"))invalidateService();main.removeCallbacks(deadline);
         close(socket);socket=null;
         if(broker!=null){broker.cancel(true);BROKERS.purge();}
         if(admitted){SLOTS.release();admitted=false;}

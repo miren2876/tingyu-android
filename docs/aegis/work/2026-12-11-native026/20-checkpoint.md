@@ -664,3 +664,9 @@
 - 251 只是为验证 106 路径临时回退到 WebView Worker，用户明确不要 WebView，已恢复 `SourceSandbox` 的 LX QuickJS 早退分支。
 - 252 使用 250 的持久 ServiceConnection（固定 `tingyu-lx`、保留 ServiceConnection 强引用、不再每次 unbind）和脚本引擎缓存；日志连接错误应消失。
 - 构建 252 `.build/apk-1D6zNc`，SHA-256 `F58CE08CB02F573EAF538A2B69B2F5A724C24B96728741BA8B2DC8DCFAE83458`；已按用户要求上传 GitHub（提交 `f58ce08`），未安装。106 未变。
+
+
+## 第 117 轮 · 隔离实例名修正
+
+- 252 的固定实例名 `tingyu-lx` 仍无法 bind；`bindIsolatedService` 的 instanceName 使用连字符，改为纯字母 `tingyulx`。
+- 构建 253 `.build/apk-YjdWon`，SHA-256 `5F87607ACFC08776535432333F686E048C9961988B7A2416361A8F50CE642DDC`；上传 GitHub。106 未变。
