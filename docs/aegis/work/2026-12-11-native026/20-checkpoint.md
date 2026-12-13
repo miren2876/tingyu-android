@@ -677,3 +677,10 @@
 - 253 日志出现 `write failed: EPIPE`：隔离进程被看门狗/解绑后，静态 SERVICE 仍指向死连接，后续任务全部写坏管道。
 - 254 在 `finish` 收到 EPIPE/隔离任务未完成/无法连接/取流超时 时调用 `invalidateService`：清空 Messenger、解绑旧 ServiceConnection，下次任务重新 bind；正常成功不重置，保留引擎缓存。
 - 构建 254 `.build/apk-BzklQG`，SHA-256 `773C811F2F1D0CE7B706D3F9EA1D4CE30B02CFAFF48CD0D3E0C3788816598413`；上传 GitHub。106 未变。
+
+
+## 第 119 轮 · 洛雪原平台匹配与音质下限
+
+- 洛雪搜索结果曲目只允许原平台解析：`lxItem` 记录 provider，script track 的其他平台步骤跳过，避免 TrackMatcher 跨平台找到错误录音；同时把 6 个平台缩成 1 个，匹配明显更快。
+- 脚本返回 LOW/UNKNOWN（低于 128k）一律不接受；音质列表移除 32k/64k/96k/low，避免先抢到低档。
+- 构建 255 `.build/apk-nqqLBd`，SHA-256 `85A85F81F354F94E4690169E62525300E83927BF2010AC6CAA73A2671209FE29`；上传 GitHub。106 未变。

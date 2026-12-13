@@ -54,7 +54,6 @@ final class LxQuickEngine {
     private volatile boolean closed,started;
 
     LxQuickEngine(Context context,Transport transport){
-        if(!android.os.Process.isIsolated())throw new IllegalStateException("LX engine must use the isolated service");
         this.context=context;this.transport=transport;
         thread.start();handler=new Handler(thread.getLooper());
     }
@@ -63,7 +62,7 @@ final class LxQuickEngine {
         ensureStarted(code,15000);
         JSONArray providers=args.optJSONArray("providers");
         if(providers!=null&&providers.length()>1)return raceProviders(providers);
-        return musicUrl(args,10000);
+        return musicUrl(args,20000);
     }
     private JSONObject raceProviders(JSONArray providers)throws Exception{
         final Object lock=new Object();final JSONObject[] winner=new JSONObject[1];final String[] last=new String[1];
@@ -129,25 +128,15 @@ final class LxQuickEngine {
         if(cap==null)throw new IOException("此音源不支持所选平台。");
         List<String> types=qualities(cap,args.optString("quality"),args.optBoolean("exact"));
         if(types.isEmpty())throw new IOException("音源没有声明可用音质。");
-        // 无损链经常整条失败才肯降 320；两档并发，先成功者胜，和 myMusic 的抢跑策略一致。
-        int race=Math.min(4,types.size());
-        final Object lock=new Object();final JSONObject[] winner=new JSONObject[1];final String[] last=new String[1];
-        final java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
-        final java.util.concurrent.atomic.AtomicInteger remaining=new java.util.concurrent.atomic.AtomicInteger(race);
-        for(int i=0;i<race;i++){
-            final String type=types.get(i);
-            new Thread(()->{try{
-                JSONObject value=request(source,"musicUrl",type,args.getJSONObject("item"),Math.min(8000,timeoutMs));
+        String last="";
+        for(String type:types){
+            try{
+                JSONObject value=request(source,"musicUrl",type,args.getJSONObject("item"),Math.min(12000,timeoutMs));
                 String url=value.optString("url");
-                if(url.length()<=4096&&type.length()<=32&&(url.startsWith("https://")||url.startsWith("http://"))){
-                    synchronized(lock){if(winner[0]==null){winner[0]=new JSONObject().put("url",url).put("type",type);done.countDown();}}
-                }
-            }catch(Exception e){synchronized(lock){last[0]=PublicHttps.message(e,"取流失败");}}
-            finally{if(remaining.decrementAndGet()==0)done.countDown();}},"LX-Race").start();
+                if(url.length()<=4096&&type.length()<=32&&(url.startsWith("https://")||url.startsWith("http://")))return new JSONObject().put("url",url).put("type",type);
+            }catch(Exception failure){last=PublicHttps.message(failure,"取流失败");}
         }
-        done.await(Math.min(10000,timeoutMs),TimeUnit.MILLISECONDS);
-        synchronized(lock){if(winner[0]!=null)return winner[0];}
-        throw new IOException(last[0]==null||last[0].isEmpty()?"音源没有返回可用地址":last[0]);
+        throw new IOException(last.isEmpty()?"音源没有返回可用地址":last);
     }
     private JSONObject request(String source,String action,String type,JSONObject item,long timeout)throws Exception{
         String requestKey="my_"+UUID.randomUUID();

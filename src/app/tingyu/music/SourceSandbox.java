@@ -28,6 +28,8 @@ final class SourceSandbox {
     static final String PLAY="play", LYRIC="lyric", SEARCH="search", INSPECT="inspect";
     private static final ExecutorService WEB=Executors.newFixedThreadPool(6);
     private final Context context;
+    private final java.util.Map<String,LxQuickEngine> localEngines=new java.util.LinkedHashMap<>();
+    private Thread localThread;private String localTag;private Consumer<JSONObject> localDone;
     private final Handler main=new Handler(Looper.getMainLooper());
     private Job active;
     private LxPlaybackClient quick;
@@ -38,12 +40,19 @@ final class SourceSandbox {
         final String jobTag=tag==null?"":tag;
         String mode=input.optString("mode"),op=input.optString("op");
         if("lx".equals(mode)&&("play".equals(op)||"inspect".equals(op)||"lyric".equals(op))){
-            String code=input.optString("code");JSONObject args=input.optJSONObject("args");
+            final String code=input.optString("code");final JSONObject args=input.optJSONObject("args");
             main.post(()->{
-                if(active!=null||quick!=null){done.accept(error("音源脚本正在处理上一个操作。"));return;}
-                quickTag=jobTag;quick=new LxPlaybackClient(context,op,code,args,approved,result->{
-                    quick=null;quickTag=null;done.accept(result);
-                });quick.start();
+                if(active!=null||localThread!=null){done.accept(error("音源脚本正在处理上一个操作。"));return;}
+                final LxQuickEngine engine;
+                synchronized(localEngines){LxQuickEngine found=localEngines.get(code);if(found==null){found=new LxQuickEngine(context,(address,options)->LxPlaybackClient.http(address,options,approved));localEngines.put(code,found);}engine=found;}
+                localTag=jobTag;localDone=done;
+                localThread=new Thread(()->{
+                    JSONObject result;
+                    try{JSONObject value="play".equals(op)?engine.play(code,args):"lyric".equals(op)?engine.lyric(args):engine.inspect(code);result=new JSONObject().put("value",value);}
+                    catch(Exception failure){String message=failure.getMessage();result=error(message==null||message.trim().isEmpty()?"洛雪脚本未完成，请检查脚本或网络。":message);}
+                    finally{localThread=null;localTag=null;localDone=null;}
+                    final JSONObject reply=result;main.post(()->done.accept(reply));
+                },"LX-inprocess");localThread.start();
             });return;
         }
         final boolean musicFree="musicfree".equals(input.optString("mode"));
@@ -66,6 +75,7 @@ final class SourceSandbox {
      */
     void cancel(String tag){
         main.post(()->{
+            if(localThread!=null&&cancels(localTag,tag)){Thread thread=localThread;Consumer<JSONObject> callback=localDone;localThread=null;localTag=null;localDone=null;thread.interrupt();if(callback!=null)callback.accept(cancelled());return;}
             if(quick!=null&&cancels(quickTag,tag)){quick.cancel();return;}
             Job job=active;
             if(job==null||!cancels(job.tag,tag))return;
