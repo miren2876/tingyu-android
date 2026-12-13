@@ -160,6 +160,12 @@ final class LxQuickEngine {
     private void create(String code)throws Exception{
         QuickJSLoader.init();
         js=QuickJSContext.create();
+        js.setConsole(new QuickJSContext.Console(){
+            public void log(String message){}
+            public void info(String message){}
+            public void warn(String message){}
+            public void error(String message){}
+        });
         js.setMemoryLimit(32*1024*1024);js.setMaxStackSize(512*1024);
         JSObject global=js.getGlobalObject();
         global.setProperty("__lx_native_call__",(JSCallFunction)(args)->{nativeCall(args);return null;});

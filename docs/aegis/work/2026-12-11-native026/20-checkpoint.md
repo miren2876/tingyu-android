@@ -602,3 +602,10 @@
 
 - `LxQuickEngine.ensureStarted` 初始化失败时不再用 `PublicHttps.message` 过滤成“音源脚本初始化失败”，改为回传异常类型和 message（截断 300 字符），日志可看到具体 JS/QuickJS 错误。
 - 构建 240 `.build/apk-cVeqbN`，SHA-256 `776C0FFEC85A5A77466EFBFDBC510C73B9274327CC4DDF931C2D8BB0485F7F78`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 108 轮 · QuickJS console 初始化
+
+- 日志显示洛雪初始化在 `user-api-preload.js` 的 `console.log` 处抛错：QuickJS wrapper 要求先设置 `console.stdout`。
+- `LxQuickEngine.create` 在创建 context 后调用 `js.setConsole(...)`（四个方法空实现），再加载 preload；这是 mymusic 运行时同样必须的初始化步骤。
+- 构建 241 `.build/apk-K2YorB`，SHA-256 `16E8C2A51082AB87643C53CB55915C962A1F7095B017C4F43C51F4D716BFC393`；按要求只上传 GitHub，不安装。106 未变。
