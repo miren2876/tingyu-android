@@ -615,3 +615,10 @@
 
 - 洛雪引擎仍保留音质抢跑，但此前只并发 2 档；现在最多并发 4 个已声明档位，单请求上限 14s、总等待 18s，避免某一档卡住拖到 20s 才切下一个平台。
 - 构建 242 `.build/apk-MqrpaN`，SHA-256 `47BC2DEC6AF22E052EB7B3AD56FD32FE1889DD9FC99518AD3C4A35E83B535FC1`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 110 轮 · 洛雪多平台并发
+
+- 参考 mymusic 的 Auto 模式“并发问遍候选”：PlaybackResolver 遇到洛雪步骤时，把同一脚本的全部平台步骤收成一次 race job；LxQuickEngine.raceProviders 并行跑各平台，每平台内部仍并发最多 4 个音质档，先拿到 URL 的平台获胜。
+- 结果回传 provider，PlaybackResolver 用对应 step 生成候选；日志新增 `lx-race providers=[...] ok:<平台>`。
+- 构建 243 `.build/apk-UvSeAW`，SHA-256 `A1084AE650548744A2C4AE4B387B103DE2FDB7FEB006047202EC4618BEBEF8A8`；按要求只上传 GitHub，不安装。106 未变。

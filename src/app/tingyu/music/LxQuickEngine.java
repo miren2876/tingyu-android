@@ -60,7 +60,24 @@ final class LxQuickEngine {
     }
     JSONObject play(String code,JSONObject args)throws Exception{
         ensureStarted(code,15000);
-        return musicUrl(args,22000);
+        JSONArray providers=args.optJSONArray("providers");
+        if(providers!=null&&providers.length()>1)return raceProviders(providers);
+        return musicUrl(args,18000);
+    }
+    private JSONObject raceProviders(JSONArray providers)throws Exception{
+        final Object lock=new Object();final JSONObject[] winner=new JSONObject[1];final String[] last=new String[1];
+        final java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger remaining=new java.util.concurrent.atomic.AtomicInteger(providers.length());
+        for(int i=0;i<providers.length();i++){
+            final JSONObject args=providers.optJSONObject(i);if(args==null){if(remaining.decrementAndGet()==0)done.countDown();continue;}
+            new Thread(()->{try{
+                JSONObject value=musicUrl(args,16000);
+                if(value!=null&&!value.optString("url").isEmpty()){value.put("provider",args.optString("provider"));synchronized(lock){if(winner[0]==null){winner[0]=value;done.countDown();}}}
+            }catch(Exception e){synchronized(lock){last[0]=PublicHttps.message(e,"取流失败");}}
+            finally{if(remaining.decrementAndGet()==0)done.countDown();}},"LX-Provider-Race").start();
+        }
+        done.await(18000,TimeUnit.MILLISECONDS);synchronized(lock){if(winner[0]!=null)return winner[0];}
+        throw new IOException(last[0]==null||last[0].isEmpty()?"音源没有返回可用地址":last[0]);
     }
     JSONObject inspect(String code)throws Exception{
         ensureStarted(code,15000);

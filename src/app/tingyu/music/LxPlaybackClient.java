@@ -120,7 +120,7 @@ final class LxPlaybackClient implements ServiceConnection {
         if("play".equals(op)){
             String url=PublicHttps.media(value.getString("url"),null).toASCIIString(),type=value.optString("type");
             if(type.length()>32)throw new IOException("无效的音质字段。");
-            return new JSONObject().put("value",new JSONObject().put("url",url).put("type",type));
+            return new JSONObject().put("value",new JSONObject().put("url",url).put("type",type).put("provider",value.optString("provider")));
         }
         if("lyric".equals(op)){
             String text=value.optString("text"),translation=value.optString("translation");

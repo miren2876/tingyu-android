@@ -160,7 +160,7 @@ final class PlaybackResolver {
             TrackMatcher.Match song=match(step.provider);
             if(cancelled||song==null)continue;
             if(PlaybackOrder.LX.equals(step.group)){
-                if(runScript(step,song,done))return;
+                if(raceLx(step,done))return;
             }else try{
                 Candidate choice=nativeMedia(step,song);
                 if(offer(step,choice,done))return;
@@ -277,6 +277,34 @@ final class PlaybackResolver {
                 });
             });return true;
         }catch(Exception e){error=Library.label(PublicHttps.message(e,"MusicFree 取流失败。"),error,180);return false;}
+    }
+    private boolean raceLx(PlaybackOrder.Step first,Consumer<Candidate> done){
+        try{
+            java.util.List<PlaybackOrder.Step> group=new java.util.ArrayList<>();group.add(first);
+            while(!steps.isEmpty()){PlaybackOrder.Step next=steps.peekFirst();if(!PlaybackOrder.LX.equals(next.group)||!next.plugin.equals(first.plugin))break;group.add(steps.pollFirst());}
+            JSONArray providers=new JSONArray();Map<String,PlaybackOrder.Step> byProvider=new java.util.LinkedHashMap<>();
+            for(PlaybackOrder.Step step:group){TrackMatcher.Match song=match(step.provider);if(song==null)continue;JSONObject item=lxItem(step,song);providers.put(new JSONObject().put("provider",step.provider).put("quality",step.type).put("exact",false).put("item",item));byProvider.put(step.provider,step);}
+            if(providers.length()==0){advance(done);return true;}
+            JSONObject job=new JSONObject().put("code",scripts.get(first.plugin).getString("code")).put("mode","lx").put("op","play").put("args",new JSONObject().put("providers",providers));
+            sandbox.run(SourceSandbox.PLAY,job,permissions.get(first.plugin),result->{
+                if(cancelled||result.optBoolean("cancelled"))return;
+                active=RESOLVE.submit(()->{
+                    if(cancelled)return;JSONObject value=result.optJSONObject("value");String provider=value==null?"":value.optString("provider");PlaybackOrder.Step step=byProvider.get(provider);
+                    Candidate choice=value==null?null:inspectResult(step==null?first.source():step.source(),value,testing?null:track.id);
+                    if(choice!=null&&!testing)choice=choice.withReport(PlayReporting.Track.resolved(track,PlatformBrowse.kind(provider),provider,0,true));
+                    if(choice==null)error=Library.label(result.optString("error"),error,180);
+                    Diagnostics.log("lx-race","providers="+byProvider.keySet()+" "+(choice==null?"fail:"+result.optString("error"):"ok:"+provider));
+                    if(step==null||!offer(step,choice,done))advance(done);
+                });
+            });return true;
+        }catch(Exception failure){return false;}
+    }
+    private JSONObject lxItem(PlaybackOrder.Step step,TrackMatcher.Match song)throws Exception{
+        long seconds=song.seconds>0?song.seconds:track.duration/1000;String interval=String.format(java.util.Locale.ROOT,"%02d:%02d",seconds/60,seconds%60);
+        return new JSONObject().put("id",song.id).put("musicId",song.id).put("songmid",song.id).put("hash",song.id).put("albumAudioId",song.id)
+            .put("name",song.title).put("title",song.title).put("singer",song.artist).put("artist",song.artist).put("duration",seconds)
+            .put("interval",interval).put("source",step.provider).put("musicrid",song.id).put("mediaMid",song.mediaMid)
+            .put("albumName","").put("album","").put("albumId","");
     }
     private boolean runScript(PlaybackOrder.Step step,TrackMatcher.Match song,Consumer<Candidate> done){
         try{
