@@ -366,6 +366,12 @@
 - `PlaybackService` 在 MediaPlayer 准备完成后解析 `TrackInfo/MediaFormat`：FLAC/ALAC/WAV/PCM 或 24bit 标为“无损”，其余按实际 bitrate 映射 320k/256k/192k/128k，不再固定显示“待识别”。
 - 构建 194 `.build/apk-1zbFYT`，SHA-256 `B6CA0FF2E1025A776169421BC6EF0B54410B8CA7794424048D475B0D40602A52`；106 未变。
 
+## 第 75 轮 · 本地音质精确回退
+
+- 本地文件在 MediaPlayer `TrackInfo` 无 bitrate 时，回退 `MediaMetadataRetriever` 读取 MIME/位深/bitrate；FLAC/ALAC/WAV/24bit 显示“无损”，有 bitrate 的 MP3/M4A 显示精确 “160k/320k” 等。
+- `PlayerAudioChoices.qualityLabel` 支持精确 `数字+k` 标签，不再把非枚举档位显示成“待识别”。
+- 真机 195 播放本地《很任性》显示“无损”，确认不再固定“待识别”。构建 `.build/apk-lzGrqr`，SHA-256 `F0C8D90C7E5E5E82BA9A78AB6A0DE2F554A490937EF08CA1340A24E5F3E6F17D`；真机 195 已安装。106 未变。
+
 ## 第 41–44 轮 · 真机整批验收与读器崩溃修复
 
 - 授权：用户以一次弹窗批准单个 vivo 批次的离线覆盖、测试和恢复：同原签名生成私有测试包、保留版本码 149、只在这台机保数据覆盖、用内置素材验证、结束后覆盖回发布版 149、清理临时文件；不卸载、不清数据、不操作真实账号或备份远端、不上传 APK。发布版 149 先备份到 `.build/stable-149-backup.apk`，哈希确认为 `4A352113B3CB4EDA12D42C472DF42D80F752FD4A3D8A9B3B14CDD7DD058E0D24`。

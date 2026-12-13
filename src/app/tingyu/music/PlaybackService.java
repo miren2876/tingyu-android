@@ -14,6 +14,8 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.MediaFormat;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.media.MediaMetadata;
@@ -436,8 +438,9 @@ public final class PlaybackService extends Service {
         if("cached".equals(track.kind)){failedTrack("播放缓存已失效，请联网刷新歌单后重试。");return;}
         prepare(newPlayer(),track,null);
     }
-    private String localQuality(MediaPlayer p){
-        try{for(MediaPlayer.TrackInfo info:p.getTrackInfo()){if(info.getTrackType()!=MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)continue;MediaFormat format=info.getFormat();if(format==null)continue;String mime=format.getString(MediaFormat.KEY_MIME);if(mime==null)mime="";int bits=format.containsKey("bits-per-sample")?format.getInteger("bits-per-sample"):0;if(mime.contains("flac")||mime.contains("alac")||mime.contains("wav")||mime.contains("raw")||bits>=24)return StreamQuality.FLAC.key;int bitrate=format.containsKey(MediaFormat.KEY_BIT_RATE)?format.getInteger(MediaFormat.KEY_BIT_RATE):0;return StreamQuality.fromBitrate(bitrate).key;}}catch(Exception ignored){}
+    private String localQuality(MediaPlayer p,Library.Track track){
+        try{for(MediaPlayer.TrackInfo info:p.getTrackInfo()){if(info.getTrackType()!=MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)continue;MediaFormat format=info.getFormat();if(format==null)continue;String mime=format.getString(MediaFormat.KEY_MIME);if(mime==null)mime="";int bits=format.containsKey("bits-per-sample")?format.getInteger("bits-per-sample"):0;if(mime.contains("flac")||mime.contains("alac")||mime.contains("wav")||mime.contains("raw")||bits>=24)return StreamQuality.FLAC.key;int bitrate=format.containsKey(MediaFormat.KEY_BIT_RATE)?format.getInteger(MediaFormat.KEY_BIT_RATE):0;if(bitrate>0)return Math.round(bitrate/1000f)+"k";}}catch(Exception ignored){}
+        try{MediaMetadataRetriever mmr=new MediaMetadataRetriever();if("file".equals(track.kind)||"media".equals(track.kind))mmr.setDataSource(this,Uri.parse(track.source));else return StreamQuality.UNKNOWN.key;String mime=mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE);String bits=mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE);String rate=mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE);mmr.release();if(mime!=null&&(mime.contains("flac")||mime.contains("alac")||mime.contains("wav")||mime.contains("raw"))||bits!=null&&Integer.parseInt(bits)>=24)return StreamQuality.FLAC.key;if(rate!=null&&!rate.isEmpty())return Math.round(Integer.parseInt(rate)/1000f)+"k";}catch(Exception ignored){}
         return StreamQuality.UNKNOWN.key;
     }
     private MediaPlayer newPlayer(){player=new MediaPlayer();return player;}
@@ -525,7 +528,7 @@ public final class PlaybackService extends Service {
                 if(p!=player)return;
                 handler.removeCallbacks(prepareGuard);
                 stage="";prepared=true;duration=Math.max(0,p.getDuration());
-                actualQuality=candidate==null?localQuality(p):tier.key;actualSource=source;
+                actualQuality=candidate==null?localQuality(p,track):tier.key;actualSource=source;
                 reportTrack=candidate==null?null:candidate.report!=null?candidate.report:saved!=null?PlayReporting.Track.cached(track,source):null;
                 notice=candidate==null?"":candidate.note;
                 if(candidate!=null&&!candidate.artwork.isEmpty()&&trackArtwork==null)loadSourceCover(track,candidate,p);

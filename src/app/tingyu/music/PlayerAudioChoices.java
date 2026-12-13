@@ -42,6 +42,6 @@ final class PlayerAudioChoices {
         if("audius".equals(track.kind))return "Audius";
         return "url".equals(track.kind)?"导入音源":"本地音频";
     }
-    static String qualityLabel(String tier){StreamQuality actual=StreamQuality.fromKey(tier);return actual==StreamQuality.UNKNOWN?"待识别":actual.label;}
+    static String qualityLabel(String tier){if(tier!=null&&tier.matches("[0-9]{1,4}k"))return tier;StreamQuality actual=StreamQuality.fromKey(tier);return actual==StreamQuality.UNKNOWN?"待识别":actual.label;}
     static String preferenceLabel(String mode){return "auto".equals(mode)?"自动优先较高音质":StreamQuality.target(mode).label;}
 }
