@@ -57,7 +57,8 @@ final class NativeQueuePage extends Dialog {
     private final LinearLayout batchBar,feedbackBar,empty;
     private final TextView count,origin,hint,feedback;
     private final View like,add,download,removeSelected;
-    private final Button undoRemove,jump;
+    private final Button undoRemove;
+    private final View jump;
     private final ImageButton more;
     private final BaseAdapter adapter;
     private final Set<String> marked=new LinkedHashSet<>();
@@ -115,8 +116,8 @@ final class NativeQueuePage extends Dialog {
         empty=column();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(16),dp(8),dp(16),dp(8));body.addView(empty,new FrameLayout.LayoutParams(-1,-1));
         empty.addView(text("播放队列为空",18,TEXT,true));TextView intro=text("从歌单或音乐库选一首歌开始播放。",13,MUTED,false);intro.setGravity(Gravity.CENTER);empty.addView(intro);
         Button browse=action("去我的音乐",()->{dismiss();this.library.run();});browse.setTextColor(PRIMARY);empty.addView(browse);
-        jump=action("回到当前",this::jumpToCurrent);jump.setBackground(rounded(TINT,20));jump.setTextColor(PRIMARY);
-        FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM|Gravity.END);jp.setMarginEnd(dp(12));jp.bottomMargin=dp(8);body.addView(jump,jp);jump.setVisibility(View.GONE);
+        jump=icon(R.drawable.ic_play,"回到当前");jump.setOnClickListener(v->jumpToCurrent());jump.setBackground(rounded(TINT,24));
+        FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);jp.setMarginEnd(dp(12));jp.bottomMargin=dp(8);body.addView(jump,jp);jump.setVisibility(View.GONE);
         feedbackBar=row();feedbackBar.setPadding(dp(16),0,dp(8),0);feedback=text("",13,MUTED,false);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         feedbackBar.addView(feedback,new LinearLayout.LayoutParams(0,-2,1));undoRemove=action("撤销",()->{cancelRemoval("已撤销，队列未改动。");render();});undoRemove.setTextColor(PRIMARY);feedbackBar.addView(undoRemove);root.addView(feedbackBar);
         batchBar=row();batchBar.setPadding(dp(8),dp(4),dp(8),dp(4));batchBar.setBackgroundColor(WHITE);
@@ -283,7 +284,7 @@ final class NativeQueuePage extends Dialog {
         final ImageView cover;
         final ImageButton grip;
         final Button remove;
-        final View stripe;
+        final View stripe,dropLine;
         String id="",artKey="";
         float downX,downY;
         boolean swiping;
@@ -301,6 +302,7 @@ final class NativeQueuePage extends Dialog {
             artist=text("",12,MUTED,false);artist.setSingleLine();artist.setEllipsize(TextUtils.TruncateAt.END);artist.setPadding(0,dp(4),0,0);copy.addView(artist);
             grip=icon(R.drawable.ic_menu,"拖动排序");face.addView(grip,new LinearLayout.LayoutParams(dp(48),dp(48)));
             stripe=new View(activity);stripe.setBackgroundColor(PRIMARY);addView(stripe,new FrameLayout.LayoutParams(dp(3),-1,Gravity.START));
+            dropLine=new View(activity);dropLine.setBackgroundColor(PRIMARY);addView(dropLine,new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP));dropLine.setVisibility(View.GONE);
             face.setFocusable(true);face.setOnClickListener(v->openRow(id));face.setOnTouchListener((v,event)->swipe(event));
             face.setOnKeyListener((v,key,event)->{if(event.getAction()==KeyEvent.ACTION_DOWN&&key==KeyEvent.KEYCODE_DPAD_LEFT&&canSwipe()){reveal(id);remove.requestFocus();return true;}return false;});
             grip.setOnClickListener(v->rowMenu(this));grip.setOnLongClickListener(v->{
@@ -331,7 +333,7 @@ final class NativeQueuePage extends Dialog {
             if(current)label=("playing".equals(frame.status)?"正在播放":"当前曲目")+" · "+label;
             artist.setText(label);artist.setTextColor(current?PRIMARY:MUTED);title.setTextColor(current?PRIMARY:TEXT);
             face.setContentDescription(title.getText()+"，"+label);face.setSelected(selected||current);
-            face.setBackgroundColor(current||selected||drag!=null&&id.equals(drag.target)?TINT:WHITE);face.setTranslationX(peek?-dp(80):0);
+            face.setBackgroundColor(current||selected||drag!=null&&id.equals(drag.target)?TINT:WHITE);face.setTranslationX(peek?-dp(80):0);dropLine.setVisibility(drag!=null&&id.equals(drag.target)?View.VISIBLE:View.GONE);
             stripe.setVisibility(current?View.VISIBLE:View.GONE);check.setText(selected?"✓":"○");check.setVisibility(selecting?View.VISIBLE:View.GONE);
             grip.setVisibility(selecting?View.GONE:View.VISIBLE);grip.setEnabled(removal==null);remove.setVisibility(peek?View.VISIBLE:View.INVISIBLE);
         }

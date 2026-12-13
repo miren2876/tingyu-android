@@ -61,6 +61,8 @@ final class NativePlaylistPage extends LinearLayout {
     private final Button play,restore;
     private final View select,all,sort;
     private final View add,like,remove;
+    private View jumpCurrent;
+    private String dropId="";
     private final boolean playPrimary;
     private final String playLabel;
     private final LinearLayout batch;
@@ -115,7 +117,7 @@ final class NativePlaylistPage extends LinearLayout {
         LinearLayout tools=row(),section=column();section.addView(text(artist?"代表作品":daily?"推荐曲目":"歌曲",16,TEXT,true));
         count=text("",12,MUTED,false);section.addView(count);tools.addView(section,new LayoutParams(0,WRAP_CONTENT,1));
         sort=toolButton(R.drawable.ic_order,"排序",this::sortMenu);tools.addView(sort);all=toolButton(R.drawable.ic_check_white,"全选",this::toggleAll);tools.addView(all);
-        select=toolButton(R.drawable.ic_edit,"多选",()->setSelecting(!selecting));tools.addView(select);put(header,tools,16);
+        select=toolButton(R.drawable.ic_edit,"多选",()->setSelecting(!selecting));tools.addView(select);jumpCurrent=toolButton(R.drawable.ic_play,"回到当前播放",this::jumpToCurrent);tools.addView(jumpCurrent);put(header,tools,16);
         hint=text("长按歌曲上下拖动排序，轻点仍可勾选。",12,MUTED,false);put(header,hint,4);
         message=text("正在读取曲目…",14,MUTED,false);message.setGravity(Gravity.CENTER);message.setPadding(dp(12),dp(28),dp(12),dp(28));
         message.setBackground(bg(SURFACE,20));message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);put(header,message,12);
@@ -200,6 +202,7 @@ final class NativePlaylistPage extends LinearLayout {
         sort.setEnabled(source.size()>1);sort.setContentDescription("排序："+SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);MiuixSheet.playText(play,playLabel,playPrimary?0xffffffff:PRIMARY);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));MiuixSheet.playText(play,playLabel,0xff6b7280);}
         if(importList!=null)importList.setEnabled(loaded&&!ordered.isEmpty());
         select.setVisibility(temporary||selecting?GONE:VISIBLE);select.setEnabled(!temporary&&!shown.isEmpty());select.setContentDescription("多选");
+        String current=currentTrackId();jumpCurrent.setVisibility(current.isEmpty()||!PlaylistOrder.ids(shown).contains(current)?GONE:VISIBLE);jumpCurrent.setEnabled(!current.isEmpty());
         all.setVisibility(selecting?VISIBLE:GONE);hint.setVisibility(!browsing&&selecting&&source.size()>1?VISIBLE:GONE);
         hint.setText(draggable?"长按歌曲上下拖动排序，轻点仍可勾选。":"切回完整歌单顺序后可长按拖动。");
         batch.setVisibility(selecting?VISIBLE:GONE);list.setPadding(dp(20),0,dp(20),dp(selecting?96:CHROME+16));
@@ -234,15 +237,22 @@ final class NativePlaylistPage extends LinearLayout {
         switch(event.getAction()){
             case DragEvent.ACTION_DRAG_STARTED:return true;
             case DragEvent.ACTION_DRAG_LOCATION:
+                int pos=list.pointToPosition((int)event.getX(),(int)event.getY())-list.getHeaderViewsCount();
+                dropId=pos>=0&&pos<shown.size()?shown.get(pos).id:"";repaintDrop();
                 int y=(int)event.getY();if(y<dp(40)&&list.canScrollVertically(-1))list.smoothScrollBy(-dp(56),80);
                 else if(y>list.getHeight()-dp(40)&&list.canScrollVertically(1))list.smoothScrollBy(dp(56),80);return true;
             case DragEvent.ACTION_DROP:
                 int to=list.pointToPosition((int)event.getX(),(int)event.getY())-list.getHeaderViewsCount();
-                List<String> ids=PlaylistOrder.ids(shown);List<String> moved=PlaylistOrder.move(ids,ids.indexOf(from.dragged),to);
+                List<String> ids=PlaylistOrder.ids(shown);String targetId=dropId;dropId="";repaintDrop();
+                List<String> moved=PlaylistOrder.move(ids,ids.indexOf(from.dragged),ids.indexOf(targetId));
                 if(moved!=ids)action("order",moved);return moved!=ids;
+            case DragEvent.ACTION_DRAG_ENDED:dropId="";repaintDrop();return true;
             default:return true;
         }
     }
+    private void repaintDrop(){for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof TrackRow)((TrackRow)list.getChildAt(i)).paintDrop();}
+    private String currentTrackId(){try{String raw=PlaybackService.stateText();return raw==null?"":new org.json.JSONObject(raw).optString("id");}catch(Exception ignored){return "";}}
+    private void jumpToCurrent(){String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));}
     private void action(String name){action(name,Collections.emptyList());}
     private void action(String name,List<String> ids){actions.run(this,name,ids);}
     private final class TrackRow extends LinearLayout {
@@ -250,6 +260,7 @@ final class NativePlaylistPage extends LinearLayout {
         final TextView letter,name,artist;
         final CheckBox check;
         final FrameLayout more;
+        final View dropLine;
         Library.Track track;
         String dragged="";
         TrackRow(){
@@ -263,6 +274,7 @@ final class NativePlaylistPage extends LinearLayout {
             more=iconButton(R.drawable.ic_more,"歌曲操作",()->action("more",Collections.singletonList(track.id)));addView(more,new LayoutParams(dp(44),dp(44)));
             check=new CheckBox(getContext());check.setButtonDrawable(R.drawable.check_circle);check.setButtonTintList(null);check.setGravity(Gravity.CENTER);check.setPadding(0,0,0,0);check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             check.setOnClickListener(v->toggle());addView(check,new LayoutParams(dp(44),dp(48)));
+            dropLine=new View(getContext());dropLine.setBackgroundColor(PRIMARY);addView(dropLine,new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP));dropLine.setVisibility(View.GONE);
             setFocusable(true);setOnClickListener(v->{if(selecting)toggle();else action("play-open",playQueue(track.id));});
             setOnLongClickListener(v->{
                 if(!draggable||track==null)return false;
@@ -275,10 +287,11 @@ final class NativePlaylistPage extends LinearLayout {
             more.setVisibility(temporary||selecting?GONE:VISIBLE);more.setContentDescription(song.title+"的歌曲操作");
             name.setText(song.title);artist.setText(song.artist);
             if(track==song)return;
-            track=song;image.setImageDrawable(null);letter.setText(song.title.isEmpty()?"♪":song.title.substring(0,song.title.offsetByCodePoints(0,1)));
+            track=song;image.setImageDrawable(null);letter.setText(song.title.isEmpty()?"♪":song.title.substring(0,song.title.offsetByCodePoints(0,1)));paintDrop();
             COVERS.execute(()->{Bitmap bitmap=ArtworkCache.get(getContext()).thumbnail(song);post(()->{if(track==song&&bitmap!=null)image.setImageBitmap(bitmap);});});
         }
         void toggle(){if(!selected.add(track.id))selected.remove(track.id);check.setChecked(selected.contains(track.id));updateCount();adapter.notifyDataSetChanged();}
+        void paintDrop(){dropLine.setVisibility(track!=null&&track.id.equals(dropId)?View.VISIBLE:View.GONE);}
     }
     private int dp(int n){return MiuixSheet.dp(this,n);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(getContext());v.setOrientation(VERTICAL);return v;}
