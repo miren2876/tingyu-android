@@ -117,8 +117,8 @@ final class NativeLibraryView extends LinearLayout {
         LinearLayout chips=horizontal();
         createdChip=chip("我创建的",true);savedChip=chip("我收藏的",false);
         createdChip.setOnClickListener(v->selectLibraryTab("created"));savedChip.setOnClickListener(v->selectLibraryTab("saved"));
-        chips.addView(createdChip,new LinearLayout.LayoutParams(WRAP_CONTENT,dp(44)));
-        LinearLayout.LayoutParams scp=new LinearLayout.LayoutParams(WRAP_CONTENT,dp(44));scp.setMarginStart(dp(8));
+        chips.addView(createdChip,new LinearLayout.LayoutParams(WRAP_CONTENT,dp(38)));
+        LinearLayout.LayoutParams scp=new LinearLayout.LayoutParams(WRAP_CONTENT,dp(38));scp.setMarginStart(dp(8));
         chips.addView(savedChip,scp);
         addWithMargin(main,chips,0,12);
 
@@ -237,7 +237,7 @@ final class NativeLibraryView extends LinearLayout {
         row.addView(copy,cp);row.addView(iconBox(R.drawable.ic_chevron,16,MUTED,16,0,0),new LinearLayout.LayoutParams(dp(16),dp(16)));
         activate(row,SURFACE,20,()->navigate.accept(route));return row;
     }
-    private TextView chip(String label,boolean selected){TextView v=text(label,14,selected?PRIMARY:TEXT,selected);v.setGravity(Gravity.CENTER);v.setPadding(dp(16),0,dp(16),0);rounded(v,selected?TINT:SURFACE,22);return v;}
+    private TextView chip(String label,boolean selected){TextView v=text(label,13,selected?PRIMARY:TEXT,selected);v.setGravity(Gravity.CENTER);v.setPadding(dp(14),0,dp(14),0);rounded(v,selected?TINT:SURFACE,19);return v;}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout out=new LinearLayout(getContext());out.setOrientation(VERTICAL);return out;}
     private LinearLayout horizontal(){LinearLayout out=new LinearLayout(getContext());out.setOrientation(HORIZONTAL);out.setGravity(Gravity.CENTER_VERTICAL);return out;}
