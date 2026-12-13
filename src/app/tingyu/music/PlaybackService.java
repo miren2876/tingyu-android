@@ -13,6 +13,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.MediaFormat;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.media.MediaMetadata;
@@ -435,6 +436,10 @@ public final class PlaybackService extends Service {
         if("cached".equals(track.kind)){failedTrack("播放缓存已失效，请联网刷新歌单后重试。");return;}
         prepare(newPlayer(),track,null);
     }
+    private String localQuality(MediaPlayer p){
+        try{for(MediaPlayer.TrackInfo info:p.getTrackInfo()){if(info.getTrackType()!=MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)continue;MediaFormat format=info.getFormat();if(format==null)continue;String mime=format.getString(MediaFormat.KEY_MIME);if(mime==null)mime="";int bits=format.containsKey("bits-per-sample")?format.getInteger("bits-per-sample"):0;if(mime.contains("flac")||mime.contains("alac")||mime.contains("wav")||mime.contains("raw")||bits>=24)return StreamQuality.FLAC.key;int bitrate=format.containsKey(MediaFormat.KEY_BIT_RATE)?format.getInteger(MediaFormat.KEY_BIT_RATE):0;return StreamQuality.fromBitrate(bitrate).key;}}catch(Exception ignored){}
+        return StreamQuality.UNKNOWN.key;
+    }
     private MediaPlayer newPlayer(){player=new MediaPlayer();return player;}
     private void cancelResolution(){PlaybackResolver old=resolver;resolver=null;if(old!=null)old.cancel();playbackSources.cancelPlayback();}
     private void nextCandidate(PlaybackResolver request,Library.Track track){
@@ -520,7 +525,7 @@ public final class PlaybackService extends Service {
                 if(p!=player)return;
                 handler.removeCallbacks(prepareGuard);
                 stage="";prepared=true;duration=Math.max(0,p.getDuration());
-                actualQuality=candidate==null?"":tier.key;actualSource=source;
+                actualQuality=candidate==null?localQuality(p):tier.key;actualSource=source;
                 reportTrack=candidate==null?null:candidate.report!=null?candidate.report:saved!=null?PlayReporting.Track.cached(track,source):null;
                 notice=candidate==null?"":candidate.note;
                 if(candidate!=null&&!candidate.artwork.isEmpty()&&trackArtwork==null)loadSourceCover(track,candidate,p);

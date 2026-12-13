@@ -138,7 +138,8 @@ final class NativePlayerLyrics {
                 ||"demo".equals(track.kind)||"loading".equals(status)||"error".equals(status)||!automaticLookups.add(track.id))return;
         if(automaticLookups.size()>128)automaticLookups.remove(automaticLookups.iterator().next());
         if("script".equals(track.kind)&&scriptLyric!=null)scriptLyric.accept(track.id);
-        lookup(true,null,null,true);
+        boolean local="file".equals(track.kind)||"media".equals(track.kind);
+        lookup(!local||!library.documents.hasLyricFolder(),null,null,true);
     }
     private LyricTimeline.Ticket begin(){
         if(!showing()||track==null||!live(id(),false))return null;
