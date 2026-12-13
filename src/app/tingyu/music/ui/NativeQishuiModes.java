@@ -36,13 +36,16 @@ final class NativeQishuiModes extends LinearLayout {
         head.addView(heading,new LayoutParams(0,-2,1));note=text("",12,NativeBackupLayout.MUTED);head.addView(note);addView(head);
         HorizontalScrollView scroll=new HorizontalScrollView(context);scroll.setHorizontalScrollBarEnabled(false);
         tabs=new LinearLayout(context);scroll.addView(tabs,new FrameLayout.LayoutParams(-2,-2));put(scroll,8);
-        LinearLayout row=new LinearLayout(context);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(64));
-        LinearLayout openRow=new LinearLayout(context);openRow.setOrientation(VERTICAL);openRow.setGravity(Gravity.CENTER_VERTICAL);openRow.setFocusable(true);
-        openTitle=text("",14,NativeBackupLayout.TEXT);openTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));openRow.addView(openTitle);
-        openNote=text("",12,NativeBackupLayout.MUTED);putIn(openRow,openNote,3);openRow.setOnClickListener(v->choose.accept(selected,false));
+        LinearLayout card=new LinearLayout(context);card.setOrientation(VERTICAL);card.setPadding(dp(12),dp(10),dp(12),dp(10));card.setBackground(shape(NativeBackupLayout.SURFACE,20));
+        LinearLayout row=new LinearLayout(context);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(56));
+        LinearLayout openRow=new LinearLayout(context);openRow.setGravity(Gravity.CENTER_VERTICAL);openRow.setFocusable(true);
+        LinearLayout openCopy=new LinearLayout(context);openCopy.setOrientation(VERTICAL);openTitle=text("",14,NativeBackupLayout.TEXT);openTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));openCopy.addView(openTitle);
+        openNote=text("",12,NativeBackupLayout.MUTED);putIn(openCopy,openNote,3);openRow.addView(openCopy,new LayoutParams(0,-2,1));
+        ImageView chevron=new ImageView(context);chevron.setImageResource(R.drawable.ic_chevron);chevron.setColorFilter(NativeBackupLayout.MUTED);openRow.addView(chevron,new LayoutParams(dp(18),dp(18)));
+        openRow.setOnClickListener(v->choose.accept(selected,false));
         row.addView(openRow,new LayoutParams(0,-2,1));
-        play=button("\u25B6  播放此模式",true,()->choose.accept(selected,true));
-        LayoutParams playSize=new LayoutParams(-2,dp(44));playSize.setMarginStart(dp(8));row.addView(play,playSize);put(row,8);
+        play=button("\u25B7  播放此模式",true,()->choose.accept(selected,true));
+        LayoutParams playSize=new LayoutParams(-2,dp(44));playSize.setMarginStart(dp(8));row.addView(play,playSize);card.addView(row);put(card,8);
         status=text("",13,NativeBackupLayout.MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);status.setVisibility(GONE);put(status,6);
         retry=button("重试读取场景",false,this::load);retry.setVisibility(GONE);put(retry,4);
         LinearLayout signerRow=new LinearLayout(context);signerRow.setGravity(Gravity.CENTER_VERTICAL);signerRow.setMinimumHeight(dp(44));
@@ -83,6 +86,7 @@ final class NativeQishuiModes extends LinearLayout {
     }
     private void put(android.view.View view,int gap){LayoutParams p=new LayoutParams(-1,-2);p.topMargin=dp(gap);addView(view,p);}
     private void putIn(LinearLayout parent,android.view.View view,int gap){LayoutParams p=new LayoutParams(-1,-2);p.topMargin=dp(gap);parent.addView(view,p);}
+    private GradientDrawable shape(int color,int radius){GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(radius));return bg;}
     private int dp(int value){return MiuixSheet.dp(this,value);}
     private TextView text(String value,int size,int color){TextView t=new TextView(activity);t.setText(value);t.setTextColor(color);t.setTextSize(size);return t;}
     private Button button(String title,boolean primary,Runnable work){Button b=new Button(activity);MiuixSheet.styleButton(b,primary);b.setText(title);b.setOnClickListener(v->work.run());return b;}
