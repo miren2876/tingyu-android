@@ -62,6 +62,7 @@ final class NativePlaylistPage extends LinearLayout {
     private final View select,all,sort;
     private final View add,like,remove;
     private View jumpCurrent;
+    private String currentId="";
     private String dropId="";
     private boolean dropAfter;
     private final boolean playPrimary;
@@ -141,7 +142,12 @@ final class NativePlaylistPage extends LinearLayout {
         remove=new BatchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,removable,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
         FrameLayout content=new FrameLayout(activity);content.addView(list,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
         FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(40));content.addView(batch,batchParams);
-        jumpCurrent=iconButton(R.drawable.ic_play,"回到当前播放",this::jumpToCurrent);jumpCurrent.setBackground(bg(TINT,24));FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);jp.setMargins(dp(12),0,dp(12),dp(150));content.addView(jumpCurrent,jp);jumpCurrent.setVisibility(GONE);
+        jumpCurrent=iconButton(R.drawable.ic_current,"回到当前播放",this::jumpToCurrent);jumpCurrent.setBackground(bg(TINT,24));FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);jp.setMargins(dp(12),0,dp(12),dp(150));content.addView(jumpCurrent,jp);jumpCurrent.setVisibility(GONE);
+        final Runnable hideJump=()->{if(jumpCurrent!=null)jumpCurrent.setVisibility(GONE);};
+        list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener(){
+            public void onScrollStateChanged(android.widget.AbsListView view,int state){view.removeCallbacks(hideJump);if(state==android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE)view.postDelayed(hideJump,3000);}
+            public void onScroll(android.widget.AbsListView view,int first,int visible,int total){int at=PlaylistOrder.ids(shown).indexOf(currentId);if(at>=0&&!selecting&&(at<first||at>=first+visible)){jumpCurrent.setVisibility(VISIBLE);view.removeCallbacks(hideJump);}}
+        });
         addView(content,new LayoutParams(MATCH_PARENT,0,1));
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int n,int after){}
@@ -260,8 +266,8 @@ final class NativePlaylistPage extends LinearLayout {
     }
     private void repaintDrop(){for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof TrackRow)((TrackRow)list.getChildAt(i)).paintDrop();}
     private String currentTrackId(){try{String raw=PlaybackService.stateText();return raw==null?"":new org.json.JSONObject(raw).optString("id");}catch(Exception ignored){return "";}}
-    void playbackChanged(){refreshJump();}
-    private void refreshJump(){if(jumpCurrent==null)return;String current=currentTrackId();jumpCurrent.setVisibility(selecting||shown.isEmpty()?GONE:VISIBLE);jumpCurrent.setEnabled(true);}
+    void playbackChanged(){refreshJump();if(adapter!=null)adapter.notifyDataSetChanged();}
+    private void refreshJump(){if(jumpCurrent==null)return;currentId=currentTrackId();jumpCurrent.setVisibility(GONE);jumpCurrent.setEnabled(!currentId.isEmpty());}
     private void jumpToCurrent(){String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));}
     private void action(String name){action(name,Collections.emptyList());}
     private void action(String name,List<String> ids){actions.run(this,name,ids);}
@@ -270,6 +276,7 @@ final class NativePlaylistPage extends LinearLayout {
         final TextView letter,name,artist;
         final CheckBox check;
         final FrameLayout more;
+        final ImageView playingBadge;
         boolean dropMark;
         Library.Track track;
         String dragged="";
@@ -277,7 +284,8 @@ final class NativePlaylistPage extends LinearLayout {
             super(NativePlaylistPage.this.getContext());setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),0,dp(4),0);setMinimumHeight(dp(72));
             FrameLayout art=new FrameLayout(getContext());art.setBackground(bg(TINT,12));art.setClipToOutline(true);
             letter=text("",16,PRIMARY,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));
-            image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));addView(art,new LayoutParams(dp(48),dp(48)));
+            image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));
+            playingBadge=new ImageView(getContext());playingBadge.setImageResource(R.drawable.ic_play);playingBadge.setColorFilter(0xffffffff);playingBadge.setBackground(bg(PRIMARY,9));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.BOTTOM|Gravity.END);bp.setMargins(0,0,dp(2),dp(2));art.addView(playingBadge,bp);addView(art,new LayoutParams(dp(48),dp(48)));
             LinearLayout copy=column();name=text("",16,TEXT,false);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);copy.addView(name);
             artist=text("",12,MUTED,false);artist.setSingleLine(true);artist.setEllipsize(TextUtils.TruncateAt.END);put(copy,artist,4);
             LayoutParams p=new LayoutParams(0,WRAP_CONTENT,1);p.setMarginStart(dp(12));addView(copy,p);
@@ -294,7 +302,7 @@ final class NativePlaylistPage extends LinearLayout {
             setBackground(bgEdges(selected.contains(song.id)?TINT:SURFACE,first,last));
             check.setVisibility(selecting?VISIBLE:GONE);check.setChecked(selected.contains(song.id));check.setContentDescription("选中 "+song.title);
             more.setVisibility(temporary||selecting?GONE:VISIBLE);more.setContentDescription(song.title+"的歌曲操作");
-            name.setText(song.title);artist.setText(song.artist);
+            name.setText(song.title);artist.setText(song.artist);boolean current=song.id.equals(currentId);name.setTextColor(current?PRIMARY:TEXT);playingBadge.setVisibility(current?VISIBLE:GONE);
             if(track==song)return;
             track=song;image.setImageDrawable(null);letter.setText(song.title.isEmpty()?"♪":song.title.substring(0,song.title.offsetByCodePoints(0,1)));paintDrop();
             COVERS.execute(()->{Bitmap bitmap=ArtworkCache.get(getContext()).thumbnail(song);post(()->{if(track==song&&bitmap!=null)image.setImageBitmap(bitmap);});});

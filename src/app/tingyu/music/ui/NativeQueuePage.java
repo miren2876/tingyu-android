@@ -116,7 +116,7 @@ final class NativeQueuePage extends Dialog {
         empty=column();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(16),dp(8),dp(16),dp(8));body.addView(empty,new FrameLayout.LayoutParams(-1,-1));
         empty.addView(text("播放队列为空",18,TEXT,true));TextView intro=text("从歌单或音乐库选一首歌开始播放。",13,MUTED,false);intro.setGravity(Gravity.CENTER);empty.addView(intro);
         Button browse=action("去我的音乐",()->{dismiss();this.library.run();});browse.setTextColor(PRIMARY);empty.addView(browse);
-        jump=icon(R.drawable.ic_play,"回到当前");jump.setOnClickListener(v->jumpToCurrent());jump.setBackground(rounded(TINT,24));
+        jump=icon(R.drawable.ic_current,"回到当前");jump.setOnClickListener(v->jumpToCurrent());jump.setBackground(rounded(TINT,24));
         FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);jp.setMarginEnd(dp(12));jp.bottomMargin=dp(8);body.addView(jump,jp);jump.setVisibility(View.GONE);
         feedbackBar=row();feedbackBar.setPadding(dp(16),0,dp(8),0);feedback=text("",13,MUTED,false);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         feedbackBar.addView(feedback,new LinearLayout.LayoutParams(0,-2,1));undoRemove=action("撤销",()->{cancelRemoval("已撤销，队列未改动。");render();});undoRemove.setTextColor(PRIMARY);feedbackBar.addView(undoRemove);root.addView(feedbackBar);
