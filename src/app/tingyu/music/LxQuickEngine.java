@@ -38,7 +38,7 @@ import org.json.JSONObject;
  */
 final class LxQuickEngine {
     interface Transport {PluginHttp.Reply request(String address,JSONObject options)throws Exception;}
-    private final Transport transport;
+    private Transport transport;
     private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newFixedThreadPool(2);
     private int requests,timers;
     private final Context context;
@@ -58,6 +58,7 @@ final class LxQuickEngine {
         this.context=context;this.transport=transport;
         thread.start();handler=new Handler(thread.getLooper());
     }
+    void setTransport(Transport next){if(next!=null)transport=next;}
     JSONObject play(String code,JSONObject args)throws Exception{
         ensureStarted(code,15000);
         JSONArray providers=args.optJSONArray("providers");

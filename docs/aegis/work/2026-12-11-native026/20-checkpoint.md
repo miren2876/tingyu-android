@@ -629,3 +629,10 @@
 - 243 的平台全并发让脚本同时收到多个 musicUrl，洛雪 preload 状态冲突，所有平台反而超时；回退到 `runScript` 顺序执行。
 - 保留每平台 4 档音质并发；单档 8s、总等待 10s，先失败的平台更快让位，避免 20s 才切下一个。
 - 构建 244 `.build/apk-0LgfCF`，SHA-256 `836C18CCC4C7721C2013A314FFE57A9B9F21149F6B970B5B065BC7199AFA2681`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 112 轮 · 洛雪 QuickJS 引擎复用
+
+- 对照 mymusic 的 `LxSources.engineFor`：它按脚本缓存 `LxScriptEngine`，不会每个平台重新初始化。原生 `LxIsolateService` 之前每个 Run 新建引擎并 finish，导致每个平台重复 preload/脚本初始化。
+- 现在隔离服务按脚本 code 缓存一个 `LxQuickEngine`，`onUnbind` 返回 true 保活，下一次任务只替换 transport 后复用已初始化的上下文；脚本变化或服务销毁时才 finish。
+- 构建 245 `.build/apk-u52Dj1`，SHA-256 `9F69E3454E4CEC8F97E8A4F4B679D2C13B160405105AA006A478BF17625079E5`；按要求只上传 GitHub，不安装。106 未变。

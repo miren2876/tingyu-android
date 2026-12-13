@@ -22,6 +22,8 @@ public final class LxIsolateService extends Service {
         return true;
     }));
     private volatile Run active;
+    private LxQuickEngine cachedEngine;
+    private String cachedCode="";
 
     @Override public IBinder onBind(Intent intent){return Process.isIsolated()?receiver.getBinder():null;}
     private void begin(ParcelFileDescriptor socket){
@@ -29,8 +31,14 @@ public final class LxIsolateService extends Service {
         Run run=new Run(socket);active=run;main.postDelayed(run.deadline,LxWire.DEADLINE_MS);
         new Thread(run::run,"LX-isolated-job").start();
     }
-    @Override public boolean onUnbind(Intent intent){if(active!=null)terminate();return false;}
-    @Override public void onDestroy(){if(active!=null)terminate();super.onDestroy();}
+    @Override public boolean onUnbind(Intent intent){if(active!=null){terminate();return false;}return cachedEngine!=null;}
+    @Override public void onRebind(Intent intent){}
+    @Override public void onDestroy(){if(active!=null)terminate();if(cachedEngine!=null){cachedEngine.finish();cachedEngine=null;}super.onDestroy();}
+    private synchronized LxQuickEngine engineFor(String code,LxQuickEngine.Transport transport){
+        if(cachedEngine!=null&&cachedCode.equals(code)){cachedEngine.setTransport(transport);return cachedEngine;}
+        if(cachedEngine!=null)cachedEngine.finish();
+        cachedEngine=new LxQuickEngine(this,transport);cachedCode=code;return cachedEngine;
+    }
     private void terminate(){
         if(Process.isIsolated())Process.killProcess(Process.myPid());
     }
@@ -46,16 +54,13 @@ public final class LxIsolateService extends Service {
             try{
                 String op=wire.readText(16),code=wire.readText(LxWire.SCRIPT_MAX);
                 JSONObject args=new JSONObject(wire.readText(LxWire.MESSAGE_MAX));
-                engine=new LxQuickEngine(LxIsolateService.this,(address,options)->request(wire,address,options));
+                engine=engineFor(code,(address,options)->request(wire,address,options));
                 JSONObject value="play".equals(op)?engine.play(code,args):"lyric".equals(op)?engine.lyric(args):engine.inspect(code);
                 result=new JSONObject().put("value",value);
             }catch(Exception | LinkageError failure){
                 String reason=failure.getMessage();result=SourceSandbox.error(reason==null||reason.trim().isEmpty()?"洛雪脚本未在隔离环境中完成，请检查脚本或网络。":reason);
             }
             ending=true;
-            if(engine!=null&&!engine.finish()){
-                terminate();return;
-            }
             synchronized(this){
                 // Only the last bounded HTTP exchange can still own the socket.
                 active=null;main.removeCallbacks(deadline);
