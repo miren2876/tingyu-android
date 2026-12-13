@@ -455,3 +455,9 @@
 - 设备恢复偏差：尝试 `pm install -r -d -g` 覆盖回发布版 149 被系统以 `INSTALL_FAILED_VERSION_DOWNGRADE` 拒绝（150→149 不允许降级）；没有卸载、清数据或绕过系统保护，因此手机当前保留已发布的 150，旧数据与 firstInstallTime 完好。原批准中的「恢复 149」未能执行，已在此明确记录。
 - 发布：发布仓库 `miren2876/tingyu-android` main 提交 `e8736bcfbc8bebe5b07c2a2840d3088b4690e6bf`（`Publish Tingyu 0.2.6 build 150 native integration`），根目录包含 `Tingyu-0.2.6-150.apk`（SHA-256 与 dist 一致）和 `Tingyu-0.2.5-106.apk`（SHA-256 `8D625C...891E` 保持不变），不再包含 149；未创建 Releases。远端 `refs/heads/main` 与本地 HEAD 已核对一致。
 - 仍存边界：MusicFree 的 `SourceSandbox` WebView Worker、`PlatformAccounts` 官网登录回退、`QishuiVerify`/`QishuiSigner`、`QqLogin`/`QqMobileLogin` 的官方网页/签名载体、`LegacyLocalReader` 的一次性旧 localStorage 读取器仍在；它们是当前无等价原生协议或原生 LevelDB 迁入前的安全兼容边界，不能以删除功能为代价移除。目标保持 active / armed；后续若要“零 WebView”，需先实现 MusicFree QuickJS 宿主和原生旧存储读取并重新验收。
+
+## 第 87 轮 · 歌词跳转浮层与自动恢复
+
+- 歌词拖动选择改为叠加在歌词页上的浮层卡片：滚动中显示时间轴横线，停止后显示深色圆角卡片（时间/选中歌词/播放按钮），选中行同时有高亮底色。
+- 停止滚动 4.2 秒未点播放时自动取消预览并恢复歌词自动跟随；点击播放则按选中歌词跳转。
+- 真机 212 截图确认浮层卡片、阴影与高亮；等待 6 秒后浮层消失并恢复自动滚动。构建 `.build/apk-CD2K4x`，SHA-256 `9FF7772ECF514784910104F74DA573CBD0CBA563CF0964741365FF84EECFF4F9`；真机 212 已安装。106 未变。

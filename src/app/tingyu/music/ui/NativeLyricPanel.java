@@ -69,14 +69,14 @@ final class NativeLyricPanel extends FrameLayout {
         TextView title=label("暂无歌词",18,TEXT);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);empty.addView(title);
         TextView hint=label("可匹配同名 LRC，或主动查找在线歌词。",13,MUTED);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(8),0,0);empty.addView(hint);
         match=action("匹配歌词",find);empty.addView(match);addView(empty,new FrameLayout.LayoutParams(-1,-1));
-        cue=new FrameLayout(context);cue.setMinimumHeight(dp(56));cue.setPadding(dp(12),0,dp(4),0);
+        cue=new FrameLayout(context);cue.setMinimumHeight(dp(56));cue.setPadding(dp(12),0,dp(4),0);cue.setElevation(dp(10));
         cueRule=new View(context);cueRule.setBackgroundColor(0x66ffffff);cue.addView(cueRule,new FrameLayout.LayoutParams(-1,dp(1),Gravity.CENTER_VERTICAL));
         LinearLayout cueRow=new LinearLayout(context);cueRow.setGravity(Gravity.CENTER_VERTICAL);
         cueTime=label("",13,TEXT);cueRow.addView(cueTime);
         cueText=label("",17,TEXT);cueText.setSingleLine(true);cueText.setGravity(Gravity.CENTER);cueText.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.setMarginStart(dp(12));cueRow.addView(cueText,tp);
         cueAction=new FrameLayout(context);cueAction.setFocusable(true);cueAction.setContentDescription("跳到这句歌词");
         android.widget.ImageView play=icon(R.drawable.ic_play,ACCENT);cueAction.addView(play,new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));cueAction.setOnClickListener(v->seekCue());cueRow.addView(cueAction,new LinearLayout.LayoutParams(dp(40),dp(40)));
-        cue.addView(cueRow,new FrameLayout.LayoutParams(-1,-1));FrameLayout.LayoutParams cueParams=new FrameLayout.LayoutParams(-1,dp(56),Gravity.TOP);addView(cue,cueParams);cue.setVisibility(GONE);
+        cue.addView(cueRow,new FrameLayout.LayoutParams(-1,-1));FrameLayout.LayoutParams cueParams=new FrameLayout.LayoutParams(-1,dp(56),Gravity.TOP);cueParams.setMargins(dp(8),0,dp(8),0);addView(cue,cueParams);cue.setVisibility(GONE);
         side=column();side.setGravity(Gravity.END);side.setPadding(dp(8),dp(4),dp(8),dp(4));
         status=label("",12,MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);side.addView(status);
         choose=action("选择歌词版本",choices);choose.setVisibility(GONE);side.addView(choose);
@@ -123,7 +123,7 @@ final class NativeLyricPanel extends FrameLayout {
         }
         if(best<0||best>=rows.size())return;
         if(preview!=best){preview=best;paintVisible();}
-        String point=NativePlayerPage.clock(cuePosition());cueTime.setText(point);cueText.setText(rows.get(preview).text);cueAction.setContentDescription("跳到 "+point+" 的歌词");cue.setBackground(scrolling?new android.graphics.drawable.ColorDrawable(0):shape(0xee2c4a4a,14));cueRule.setVisibility(scrolling?VISIBLE:GONE);cue.setVisibility(VISIBLE);
+        String point=NativePlayerPage.clock(cuePosition());cueTime.setText(point);cueText.setText(rows.get(preview).text);cueAction.setContentDescription("跳到 "+point+" 的歌词");cue.setBackground(scrolling?shape(0xcc132527,16):shape(0xee132527,16));cueRule.setVisibility(scrolling?VISIBLE:GONE);cue.setVisibility(VISIBLE);
         View row=list.getChildAt(best-list.getFirstVisiblePosition());if(row!=null){int top=Math.max(0,Math.min(getHeight()-cue.getHeight(),row.getTop()+(row.getBottom()-row.getTop())/2-cue.getHeight()/2));FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)cue.getLayoutParams();lp.topMargin=top;cue.setLayoutParams(lp);}
     }
     private int cuePosition(){return (int)Math.min(max,rows.get(preview).time);}
@@ -153,7 +153,7 @@ final class NativeLyricPanel extends FrameLayout {
             text=label("",17,MUTED);translatedLine=label("",13,MUTED);translatedLine.setPadding(0,dp(4),0,0);addView(text);addView(translatedLine);}
         void bind(int index){LyricTimeline.Line line=rows.get(index);text.setText(line.text);translatedLine.setText(line.translation);
             translatedLine.setVisibility(translated&&!line.translation.isEmpty()?VISIBLE:GONE);highlight(index);}
-        void highlight(int index){boolean selected=index==playing,peek=index==preview;text.setTextColor(selected||peek?TEXT:MUTED);text.setAlpha(peek?0f:1f);translatedLine.setAlpha(peek?0f:1f);
+        void highlight(int index){boolean selected=index==playing,peek=index==preview;text.setTextColor(selected||peek?TEXT:MUTED);text.setAlpha(peek?0f:1f);translatedLine.setAlpha(peek?0f:1f);setBackgroundColor(peek?0x33ffffff:0);
             text.setTypeface(Typeface.DEFAULT,selected||peek?Typeface.BOLD:Typeface.NORMAL);translatedLine.setTextColor(selected?ACCENT:MUTED);}
     }
     private int dp(int value){return MiuixSheet.dp(this,value);}
