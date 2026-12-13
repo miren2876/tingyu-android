@@ -609,3 +609,9 @@
 - 日志显示洛雪初始化在 `user-api-preload.js` 的 `console.log` 处抛错：QuickJS wrapper 要求先设置 `console.stdout`。
 - `LxQuickEngine.create` 在创建 context 后调用 `js.setConsole(...)`（四个方法空实现），再加载 preload；这是 mymusic 运行时同样必须的初始化步骤。
 - 构建 241 `.build/apk-K2YorB`，SHA-256 `16E8C2A51082AB87643C53CB55915C962A1F7095B017C4F43C51F4D716BFC393`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 109 轮 · 洛雪音质并发恢复
+
+- 洛雪引擎仍保留音质抢跑，但此前只并发 2 档；现在最多并发 4 个已声明档位，单请求上限 14s、总等待 18s，避免某一档卡住拖到 20s 才切下一个平台。
+- 构建 242 `.build/apk-MqrpaN`，SHA-256 `47BC2DEC6AF22E052EB7B3AD56FD32FE1889DD9FC99518AD3C4A35E83B535FC1`；按要求只上传 GitHub，不安装。106 未变。
