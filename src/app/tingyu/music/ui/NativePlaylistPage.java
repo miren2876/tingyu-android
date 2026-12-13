@@ -155,6 +155,7 @@ final class NativePlaylistPage extends LinearLayout {
     void loading(){refreshing=true;error="";render();}
     boolean refreshing(){return refreshing;}
     void enableRecommendationSource(boolean enabled){if(sourceAction!=null)sourceAction.setEnabled(enabled);}
+    View recommendationSourceAnchor(){return sourceAction;}
     void resetRecommendation(String sourceName){clearRecommendation("每日推荐",sourceName);loading();}
     void clearRecommendation(String name,String sourceName){
         sourceLabel.setText(sourceName);title.setText(name);source=Collections.emptyList();selected.clear();loaded=false;refreshing=false;error="";
