@@ -1,5 +1,6 @@
 package app.tingyu.music;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -15,7 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Native 播放上报页：展示各平台上报状态与回执含义，开关仍在经典页。 */
+/** Native 播放上报页：开关与最近一次上报状态都来自真实 PlaybackService。 */
 final class NativePlayReportingPage extends LinearLayout {
     private static final int BACKGROUND=0xfff7f7f9, SURFACE=0xffffffff, TEXT=0xff19202b, MUTED=0xff596575;
     private static final int PRIMARY=0xff2e5bc7, TINT=0xffe8efff, LINE=0xfff4f5f7, PILL=0xffeceff3;
@@ -30,6 +31,7 @@ final class NativePlayReportingPage extends LinearLayout {
         {"未确认接收","没有拿到可靠回执，需要再核对。"}
     };
     private final NativePageHost host;
+    private final java.util.Map<String,TextView> statusViews=new java.util.LinkedHashMap<>();
 
     NativePlayReportingPage(Context context, NativePageHost host) {
         super(context);
@@ -72,7 +74,8 @@ final class NativePlayReportingPage extends LinearLayout {
         statuses.setBackground(round(SURFACE,20));
         for(int index=0;index<NAMES.length;index++){
             if(index>0)addDivider(statuses);
-            statuses.addView(statusRow(NAMES[index],NOTES[index],ICONS[index]));
+            String key=index==0?"netease":index==1?"qq":"qishui";
+            statuses.addView(statusRow(key,NAMES[index],NOTES[index],ICONS[index]));
         }
         main.addView(statuses,new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT));
 
@@ -94,9 +97,9 @@ final class NativePlayReportingPage extends LinearLayout {
 
     }
 
-    private View toggleRow(String title,String note,boolean checked,SwitchHandler handler){LinearLayout row=horizontal();row.setMinimumHeight(dp(72));row.setPadding(dp(16),dp(8),dp(12),dp(8));LinearLayout copy=column();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);copy.addView(text(title,15,TEXT,false));TextView detail=text(note,12,MUTED,false);detail.setLineSpacing(dp(2),1f);LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);np.topMargin=dp(4);copy.addView(detail,np);row.addView(copy,cp);android.widget.Switch sw=new android.widget.Switch(getContext());sw.setChecked(checked);sw.setShowText(false);sw.setContentDescription(title);sw.setOnCheckedChangeListener((b,v)->handler.onChanged(v));row.addView(sw,new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT));return row;}
+    private View toggleRow(String title,String note,boolean checked,SwitchHandler handler){LinearLayout row=horizontal();row.setMinimumHeight(dp(72));row.setPadding(dp(16),dp(8),dp(12),dp(8));LinearLayout copy=column();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);copy.addView(text(title,15,TEXT,false));TextView detail=text(note,12,MUTED,false);detail.setLineSpacing(dp(2),1f);LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);np.topMargin=dp(4);copy.addView(detail,np);row.addView(copy,cp);MiuixSwitch sw=new MiuixSwitch(getContext());sw.setChecked(checked);sw.setContentDescription(title);sw.setOnChange(handler::onChanged);row.addView(sw,new LinearLayout.LayoutParams(dp(44),dp(44)));return row;}
     private interface SwitchHandler{void onChanged(boolean on);}
-    private LinearLayout statusRow(String name,String note,int icon){
+    private LinearLayout statusRow(String key,String name,String note,int icon){
         LinearLayout row=horizontal();
         row.setMinimumHeight(dp(76));
         row.setPadding(dp(16),dp(8),dp(16),dp(8));
@@ -121,16 +124,41 @@ final class NativePlayReportingPage extends LinearLayout {
         row.addView(copy,copyParams);
 
         TextView status=text("暂无记录",13,MUTED,false);
+        statusViews.put(key,status);
         status.setGravity(Gravity.CENTER);
         status.setMinHeight(dp(28));
         status.setPadding(dp(10),0,dp(10),0);
         rounded(status,PILL,10);
         row.addView(status,new LinearLayout.LayoutParams(WRAP_CONTENT,dp(28)));
 
-        clickableRow(row,()->host.nativeClassic(FRAGMENT));
+        clickableRow(row,()->showStatus(key,name));
         return row;
     }
 
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();refreshStatuses();}
+    private void refreshStatuses(){
+        try{
+            org.json.JSONObject all=new org.json.JSONObject(host.nativeReportStatus());
+            for(java.util.Map.Entry<String,TextView> entry:statusViews.entrySet()){
+                org.json.JSONObject row=all.optJSONObject(entry.getKey());String state=row==null?"":row.optString("state");
+                entry.getValue().setText(stateLabel(state));
+            }
+        }catch(Exception ignored){}
+    }
+    private void showStatus(String key,String name){
+        String detail="暂无记录";
+        try{
+            org.json.JSONObject row=new org.json.JSONObject(host.nativeReportStatus()).optJSONObject(key);
+            if(row!=null)detail=stateLabel(row.optString("state"))+(row.optString("note").isEmpty()?"":"\n"+row.optString("note"));
+        }catch(Exception ignored){}
+        TextView body=text(detail,14,TEXT,false);body.setLineSpacing(dp(4),1);
+        new MiuixSheet.Builder((Activity)getContext()).setTitle(name+" · 上报状态").setView(body).setNegativeButton("关闭",null).create().show();
+    }
+    private static String stateLabel(String state){
+        if("waiting".equals(state))return "等待实播";if("skipped".equals(state))return "未发送";
+        if("receipt".equals(state))return "接口有回执";if("failed".equals(state)||"unconfirmed".equals(state))return "未确认接收";
+        return "暂无记录";
+    }
     private LinearLayout legendRow(String title,String detail){
         LinearLayout row=column();
         row.setMinimumHeight(dp(58));

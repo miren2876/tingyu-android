@@ -28,6 +28,10 @@ final class NativeLibraryView extends LinearLayout {
     private final Consumer<String> openOwned;
     private final TextView profileNote, likesCount, downloadsCount, trackTitle, trackNote, recentCount;
     private final LinearLayout playlistRows,platformRows;
+    private TextView createdChip,savedChip;
+    private String libraryTab="created";
+    private JSONArray libraryLists=new JSONArray();
+    private boolean featuredSaved;
     private final ImageButton play;
     private final ImageView dockCover;
     private final TextView dockLetter;
@@ -106,10 +110,11 @@ final class NativeLibraryView extends LinearLayout {
         main.addView(sectionHead,hp);
 
         LinearLayout chips=horizontal();
-        TextView created=chip("我创建的",true),saved=chip("我收藏的",false);
-        chips.addView(created,new LinearLayout.LayoutParams(WRAP_CONTENT,dp(44)));
+        createdChip=chip("我创建的",true);savedChip=chip("我收藏的",false);
+        createdChip.setOnClickListener(v->selectLibraryTab("created"));savedChip.setOnClickListener(v->selectLibraryTab("saved"));
+        chips.addView(createdChip,new LinearLayout.LayoutParams(WRAP_CONTENT,dp(44)));
         LinearLayout.LayoutParams scp=new LinearLayout.LayoutParams(WRAP_CONTENT,dp(44));scp.setMarginStart(dp(8));
-        chips.addView(saved,scp);
+        chips.addView(savedChip,scp);
         addWithMargin(main,chips,0,12);
 
         playlistRows=column();
@@ -117,9 +122,6 @@ final class NativeLibraryView extends LinearLayout {
         main.addView(playlistRows);
         platformRows=column();addWithMargin(main,platformRows,16,0);
 
-        TextView classic=text("返回经典界面",13,PRIMARY,true);classic.setMinHeight(dp(48));classic.setGravity(Gravity.CENTER);
-        activate(classic,SURFACE,12,useClassic);
-        addWithMargin(main,classic,20,0);
 
         LinearLayout dock=horizontal();FrameLayout.LayoutParams dockParams=new FrameLayout.LayoutParams(MATCH_PARENT,dp(64),Gravity.BOTTOM);
         dockParams.setMargins(dp(12),0,dp(12),dp(68));dock.setPadding(dp(10),dp(8),dp(8),dp(8));
@@ -164,15 +166,31 @@ final class NativeLibraryView extends LinearLayout {
         platformRows.setVisibility(count==0?GONE:VISIBLE);
     }
     void bind(String mirror,int downloads,int connected){
-        downloadsCount.setText(downloads>0?"已下载 "+downloads+" 首":"还没有下载");
-        playlistRows.removeAllViews();int liked=0,playlists=0;
-        try{JSONObject library=new JSONObject(mirror==null||mirror.isEmpty()?"{}":mirror).optJSONObject("library");
-            if(library!=null){JSONArray likedRows=library.optJSONArray("liked");liked=likedRows==null?0:likedRows.length();
-                JSONArray rows=library.optJSONArray("playlists");
-                for(int i=0;rows!=null&&i<rows.length()&&i<150;i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),name=row.optString("title");if(id.isEmpty()||name.isEmpty())continue;JSONArray tracks=row.optJSONArray("tracks");playlistRows.addView(playlistRow(id,name,tracks==null?0:tracks.length()));if(++playlists<rows.length()){View line=new View(getContext());line.setBackgroundColor(0xfff4f5f7);playlistRows.addView(line,new LinearLayout.LayoutParams(MATCH_PARENT,dp(1)));}}
-            }}catch(Exception ignored){}
+        downloadsCount.setText(downloads>0?"已下载 "+downloads+" 首":"还没有下载");int liked=0;
+        try{JSONObject root=new JSONObject(mirror==null||mirror.isEmpty()?"{}":mirror);featuredSaved=root.optBoolean("saved");
+            JSONObject library=root.optJSONObject("library");
+            if(library!=null){JSONArray likedRows=library.optJSONArray("liked");liked=likedRows==null?0:likedRows.length();libraryLists=library.optJSONArray("playlists");if(libraryLists==null)libraryLists=new JSONArray();}
+        }catch(Exception ignored){libraryLists=new JSONArray();}
+        renderPlaylists();
         likesCount.setText(liked+" 首");
         try{JSONArray recent=new JSONObject(mirror==null||mirror.isEmpty()?"{}":mirror).optJSONArray("recent");recentCount.setText((recent==null?0:recent.length())+" 首");}catch(Exception ignored){recentCount.setText("0 首");}
+    }
+    private void selectLibraryTab(String tab){
+        if(tab.equals(libraryTab))return;libraryTab=tab;
+        boolean created="created".equals(tab);
+        createdChip.setTextColor(created?PRIMARY:TEXT);createdChip.setBackground(round(created?TINT:SURFACE,22));createdChip.setTypeface(Typeface.create("sans-serif",created?Typeface.BOLD:Typeface.NORMAL));
+        savedChip.setTextColor(created?TEXT:PRIMARY);savedChip.setBackground(round(created?SURFACE:TINT,22));savedChip.setTypeface(Typeface.create("sans-serif",created?Typeface.NORMAL:Typeface.BOLD));
+        renderPlaylists();
+    }
+    private void renderPlaylists(){
+        playlistRows.removeAllViews();
+        if("saved".equals(libraryTab)){
+            if(featuredSaved)playlistRows.addView(linkRow("听屿精选","把日子，调成慢半拍。",R.drawable.ic_music,Route.DAILY));
+            else{TextView empty=text("还没有收藏歌单\n收藏一张歌单，它就会出现在这里。",14,MUTED,false);empty.setPadding(dp(16),dp(18),dp(16),dp(18));playlistRows.addView(empty);}
+            return;
+        }
+        int playlists=0;
+        for(int i=0;i<libraryLists.length()&&i<150;i++){JSONObject row=libraryLists.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),name=row.optString("title");if(id.isEmpty()||name.isEmpty())continue;JSONArray tracks=row.optJSONArray("tracks");playlistRows.addView(playlistRow(id,name,tracks==null?0:tracks.length()));if(++playlists<libraryLists.length()){View line=new View(getContext());line.setBackgroundColor(0xfff4f5f7);playlistRows.addView(line,new LinearLayout.LayoutParams(MATCH_PARENT,dp(1)));}}
     }
     void bindPlayback(Library.Track track,String status){boolean present=track!=null,playing=present&&"playing".equals(status);trackTitle.setText(present?track.title:"还没有歌曲");trackNote.setText(present?track.artist:"打开完整播放器");play.setImageResource(playing?R.drawable.ic_pause:R.drawable.ic_play);play.setContentDescription(!present?"选择曲目":playing?"暂停播放":"开始播放");if(present){COVERS.execute(()->{android.graphics.Bitmap bmp=ArtworkCache.get(getContext()).thumbnail(track);dockCover.post(()->{if(bmp!=null){dockCover.setImageBitmap(bmp);dockLetter.setVisibility(GONE);}});});}}
 

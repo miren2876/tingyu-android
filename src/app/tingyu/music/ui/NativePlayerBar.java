@@ -51,7 +51,7 @@ final class NativePlayerBar extends FrameLayout {
         copy.addView(title);copy.addView(note);
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);cp.setMarginStart(dp(10));row.addView(copy,cp);
         ImageButton prev=button(R.drawable.ic_prev,"上一首",()->control.accept("prev"));
-        play=button(R.drawable.ic_play,"播放或选择曲目",()->control.accept("toggle"));play.setBackground(round(TINT,22));
+        play=button(R.drawable.ic_play,"播放或选择曲目",()->control.accept("toggle"));
         ImageButton next=button(R.drawable.ic_next,"下一首",()->control.accept("next"));
         ImageButton queue=button(R.drawable.ic_menu,"播放队列",()->navigate.accept(NativeHomePolicy.Route.QUEUE));
         row.addView(prev,new LinearLayout.LayoutParams(dp(40),dp(44)));row.addView(play,new LinearLayout.LayoutParams(dp(44),dp(44)));row.addView(next,new LinearLayout.LayoutParams(dp(40),dp(44)));row.addView(queue,new LinearLayout.LayoutParams(dp(40),dp(44)));

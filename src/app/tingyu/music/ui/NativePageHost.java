@@ -13,6 +13,7 @@ interface NativePageHost {
     boolean nativeCrossSource();
     void nativeSetCrossSource(boolean enabled);
     String nativeWebDavStatus();
+    String nativeReportStatus();
     void nativeWebDavSave(String json);
     void nativeWebDavPush();
     void nativeWebDavPull();

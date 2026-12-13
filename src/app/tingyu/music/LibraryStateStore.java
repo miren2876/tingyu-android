@@ -395,6 +395,7 @@ final class LibraryStateStore {
         copySettings(app,settings);
         JSONObject library=new JSONObject().put("liked",liked).put("playlists",lists);
         return new JSONObject().put("library",library).put("ids",new JSONArray(ids)).put("settings",settings)
+            .put("saved",app.optBoolean("saved",false))
             .put("recent",app.optJSONArray("recent")!=null?app.getJSONArray("recent"):new JSONArray());
     }
 

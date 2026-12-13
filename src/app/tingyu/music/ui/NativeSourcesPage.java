@@ -10,7 +10,6 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -89,26 +88,35 @@ final class NativeSourcesPage extends NativeBackupLayout {
             JSONObject row=channels.optJSONObject(i);if(row==null||!PlaybackOrder.SOURCES.contains(row.optString("id")))continue;
             (row.optBoolean("on")&&row.optInt("ready")>0?on:off).add(row);
         }
-        append(content,heading("已启用 · "+on.size()+" 个"),18);
-        if(on.isEmpty())append(content,note("没有可用的联网来源。"),8);else addChannels(on,true);
-        append(content,heading("已关闭 · "+off.size()+" 个"),18);
-        if(off.isEmpty())append(content,note("所有可用来源均已启用。"),8);else addChannels(off,false);
-        append(content,note(originalFirst?"旧配置在官方组内优先歌曲原平台。调整顺序后，同一音质按列表顺序尝试。":"同一音质按列表顺序尝试，全部失败才降档。"),10);
-        append(content,heading("播放与换源"),18);
+        sectionHead("已启用",on.size()+" 个 · 越靠前越优先");
+        if(on.isEmpty())append(content,note("至少启用一个来源才能联网取流。"),8);else addChannels(on,true);
+        sectionHead("已关闭",off.size()+" 个");
+        if(off.isEmpty())append(content,note("没有关闭的来源。"),8);else addChannels(off,false);
+        append(content,note("同一音质按此顺序取流，全部失败才降档。酷狗、酷我、咪咕仍可搜索，通过支持它们的脚本取流。"),12);
         LinearLayout preferences=card();addToggle(preferences,"允许跨平台换源",cross,sources::setCrossSource);divider(preferences);
         addToggle(preferences,"模糊匹配（视频源）",fuzzy,sources::setFuzzyMatch);append(content,preferences,8);
         append(content,note("关闭跨平台换源时仅尝试歌曲原平台及匹配该平台的脚本。模糊匹配可能选中不同录音。"),10);
     }
+    private void sectionHead(String title,String detail){
+        LinearLayout head=row();head.addView(heading(title),new LayoutParams(0,-2,1));head.addView(note(detail));append(content,head,18);
+    }
     private void addChannels(List<JSONObject> rows,boolean enabled){
-        LinearLayout box=card();box.setPadding(dp(12),0,dp(12),0);
+        LinearLayout box=card();box.setPadding(dp(12),0,dp(8),0);
         for(int i=0;i<rows.size();i++){
             if(i>0)divider(box);JSONObject row=rows.get(i);String id=row.optString("id"),label=name(id);int ready=row.optInt("ready");boolean custom=custom(id);
-            LinearLayout line=row();line.setMinimumHeight(dp(72));line.setPadding(0,dp(8),0,dp(8));
-            LinearLayout copy=copy(line,(enabled?(i+1)+"  ":"")+label,custom?ready+" 个可用脚本 · 管理 ›":"官方");
-            if(custom){copy.setFocusable(true);copy.setOnClickListener(v->showGroup(id));}
-            Switch control=toggle(label,enabled,ready>0,enabledValue->sources.enableSource(id,enabledValue));line.addView(control);
+            LinearLayout line=row();line.setMinimumHeight(dp(64));line.setPadding(0,dp(4),0,dp(4));
+            if(enabled){TextView index=text(String.valueOf(i+1),13,MUTED);index.setGravity(Gravity.CENTER);line.addView(index,new LayoutParams(dp(22),dp(32)));}
+            else line.addView(new View(activity),new LayoutParams(dp(22),dp(32)));
+            TextView badge=text(badge(id),13,PRIMARY);badge.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));badge.setGravity(Gravity.CENTER);badge.setBackground(shape(0xffdbe8ff,10));
+            LayoutParams bp=new LayoutParams(dp(36),dp(36));bp.setMarginEnd(dp(10));line.addView(badge,bp);
+            LinearLayout copy=column();line.addView(copy,new LayoutParams(0,-2,1));TextView nameView=text(label,15,TEXT);nameView.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));copy.addView(nameView);
+            append(copy,note(custom?ready+" 个启用 · 管理 ›":"官方"),2);
+            if(custom){copy.setFocusable(true);copy.setOnClickListener(v->showGroup(id));line.setFocusable(true);line.setOnClickListener(v->showGroup(id));}
+            MiuixSwitch control=new MiuixSwitch(activity);control.setChecked(enabled);control.setEnabled(ready>0);
+            control.setContentDescription(label+(enabled?"，已启用":"，已关闭"));
+            control.setOnChange(value->sources.enableSource(id,value));
+            line.addView(control,new LayoutParams(dp(44),dp(44)));
             if(enabled)addOrder(line,label,i,rows.size(),offset->sources.moveSource(id,offset));
-            else if(custom&&ready==0)control.setContentDescription(label+"暂无可用脚本");
             box.addView(line,new LayoutParams(-1,-2));
         }append(content,box,8);
     }
@@ -223,26 +231,36 @@ final class NativeSourcesPage extends NativeBackupLayout {
     }
     private void closeAction(){MiuixSheet shown=actionSheet;actionSheet=null;if(shown!=null)shown.dismiss();}
     private void addToggle(LinearLayout target,String label,boolean state,Consumer<Boolean> set){
-        LinearLayout row=row();row.setMinimumHeight(dp(48));row.addView(text(label,14,TEXT),new LayoutParams(0,-2,1));row.addView(toggle(label,state,true,set));target.addView(row);
+        LinearLayout row=row();row.setMinimumHeight(dp(48));row.addView(text(label,14,TEXT),new LayoutParams(0,-2,1));row.addView(toggle(label,state,true,set),new LayoutParams(dp(44),dp(44)));target.addView(row);
     }
-    private Switch toggle(String label,boolean on,boolean enabled,Consumer<Boolean> change){
-        Switch control=new Switch(activity);control.setChecked(on);control.setShowText(false);control.setMinHeight(dp(48));control.setContentDescription(label);
-        control.setEnabled(enabled&&!reading);control.setOnCheckedChangeListener((button,value)->{
+    private MiuixSwitch toggle(String label,boolean on,boolean enabled,Consumer<Boolean> change){
+        MiuixSwitch control=new MiuixSwitch(activity);control.setChecked(on);control.setContentDescription(label);
+        control.setEnabled(enabled&&!reading);control.setOnChange(value->{
             if(!isAttachedToWindow())return;
-            button.setOnCheckedChangeListener(null);button.setChecked(on);button.setEnabled(false);message("正在保存…");change.accept(value);
+            control.setChecked(on);control.setEnabled(false);message("正在保存…");change.accept(value);
         });return control;
     }
     private LinearLayout copy(LinearLayout row,String title,String value){
         LinearLayout view=column();view.setPadding(0,0,dp(6),0);view.addView(heading(title));append(view,note(value),4);row.addView(view,new LayoutParams(0,-2,1));return view;
     }
     private void addOrder(LinearLayout row,String name,int at,int count,Consumer<Integer> move){
-        LinearLayout actions=column();
+        LinearLayout actions=row();
         for(int delta:new int[]{-1,1}){
-            Button button=button(delta<0?"↑":"↓",0,false,()->{if(isAttachedToWindow()){message("正在保存顺序…");move.accept(delta);}});
-            button.setPadding(0,0,0,0);button.setMinWidth(0);button.setMinimumWidth(0);button.setMinHeight(0);button.setMinimumHeight(0);
-            button.setContentDescription((delta<0?"上移 ":"下移 ")+name);button.setEnabled(!reading&&at>=0&&at+delta>=0&&at+delta<count);
-            actions.addView(button,new LayoutParams(dp(42),dp(44)));
-        }row.addView(actions);
+            android.widget.ImageButton arrow=new android.widget.ImageButton(activity);
+            arrow.setImageResource(R.drawable.ic_chevron);arrow.setColorFilter(MUTED);arrow.setRotation(delta<0?-90:90);
+            arrow.setBackgroundColor(0);arrow.setPadding(0,0,0,0);
+            arrow.setContentDescription((delta<0?"上移 ":"下移 ")+name);
+            arrow.setEnabled(!reading&&at>=0&&at+delta>=0&&at+delta<count);
+            arrow.setOnClickListener(v->{if(isAttachedToWindow()){message("正在保存顺序…");move.accept(delta);}});
+            actions.addView(arrow,new LayoutParams(dp(32),dp(40)));
+        }
+        row.addView(actions,new LayoutParams(dp(64),dp(44)));
+    }
+    private static String badge(String id){
+        if(PlaybackOrder.LX.equals(id))return "LX";if(PlaybackOrder.MF.equals(id))return "MF";
+        if(PlaybackOrder.OFFICIAL.equals(id))return "官";
+        if("tx".equals(id)||"qq".equals(id))return "QQ";
+        String code=PlatformBrowse.code(id);return "tx".equals(code)?"QQ":code.isEmpty()?id.toUpperCase(java.util.Locale.ROOT):code.toUpperCase(java.util.Locale.ROOT);
     }
     private void importMenu(){
         if(installing)return;LinearLayout options=column();

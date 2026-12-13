@@ -228,6 +228,7 @@ public final class MainActivity extends Activity implements NativePageHost {
     }
     @Override public void nativeWebDavAuto(boolean enabled){webdav.options(webdav.manualMask(),webdav.automaticMask(),enabled);}
     @Override public void nativeWebDavPrivacy(boolean protect){secureWebDavInput(protect);}
+    @Override public String nativeReportStatus(){return new NativeBridge().reportStatus();}
     @Override public void nativeWebDavInterval(int minutes){if(webdav!=null)webdav.interval(minutes);}
     @Override public boolean nativeCrossSource(){return sources.crossSource();}
     @Override public void nativeSetCrossSource(boolean enabled){sources.setCrossSource(enabled);}
@@ -1715,7 +1716,7 @@ public final class MainActivity extends Activity implements NativePageHost {
             runOnUiThread(() -> PlaybackService.setExclusivePlayback(MainActivity.this,enabled));
         }
         @JavascriptInterface public boolean reportOption(String option) { return PlaybackService.reportOption(MainActivity.this,option); }
-        @JavascriptInterface public String reportStatus(){
+        private String reportStatusJson(){
             JSONObject all=new JSONObject();
             try{for(String key:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS,PlayReportResult.QISHUI_HISTORY}){
                 String platform=key.equals(PlayReportResult.QISHUI_HISTORY)?PlatformCatalog.QS:key;
@@ -1725,6 +1726,7 @@ public final class MainActivity extends Activity implements NativePageHost {
             }}catch(JSONException ignored){}
             return all.toString();
         }
+        @JavascriptInterface public String reportStatus(){return reportStatusJson();}
         @JavascriptInterface public void setReportOption(String option,boolean enabled) {
             if(option!=null)runOnUiThread(() -> PlaybackService.setReportOption(MainActivity.this,option,enabled));
         }

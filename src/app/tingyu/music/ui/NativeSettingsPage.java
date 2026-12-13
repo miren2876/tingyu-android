@@ -7,7 +7,6 @@ import android.graphics.Typeface;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.Switch;
 import android.widget.TextView;
 import java.util.concurrent.Executor;
 
@@ -22,7 +21,7 @@ final class NativeSettingsPage extends NativeBackupLayout {
     private final Executor files;
     private final Runnable chooseFolder,changed;
     private final TextView quality,sleep,folder,usage,wifiNotice;
-    private final Switch wifi,exclusive;
+    private final MiuixSwitch wifi,exclusive;
     private boolean painting,savingWifi;
     private int readSerial;
     private final Runnable refreshSleep=this::refreshSleep;
@@ -38,7 +37,7 @@ final class NativeSettingsPage extends NativeBackupLayout {
         quality=link(playback,"在线播放音质",qualityName(PlaybackService.quality(activity)),this::qualityMenu);
         sleep=link(playback,"睡眠定时",PlaybackService.sleepStatus(),this::sleepMenu);
         exclusive=toggle(playback,"独占播放","关闭后不请求音频焦点，可与游戏同时出声。",PlaybackService.exclusivePlayback(activity));
-        exclusive.setOnCheckedChangeListener((view,enabled)->{
+        exclusive.setOnChange(enabled->{
             if(painting)return;
             if(!PlaybackService.setExclusivePlayback(activity,enabled)){
                 painting=true;exclusive.setChecked(!enabled);painting=false;host.nativeToast("未能保存独占播放设置。");
@@ -49,7 +48,7 @@ final class NativeSettingsPage extends NativeBackupLayout {
         link(accounts,"导入与备份","本机音乐、歌单与备份",()->host.nativeOpen(NativeHomePolicy.Route.IMPORT));
         LinearLayout downloading=section("下载与存储");
         wifi=toggle(downloading,"仅在 Wi-Fi 下下载",null,false);wifi.setEnabled(false);
-        wifi.setOnCheckedChangeListener((view,enabled)->{if(!painting&&!savingWifi)saveWifi(enabled);});
+        wifi.setOnChange(enabled->{if(!painting&&!savingWifi)saveWifi(enabled);});
         folder=link(downloading,"下载保存目录",library.documents.downloadLabel(),()->DownloadFolderSheet.show(activity,library,files,chooseFolder,this::folderChanged,host::nativeToast));
         usage=link(downloading,"清理缓存","正在读取…",()->host.nativeOpen(NativeHomePolicy.Route.STORAGE));
         wifiNotice=note("");wifiNotice.setVisibility(GONE);wifiNotice.setOnClickListener(v->reload());append(body,wifiNotice,8);
@@ -142,9 +141,9 @@ final class NativeSettingsPage extends NativeBackupLayout {
         row.addView(text(name,14,TEXT),new LayoutParams(0,-2,1));TextView right=text(summary,13,MUTED);right.setMaxWidth(dp(185));row.addView(right);
         LayoutParams arrow=new LayoutParams(dp(16),dp(16));arrow.setMarginStart(dp(8));row.addView(icon(R.drawable.ic_chevron,MUTED),arrow);subrow(card,row);return right;
     }
-    private Switch toggle(LinearLayout card,String name,String summary,boolean value){
+    private MiuixSwitch toggle(LinearLayout card,String name,String summary,boolean value){
         LinearLayout row=row();row.setMinimumHeight(dp(summary==null?62:74));LinearLayout copy=column();row.addView(copy,new LayoutParams(0,-2,1));
         copy.addView(text(name,14,TEXT));if(summary!=null)append(copy,note(summary),5);
-        Switch control=new Switch(activity);control.setShowText(false);control.setContentDescription(name);control.setChecked(value);control.setMinHeight(dp(48));row.addView(control);subrow(card,row);return control;
+        MiuixSwitch control=new MiuixSwitch(activity);control.setContentDescription(name);control.setChecked(value);row.addView(control,new LayoutParams(dp(44),dp(44)));subrow(card,row);return control;
     }
 }
