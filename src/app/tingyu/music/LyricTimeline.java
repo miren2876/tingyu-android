@@ -28,6 +28,10 @@ final class LyricTimeline {
         }
         return rows;
     }
+    static List<Line> fallback(String text,String translation,long duration){
+        List<String> lines=new ArrayList<>(),translated=new ArrayList<>();for(String row:text==null?new String[0]:text.split("\\r?\\n")){String value=TAGS.matcher(row.trim()).replaceFirst("").trim();if(!value.isEmpty())lines.add(value);}for(String row:translation==null?new String[0]:translation.split("\\r?\\n")){String value=TAGS.matcher(row.trim()).replaceFirst("").trim();if(!value.isEmpty())translated.add(value);}
+        List<Line> answer=new ArrayList<>();int n=lines.size();long total=Math.max(1,duration);for(int i=0;i<n;i++){int time=(int)Math.min(Integer.MAX_VALUE,total*i/Math.max(1,n));answer.add(new Line(time,lines.get(i),i<translated.size()?translated.get(i):""));}return answer;
+    }
     private static List<Line> parse(String raw){
         List<Line> answer=new ArrayList<>();if(raw==null||raw.isEmpty())return answer;
         if(raw.charAt(0)=='\ufeff')raw=raw.substring(1);

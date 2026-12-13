@@ -84,7 +84,7 @@ final class NativeLyricPanel extends FrameLayout {
         boolean newTrack=!track.equals(id);id=track;match.setEnabled(!id.isEmpty());
         if(newTrack||!this.original.equals(original)||!translation.equals(translated)||this.translated!=showTranslation){
             cancelPreview(false);this.original=original;translation=translated;this.translated=showTranslation;
-            rows=LyricTimeline.lines(original,translated);playing=LyricTimeline.active(rows,position);adapter.notifyDataSetChanged();
+            rows=LyricTimeline.lines(original,translated);ensureTimed();playing=LyricTimeline.active(rows,position);adapter.notifyDataSetChanged();
             boolean unTimed=rows.isEmpty();list.setVisibility(unTimed?GONE:VISIBLE);
             plainScroll.setVisibility(unTimed&&!original.isEmpty()?VISIBLE:GONE);empty.setVisibility(original.isEmpty()?VISIBLE:GONE);
             plain.setText(original+(showTranslation&&!translated.isEmpty()?"\n\n"+translated:""));
@@ -97,9 +97,11 @@ final class NativeLyricPanel extends FrameLayout {
     void playback(long position,long duration,boolean enabled){
         this.position=position;max=duration;seekable=enabled&&duration>0&&!id.isEmpty();
         if(manual&&!seekable)cancelPreview(false);
+        ensureTimed();
         int active=LyricTimeline.active(rows,position);
         if(active!=playing){playing=active;paintVisible();if(!manual)center(active);}
     }
+    private void ensureTimed(){if(!rows.isEmpty()||original.trim().isEmpty()||max<=0)return;rows=LyricTimeline.fallback(original,translation,max);list.setVisibility(VISIBLE);plainScroll.setVisibility(GONE);adapter.notifyDataSetChanged();}
     void shown(){if(!manual)center(playing);}
     void hidden(){cancelPreview(false);}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
