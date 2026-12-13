@@ -60,7 +60,7 @@ final class LxPlaybackClient implements ServiceConnection {
         main.postDelayed(deadline,LxWire.DEADLINE_MS+1000);
         try{
             bound=Build.VERSION.SDK_INT>=29
-                ?context.bindIsolatedService(intent,Context.BIND_AUTO_CREATE,UUID.randomUUID().toString().replace("-",""),context.getMainExecutor(),this)
+                ?context.bindIsolatedService(intent,Context.BIND_AUTO_CREATE,"tingyu-lx",context.getMainExecutor(),this)
                 :context.bindService(intent,this,Context.BIND_AUTO_CREATE);
         }catch(RuntimeException unavailable){bound=false;}
         if(!bound)finish(SourceSandbox.error("无法连接洛雪隔离服务。"));

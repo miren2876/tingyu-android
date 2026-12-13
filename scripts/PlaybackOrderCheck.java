@@ -48,7 +48,7 @@ public final class PlaybackOrderCheck {
         check(ids(selectedPlan,StreamQuality.STANDARD).equals(Arrays.asList("native:wy","lx:b:qs","lx:b:kw","lx:a:qs","lx:a:kw","native:qs","mf:qq-plugin","mf:qs-plugin")),"native row off and cross-group rank affect actual same-tier steps");
         List<PlaybackOrder.Step> plan=PlaybackOrder.plan("auto","qs",true,Arrays.asList("lx","qs","mf"),"origin,kw",lx,mf);
         check(ids(plan,StreamQuality.STANDARD).equals(Arrays.asList("lx:b:qs","lx:b:kw","lx:a:qs","lx:a:kw","native:qs","mf:qq-plugin","mf:qs-plugin")),"same quality: exhaust ordered LX scripts before next group");
-        check(ids(plan,StreamQuality.FLAC).equals(Arrays.asList("lx:b:qs","lx:a:qs","native:qs","mf:qq-plugin","mf:qs-plugin")),"FLAC rejects a script's unsupported tier");
+        check(ids(plan,StreamQuality.FLAC).equals(Arrays.asList("lx:b:qs","lx:b:kw","lx:a:qs","lx:a:kw","native:qs","mf:qq-plugin","mf:qs-plugin")),"FLAC falls back to a script's declared lower tier");
         for(int i=1;i<plan.size();i++)check(plan.get(i-1).tier.ordinal()<=plan.get(i).tier.ordinal(),"lower tier follows every higher-tier candidate");
         check(!plan.get(0).key(StreamQuality.FLAC).equals(plan.get(2).key(StreamQuality.FLAC)),"deferred/cache identity includes the actual source");
         plan=PlaybackOrder.plan("standard","qs",false,Arrays.asList("mf","qs","lx"),"origin",lx,mf);

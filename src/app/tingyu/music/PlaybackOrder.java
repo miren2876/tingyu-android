@@ -101,8 +101,8 @@ final class PlaybackOrder {
                         List<String> declared=providers.get(provider);
                         if(declared==null)continue;
                         String type=tier.scriptType(declared);
-                        // Old installs truncated declarations to six entries. Keep strict single-tier requests.
-                        if(type.isEmpty()&&declared.size()==6)type=tier.scriptTypes[0];
+                        // Each LX script declares its own quality names; fall back to the best declared one instead of dropping the provider.
+                        if(type.isEmpty()){List<String> fallback=LxRuntime.qualities(declared,tier.scriptTypes.length>0?tier.scriptTypes[0]:"",false);if(!fallback.isEmpty())type=fallback.get(0);}
                         rows.add(new Step(group,script.getKey(),provider,tier,type));
                     }
                 }

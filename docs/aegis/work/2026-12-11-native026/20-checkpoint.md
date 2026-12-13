@@ -636,3 +636,10 @@
 - 对照 mymusic 的 `LxSources.engineFor`：它按脚本缓存 `LxScriptEngine`，不会每个平台重新初始化。原生 `LxIsolateService` 之前每个 Run 新建引擎并 finish，导致每个平台重复 preload/脚本初始化。
 - 现在隔离服务按脚本 code 缓存一个 `LxQuickEngine`，`onUnbind` 返回 true 保活，下一次任务只替换 transport 后复用已初始化的上下文；脚本变化或服务销毁时才 finish。
 - 构建 245 `.build/apk-u52Dj1`，SHA-256 `9F69E3454E4CEC8F97E8A4F4B679D2C13B160405105AA006A478BF17625079E5`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 113 轮 · 固定洛雪隔离进程与音质回退
+
+- 245 的引擎缓存仍失效，因为 `bindIsolatedService` 每次用新的 UUID instanceName，会创建新的隔离进程；改为固定 `tingyu-lx`，同一进程/同一引擎可跨任务复用。
+- 音质不再因脚本未声明当前档位就丢弃：`PlaybackOrder.plan` 按脚本声明回退到最佳可用档位（如只声明 128k 的脚本在 flac 偏好下用 128k 尝试），并在 `PlaybackOrderCheck` 更新断言。
+- 构建 247 `.build/apk-D723ql`，SHA-256 `1FA3A073634FEA62473875732B442BFF07DBBEB3B5857817E337770B863D6330`；按要求只上传 GitHub，不安装。106 未变。
