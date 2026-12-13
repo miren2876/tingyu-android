@@ -193,3 +193,12 @@
 - 证据：`.build/apk-f2Zalv` 的 `node build.mjs <sdk> <jdk> --check-only` 退出 0，无 APK；`lx-preload-check.cjs` 对照 Worker 与隔离预加载的同步/Promise/zlib 以及歌词路径通过；`LxIsolateContractCheck` 新增 inspect/lyric 结果过滤、空结果与格式拒绝；`LxRuntimeCheck`、`StaticSourceFeedCheck` 通过。106/149 哈希与发布副本 `28dbf4d69fee90a041cd57c8777aad76d1cd1d63` 未变。此构建未安装到手机，新的横屏和隔离检查需另一次成批真机验证。
 - 剩余兼容边界（未冒充已迁移）：`SourceSandbox` 仍是 MusicFree 的 WebView Worker；`PlatformAccounts` 的官网登录回退、`QishuiVerify`/`QishuiSigner`、`QqLogin`/`QqMobileLogin` 仍依赖官方网页/签名载体；`LegacyLocalReader` 仍是一次性旧 localStorage 载体。它们分别承担官方授权、反机器人签名和 106/149 数据迁入，当前没有不降低安全/不破坏旧数据的等价原生接口；在取得受支持协议或完成原生 LevelDB 迁入前不能删除。`MainActivity` 的经典 WebView 仍作为未迁路由与恢复页兼容面保留。
 - 下一切片：先批准一次新设备批次验证横屏布局和洛雪隔离检查/歌词；随后评估 MusicFree QuickJS 宿主是否能在不降低脚本兼容性的前提下替换 Worker。授权 WebView 与一次性读器必须保持独立安全边界，目标保持 active / armed。
+
+## 第 46 轮 · 0.2.6-150 整合真机回归与发布
+
+- 实装：在原生账号页增加 QQ 扫码、微信扫码、汽水扫码入口，均走既有原生授权弹层；二维码由平台本人确认，只有平台核验通过才更新本机关联，不新增凭据导出或网页回退。修正账号页文案为「扫码由平台本人确认；只有平台核验通过才会更新听屿的本机关联」。版本码提升到 150，versionName 保持 0.2.6。
+- 构建：`.build/apk-j903bg` 完整构建通过；`Tingyu-0.2.6-150.apk` SHA-256 `12B36FB93249D8717F09D425521B40C1FCDEF1BF27F3D4325E758808849B3C4A`；签名 V3 为原始测试证书 `8d4adacefe5cdd2c7bab57bab23bf04ec347f06b6656c4b1c6f8388b55af6647`，APK 资源/DEX/43 assets 校验通过。
+- 真机批次（用户一次弹窗批准）：vivo V2055A 保数据覆盖安装 150，versionCode 150、firstInstallTime 不变；原生首页恢复旧队列「城市微光 0:15」；账号页 QQ 弹层显示「QQ 扫码登录」「微信扫码登录」且文案正确；横屏播放器底部模式/上一首/播放/下一首/队列控件全部可见，不再裁切；测试期间 crash buffer 无应用崩溃。内置试听、进度、队列、设置/存储/音乐源等前一轮证据在同一包系上保持。
+- 设备恢复偏差：尝试 `pm install -r -d -g` 覆盖回发布版 149 被系统以 `INSTALL_FAILED_VERSION_DOWNGRADE` 拒绝（150→149 不允许降级）；没有卸载、清数据或绕过系统保护，因此手机当前保留已发布的 150，旧数据与 firstInstallTime 完好。原批准中的「恢复 149」未能执行，已在此明确记录。
+- 发布：发布仓库 `miren2876/tingyu-android` main 提交 `e8736bcfbc8bebe5b07c2a2840d3088b4690e6bf`（`Publish Tingyu 0.2.6 build 150 native integration`），根目录包含 `Tingyu-0.2.6-150.apk`（SHA-256 与 dist 一致）和 `Tingyu-0.2.5-106.apk`（SHA-256 `8D625C...891E` 保持不变），不再包含 149；未创建 Releases。远端 `refs/heads/main` 与本地 HEAD 已核对一致。
+- 仍存边界：MusicFree 的 `SourceSandbox` WebView Worker、`PlatformAccounts` 官网登录回退、`QishuiVerify`/`QishuiSigner`、`QqLogin`/`QqMobileLogin` 的官方网页/签名载体、`LegacyLocalReader` 的一次性旧 localStorage 读取器仍在；它们是当前无等价原生协议或原生 LevelDB 迁入前的安全兼容边界，不能以删除功能为代价移除。目标保持 active / armed；后续若要“零 WebView”，需先实现 MusicFree QuickJS 宿主和原生旧存储读取并重新验收。
