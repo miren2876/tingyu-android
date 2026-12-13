@@ -32,8 +32,9 @@ final class NativeBackupSelection extends LinearLayout {
                 row.addView(toggle,new LayoutParams(MiuixSheet.dp(this,44),MiuixSheet.dp(this,44)));
                 row.setOnClickListener(v->toggle.setChecked(!toggle.isChecked()));addView(row,new LayoutParams(-1,-2));box=toggle;
             }else{
-                CheckBox choice=new CheckBox(context);choice.setMinHeight(MiuixSheet.dp(this,48));choice.setText(LABELS[i]);choice.setTextSize(14);
-                choice.setButtonTintList(ColorStateList.valueOf(NativeBackupLayout.PRIMARY));addView(choice,new LayoutParams(-1,-2));box=choice;
+                LinearLayout row=new LinearLayout(context);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(MiuixSheet.dp(this,48));
+                TextView name=new TextView(context);name.setText(LABELS[i]);name.setTextSize(14);name.setTextColor(NativeBackupLayout.TEXT);row.addView(name,new LayoutParams(0,-2,1));
+                MiuixSwitch choice=new MiuixSwitch(context);row.addView(choice,new LayoutParams(MiuixSheet.dp(this,44),MiuixSheet.dp(this,44)));addView(row,new LayoutParams(-1,-2));box=choice;
             }
             if(box instanceof MiuixSwitch)((MiuixSwitch)box).setChecked((checked&bit)!=0);else ((CheckBox)box).setChecked((checked&bit)!=0);boxes[i]=box;
         }

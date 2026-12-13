@@ -29,7 +29,7 @@ final class NativeWebDavPage extends NativeBackupLayout {
     private static final String[] INTERVAL_LABELS={"15 分钟","1 小时","6 小时","24 小时"};
     private final NativePageHost host;
     private final EditText server,user,password,path,passphrase;
-    private final CheckBox clearPassword;
+    private final MiuixSwitch clearPassword;
     private final MiuixSwitch automatic;
     private final TextView intervalValue,scopeValue,status,logs;
     private final ScrollView logScroll;
@@ -49,8 +49,7 @@ final class NativeWebDavPage extends NativeBackupLayout {
         server=field(config,"服务器地址","https://…/webdav",InputType.TYPE_TEXT_VARIATION_URI,2048,16);
         user=field(config,"用户名（可选）","",0,250,12);
         password=field(config,"密码（可选）","没有密码可留空",InputType.TYPE_TEXT_VARIATION_PASSWORD,1000,12);
-        clearPassword=new CheckBox(context);clearPassword.setText("清除已保存的登录密码");clearPassword.setTextSize(12);
-        clearPassword.setMinHeight(dp(44));clearPassword.setTextColor(MUTED);config.addView(clearPassword);
+        LinearLayout clearRow=row();clearRow.setMinimumHeight(dp(44));clearRow.addView(text("清除已保存的登录密码",12,MUTED),new LayoutParams(0,WRAP_CONTENT,1));clearPassword=new MiuixSwitch(context);clearRow.addView(clearPassword,new LayoutParams(dp(44),dp(44)));config.addView(clearRow);
         path=field(config,"备份路径","/Tingyu/ 或留空",0,512,12);
         passphrase=field(config,"加密备份口令","至少 10 位，恢复时需要",InputType.TYPE_TEXT_VARIATION_PASSWORD,1024,12);
         append(config,note("使用 HTTPS 和已存在的目录。填好后先保存，再拉取或推送；密码不会在页面回读。"),8);
@@ -83,7 +82,7 @@ final class NativeWebDavPage extends NativeBackupLayout {
             public void afterTextChanged(Editable s){}
         };
         for(EditText field:new EditText[]{server,user,password,path,passphrase})field.addTextChangedListener(edits);
-        clearPassword.setOnCheckedChangeListener((v,on)->{if(!binding)edited();});
+        clearPassword.setOnChange(on->{if(!binding)edited();});
         automatic.setOnChange(on->{
             if(binding)return;
             if(on&&!data.optBoolean("configured"))host.nativeToast("请先保存 WebDAV 配置。");

@@ -124,7 +124,7 @@ final class NativeScanPage extends NativeBackupLayout {
             LinearLayout copy=column();TextView title=text(song.title,14,TEXT);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);copy.addView(title);
             TextView detail=note(song.artist+(known?" · 已在本地":song.duration>0?" · "+NativePlayerPage.clock(song.duration):""));detail.setSingleLine();detail.setEllipsize(TextUtils.TruncateAt.END);append(copy,detail,4);
             LayoutParams cp=new LayoutParams(0,WRAP_CONTENT,1);cp.setMarginStart(dp(12));row.addView(copy,cp);
-            CheckBox check=new CheckBox(getContext());check.setContentDescription("选中 "+song.title);
+            CheckBox check=new CheckBox(getContext());check.setButtonDrawable(R.drawable.check_circle);check.setButtonTintList(null);check.setContentDescription("选中 "+song.title);
             check.setButtonTintList(ColorStateList.valueOf(known?MUTED:PRIMARY));
             check.setEnabled(!known&&!adding);check.setChecked(!known&&selected.contains(song.id));
             if(!known){

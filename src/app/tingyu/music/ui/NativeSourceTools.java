@@ -2,16 +2,16 @@ package app.tingyu.music;
 
 import android.app.Activity;
 import android.content.DialogInterface;
+import android.graphics.drawable.GradientDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
+import android.widget.HorizontalScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +38,8 @@ final class NativeSourceTools {
     private static final class Field {
         final String key;
         final EditText input;
-        final CheckBox clear;
-        Field(String key,EditText input,CheckBox clear){this.key=key;this.input=input;this.clear=clear;}
+        final MiuixSwitch clear;
+        Field(String key,EditText input,MiuixSwitch clear){this.key=key;this.input=input;this.clear=clear;}
     }
     private void editVariables(SourcePlugins.VariablesForm form){
         LinearLayout body=page.column();body.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -53,8 +53,8 @@ final class NativeSourceTools {
             input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8192)});
             input.setHint(saved?"已设置 · 可输入新值":"未设置 · 选填");input.setContentDescription(title);body.addView(input);
-            CheckBox clear=null;
-            if(saved){clear=new CheckBox(activity);clear.setText("保存时清除此项");clear.setOnCheckedChangeListener((v,on)->input.setEnabled(!on));body.addView(clear);}
+            MiuixSwitch clear=null;
+            if(saved){LinearLayout clearRow=new LinearLayout(activity);clearRow.setGravity(android.view.Gravity.CENTER_VERTICAL);clearRow.setMinimumHeight(MiuixSheet.dp(activity,44));clearRow.addView(page.note("保存时清除此项"),new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));clear=new MiuixSwitch(activity);clearRow.addView(clear,new LinearLayout.LayoutParams(MiuixSheet.dp(activity,44),MiuixSheet.dp(activity,44)));clear.setOnChange(on->input.setEnabled(!on));body.addView(clearRow);}
             fields.add(new Field(key,input,clear));
         }
         TextView status=page.note("");page.append(body,status,8);
@@ -86,9 +86,14 @@ final class NativeSourceTools {
             JSONObject provider=providers.optJSONObject(i);if(provider==null)continue;
             String code=provider.optString("key");if(!"qs".equals(code)&&PlatformBrowse.hasSongs(code)&&!codes.contains(code)){codes.add(code);names.add(PlatformCatalog.name(PlatformBrowse.kind(code)));}
         }
-        Spinner platform=new Spinner(activity);
-        if(!mf&&!codes.isEmpty()){ArrayAdapter<String> options=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,names);
-            platform.setAdapter(options);platform.setContentDescription("搜索平台");page.append(body,platform,8);}
+        final int[] picked={0};
+        if(!mf&&!codes.isEmpty()){
+            LinearLayout chips=new LinearLayout(activity);chips.setOrientation(LinearLayout.HORIZONTAL);
+            TextView[] chipViews=new TextView[codes.size()];
+            Runnable paint=()->{for(int i=0;i<chipViews.length;i++){boolean on=i==picked[0];TextView chip=chipViews[i];chip.setTextColor(on?NativeBackupLayout.PRIMARY:NativeBackupLayout.TEXT);GradientDrawable bg=new GradientDrawable();bg.setColor(on?0xffdbe8ff:NativeBackupLayout.SURFACE);bg.setCornerRadius(MiuixSheet.dp(activity,19));chip.setBackground(bg);}};
+            for(int i=0;i<codes.size();i++){final int index=i;TextView chip=new TextView(activity);chip.setText(names.get(i));chip.setTextSize(13);chip.setGravity(android.view.Gravity.CENTER);chip.setPadding(MiuixSheet.dp(activity,14),0,MiuixSheet.dp(activity,14),0);chip.setContentDescription(names.get(i));chip.setOnClickListener(v->{picked[0]=index;paint.run();});chipViews[i]=chip;LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,MiuixSheet.dp(activity,38));if(i>0)cp.setMarginStart(MiuixSheet.dp(activity,6));chips.addView(chip,cp);}
+            HorizontalScrollView scroll=new HorizontalScrollView(activity);scroll.setHorizontalScrollBarEnabled(false);scroll.addView(chips,new android.widget.FrameLayout.LayoutParams(-2,-2));page.append(body,scroll,8);paint.run();
+        }
         EditText query=new EditText(activity);query.setHint("歌名或歌手");query.setSingleLine(true);query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});
         Button search=new Button(activity);search.setText("搜索曲目");
         if(mf||!codes.isEmpty()){page.append(body,query,8);page.append(body,search,8);}
@@ -108,7 +113,7 @@ final class NativeSourceTools {
         search.setOnClickListener(v->{
             String text=query.getText().toString().trim();if(text.isEmpty()){query.setError("请输入歌名或歌手。");return;}
             if(busy[0]||!page.actionCurrent(sheet))return;busy[0]=true;search.setEnabled(false);shown.clear();render.run();status.setText("正在搜索…");
-            String code=mf?"":codes.get(platform.getSelectedItemPosition());
+            String code=mf?"":codes.get(picked[0]);
             sources.testSearch(target,text,code,(tracks,error)->activity.runOnUiThread(()->{
                 if(!page.actionCurrent(sheet))return;busy[0]=false;search.setEnabled(true);
                 if(tracks!=null)shown.addAll(tracks);render.run();status.setText(error!=null?error:shown.isEmpty()?"没有找到适合测试的曲目。":"选择一首检查媒体响应。");
