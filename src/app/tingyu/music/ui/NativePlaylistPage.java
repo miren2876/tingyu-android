@@ -128,14 +128,16 @@ final class NativePlaylistPage extends LinearLayout {
                 row.bind(shown.get(position),position==0,position==shown.size()-1);return row;
             }
         };
-        list.setAdapter(adapter);list.setOnDragListener(this::drop);addView(list,new LayoutParams(MATCH_PARENT,0,1));
+        list.setAdapter(adapter);list.setOnDragListener(this::drop);
         if(browsing)listenForRefresh();
         batch=row();batch.setPadding(dp(8),dp(6),dp(8),dp(6));batch.setBackground(bg(SURFACE,22));batch.setElevation(dp(8));
         add=batchAction("加入歌单",R.drawable.ic_plus,()->action("add",chosen()));batch.addView(add,new LayoutParams(0,dp(56),1));
         like=batchAction("加入喜欢",R.drawable.ic_heart,()->action("like",chosen()));if(!"likes".equals(key))batch.addView(like,new LayoutParams(0,dp(56),1));
         boolean removable=!browsing&&!key.matches("daily|recent");
         remove=batchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
-        LayoutParams batchParams=new LayoutParams(MATCH_PARENT,WRAP_CONTENT);batchParams.setMargins(dp(12),dp(6),dp(12),dp(16));addView(batch,batchParams);
+        FrameLayout content=new FrameLayout(activity);content.addView(list,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
+        FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(16));content.addView(batch,batchParams);
+        addView(content,new LayoutParams(MATCH_PARENT,0,1));
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int n,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int n){query=PlaylistOrder.fold(s.toString());render();}

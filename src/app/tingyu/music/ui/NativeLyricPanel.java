@@ -24,9 +24,10 @@ final class NativeLyricPanel extends FrameLayout {
     private static final int TEXT=0xfff5f8f7,MUTED=0xffc0ccca,ACCENT=0xffc2d9d2,NIGHT=0xff132527;
     private final ListView list;
     private final ScrollView plainScroll;
-    private final TextView plain,status,cueTime;
+    private final TextView plain,status,cueTime,cueLabel;
     private final LinearLayout empty,cue,side;
-    private final Button match,choose,jump;
+    private final FrameLayout cueAction;
+    private final Button match,choose;
     private final BaseAdapter adapter;
     private final BiConsumer<String,Integer> seek;
     private final Runnable resume=()->cancelPreview(true);
@@ -66,11 +67,12 @@ final class NativeLyricPanel extends FrameLayout {
         TextView title=label("暂无歌词",18,TEXT);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);empty.addView(title);
         TextView hint=label("可匹配同名 LRC，或主动查找在线歌词。",13,MUTED);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(8),0,0);empty.addView(hint);
         match=action("匹配歌词",find);empty.addView(match);addView(empty,new FrameLayout.LayoutParams(-1,-1));
-        cue=new LinearLayout(context);cue.setGravity(Gravity.CENTER_VERTICAL);cue.setPadding(dp(12),0,dp(4),0);cue.setBackground(shape(0xee293d3d,12));
+        cue=new LinearLayout(context);cue.setGravity(Gravity.CENTER_VERTICAL);cue.setPadding(dp(12),0,dp(4),0);cue.setBackground(shape(0xdd293d3d,22));cue.setMinimumHeight(dp(40));
         cueTime=label("",13,TEXT);cue.addView(cueTime);
-        View rule=new View(context);rule.setBackgroundColor(0x55ffffff);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(1),1);rp.setMarginStart(dp(12));cue.addView(rule,rp);
-        jump=action("跳到这句",this::seekCue);cue.addView(jump,new LinearLayout.LayoutParams(-2,dp(48)));
-        addView(cue,new FrameLayout.LayoutParams(-1,dp(48),Gravity.CENTER_VERTICAL));cue.setVisibility(GONE);
+        cueLabel=label("跳到这句歌词",12,MUTED);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.setMarginStart(dp(8));cue.addView(cueLabel,cp);
+        cueAction=new FrameLayout(context);cueAction.setFocusable(true);cueAction.setContentDescription("跳到这句歌词");
+        android.widget.ImageView play=icon(R.drawable.ic_play,ACCENT);cueAction.addView(play,new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.CENTER));cueAction.setOnClickListener(v->seekCue());cue.addView(cueAction,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        FrameLayout.LayoutParams cueParams=new FrameLayout.LayoutParams(-2,dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);cueParams.setMargins(0,0,0,dp(14));addView(cue,cueParams);cue.setVisibility(GONE);
         side=column();side.setGravity(Gravity.END);side.setPadding(dp(8),dp(4),dp(8),dp(4));
         status=label("",12,MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);side.addView(status);
         choose=action("选择歌词版本",choices);choose.setVisibility(GONE);side.addView(choose);
@@ -115,7 +117,7 @@ final class NativeLyricPanel extends FrameLayout {
         }
         if(best<0||best>=rows.size())return;
         if(preview!=best){preview=best;paintVisible();}
-        String point=NativePlayerPage.clock(cuePosition());cueTime.setText(point);jump.setContentDescription("跳到 "+point+" 的歌词");cue.setVisibility(VISIBLE);
+        String point=NativePlayerPage.clock(cuePosition());cueTime.setText(point);cueAction.setContentDescription("跳到 "+point+" 的歌词");cue.setVisibility(VISIBLE);
         removeCallbacks(resume);postDelayed(resume,4200);
     }
     private int cuePosition(){return (int)Math.min(max,rows.get(preview).time);}
@@ -151,6 +153,7 @@ final class NativeLyricPanel extends FrameLayout {
     private int dp(int value){return MiuixSheet.dp(this,value);}
     private LinearLayout column(){LinearLayout out=new LinearLayout(getContext());out.setOrientation(LinearLayout.VERTICAL);return out;}
     private TextView label(String text,int size,int color){TextView out=new TextView(getContext());out.setText(text);out.setTextSize(size);out.setTextColor(color);out.setIncludeFontPadding(false);return out;}
+    private android.widget.ImageView icon(int res,int tint){android.widget.ImageView view=new android.widget.ImageView(getContext());view.setImageResource(res);view.setColorFilter(tint);view.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);return view;}
     private Button action(String text,Runnable run){Button out=new Button(getContext());MiuixSheet.styleButton(out,false);out.setText(text);out.setTextColor(ACCENT);out.setBackground(shape(NIGHT,12));out.setOnClickListener(v->run.run());return out;}
     private GradientDrawable shape(int color,int radius){GradientDrawable out=new GradientDrawable();out.setColor(color);out.setCornerRadius(dp(radius));return out;}
 }

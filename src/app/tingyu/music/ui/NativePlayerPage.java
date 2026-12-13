@@ -39,6 +39,7 @@ final class NativePlayerPage extends LinearLayout {
     private final ImageView cover;
     private final TextView coverLetter, title, artist, quality, currentTime, totalTime;
     private TextView sourcePill;
+    private ImageView sourceIcon;
     private final TextView songsTab, lyricsTab;
     private final View songsBar, lyricsBar;
     private final ImageButton play;
@@ -139,9 +140,9 @@ final class NativePlayerPage extends LinearLayout {
         seek=new SeekBar(context);
         seek.setMax(1);
         seek.setProgress(0);
-        seek.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x38ffffff));
-        seek.setThumbTintList(ColorStateList.valueOf(0xffffffff));
+        seek.setProgressDrawable(getResources().getDrawable(R.drawable.seek_track,context.getTheme()));
+        seek.setThumb(getResources().getDrawable(R.drawable.seek_thumb,context.getTheme()));
+        seek.setSplitTrack(false);seek.setPadding(dp(6),0,dp(6),0);seek.setThumbOffset(0);seek.setMinimumHeight(0);seek.setMaxHeight(dp(3));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar,int value,boolean fromUser) {
                 if(!fromUser)return;currentTime.setText(clock(value));
@@ -154,7 +155,7 @@ final class NativePlayerPage extends LinearLayout {
                 else currentTime.setText(clock(position));
             }
         });
-        LinearLayout.LayoutParams skp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);
+        LinearLayout.LayoutParams skp=new LinearLayout.LayoutParams(MATCH_PARENT,dp(28));
         skp.topMargin=dp(14);
         main.addView(seek,skp);
 
@@ -250,7 +251,7 @@ final class NativePlayerPage extends LinearLayout {
     void openPlaybackSettings(){host.nativeOpen(Route.SETTINGS);}
 
     void audioState(PlayerAudioChoices.Frame frame,String source){
-        if(!source.contentEquals(sourcePill.getText()))sourcePill.setText(source);
+        if(!source.contentEquals(sourcePill.getText())){sourcePill.setText(source);sourceIcon.setImageResource(sourceIcon(source));sourceIcon.setColorFilter(ACCENT);}
         String grade=PlayerAudioChoices.qualityLabel(frame.tier);if(!grade.contentEquals(quality.getText()))quality.setText(grade);
         quality.setContentDescription("实际音质："+grade+"，点按选择取流偏好");
         if(!frame.message.contentEquals(playbackMessage.getText()))playbackMessage.setText(frame.message);
@@ -270,7 +271,7 @@ final class NativePlayerPage extends LinearLayout {
         ImageButton back=controlButton(R.drawable.ic_chevron,"返回",()->host.nativeBack());
         back.setRotation(180);
         bar.addView(back,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        LinearLayout source=horizontal();source.setGravity(Gravity.CENTER);source.setMinimumHeight(dp(34));source.setPadding(dp(10),0,dp(8),0);source.setBackground(round(0x22ffffff,17));source.addView(iconImage(R.drawable.ic_music,ACCENT),new LinearLayout.LayoutParams(dp(14),dp(14)));sourcePill=text("选择音源",12,TEXT,false);sourcePill.setMaxWidth(dp(210));sourcePill.setSingleLine(true);sourcePill.setEllipsize(TextUtils.TruncateAt.END);LinearLayout.LayoutParams spp=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);spp.setMarginStart(dp(4));source.addView(sourcePill,spp);ImageView down=iconImage(R.drawable.ic_chevron,ACCENT);down.setRotation(90);LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(dp(12),dp(12));dlp.setMarginStart(dp(2));source.addView(down,dlp);source.setContentDescription("选择音源");source.setFocusable(true);source.setOnClickListener(v->actions.sources());FrameLayout sourceWrap=new FrameLayout(getContext());sourceWrap.addView(source,new FrameLayout.LayoutParams(WRAP_CONTENT,dp(34),Gravity.CENTER));bar.addView(sourceWrap,new LinearLayout.LayoutParams(0,dp(44),1));
+        LinearLayout source=horizontal();source.setGravity(Gravity.CENTER);source.setMinimumHeight(dp(34));source.setPadding(dp(10),0,dp(8),0);source.setBackground(round(0x22ffffff,17));sourceIcon=iconImage(R.drawable.ic_music,ACCENT);source.addView(sourceIcon,new LinearLayout.LayoutParams(dp(14),dp(14)));sourcePill=text("选择音源",12,TEXT,false);sourcePill.setMaxWidth(dp(210));sourcePill.setSingleLine(true);sourcePill.setEllipsize(TextUtils.TruncateAt.END);LinearLayout.LayoutParams spp=new LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT);spp.setMarginStart(dp(4));source.addView(sourcePill,spp);ImageView down=iconImage(R.drawable.ic_chevron,ACCENT);down.setRotation(90);LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(dp(12),dp(12));dlp.setMarginStart(dp(2));source.addView(down,dlp);source.setContentDescription("选择音源");source.setFocusable(true);source.setOnClickListener(v->actions.sources());FrameLayout sourceWrap=new FrameLayout(getContext());sourceWrap.addView(source,new FrameLayout.LayoutParams(WRAP_CONTENT,dp(34),Gravity.CENTER));bar.addView(sourceWrap,new LinearLayout.LayoutParams(0,dp(44),1));
         ImageButton more=controlButton(R.drawable.ic_more,"更多播放操作",lyrics::menu);
         bar.addView(more,new LinearLayout.LayoutParams(dp(44),dp(44)));
         return bar;
@@ -326,6 +327,13 @@ final class NativePlayerPage extends LinearLayout {
         });
     }
 
+    private int sourceIcon(String source){
+        if(source==null)return R.drawable.ic_music;
+        if(source.contains("网易云"))return R.drawable.platform_netease;
+        if(source.contains("QQ"))return R.drawable.platform_qq;
+        if(source.contains("汽水"))return R.drawable.platform_qishui;
+        return R.drawable.ic_music;
+    }
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout out=new LinearLayout(getContext());out.setOrientation(VERTICAL);return out;}
     private LinearLayout horizontal(){LinearLayout out=new LinearLayout(getContext());out.setOrientation(HORIZONTAL);out.setGravity(Gravity.CENTER_VERTICAL);return out;}
