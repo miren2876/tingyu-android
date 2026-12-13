@@ -794,19 +794,21 @@ public final class MainActivity extends Activity implements NativePageHost {
                     MiuixSheet sheet=new MiuixSheet.Builder(this).setTitle(track.title).setView(rows).setNegativeButton("关闭",null).create();
                     addSongOption(rows,liked?"取消喜欢":"加入喜欢",()->{sheet.dismiss();editPlaylist(page,()->{libraryState.changeTracks("likes",chosen,!liked);return liked?"已取消喜欢。":"已加入喜欢。";},false);});
                     addSongOption(rows,"加入歌单",()->{sheet.dismiss();chooseCollection(page,chosen);});
-                    if(owned)addSongOption(rows,"移出当前歌单",()->{sheet.dismiss();confirmCollectionRemoval(page,chosen,false);});
-                    if(!location.isEmpty())addSongOption(rows,"删除下载副本",()->{sheet.dismiss();confirmCollectionRemoval(page,chosen,true);});
+                    if(!location.isEmpty())addSongOption(rows,"删除下载副本",()->{sheet.dismiss();confirmCollectionRemoval(page,chosen,true);},true);
                     else if(PlatformCatalog.isReference(track)||track.kind.matches("audius|url|file|media"))addSongOption(rows,"下载",()->{sheet.dismiss();downloadNativeSelection(chosen);});
+                    if(owned)addSongOption(rows,"移出当前歌单",()->{sheet.dismiss();confirmCollectionRemoval(page,chosen,false);},true);
+                    if("local".equals(page.key))addSongOption(rows,"移除",()->{sheet.dismiss();confirmCollectionRemoval(page,chosen,false);},true);
                     sheet.show();
                 });
             }catch(IOException|JSONException failure){toast("曲目已不可用。");}
         });
     }
-    private void addSongOption(android.widget.LinearLayout rows,String label,Runnable action){
-        int drawable=label.contains("喜欢")?R.drawable.ic_heart:label.contains("歌单")?R.drawable.ic_plus:label.contains("下载")?R.drawable.ic_download:label.contains("移出")||label.contains("删除")?R.drawable.ic_trash:R.drawable.ic_chevron;
+    private void addSongOption(android.widget.LinearLayout rows,String label,Runnable action){addSongOption(rows,label,action,false);}
+    private void addSongOption(android.widget.LinearLayout rows,String label,Runnable action,boolean destructive){
+        int drawable=destructive?R.drawable.ic_trash:label.contains("喜欢")?R.drawable.ic_heart:label.contains("歌单")?R.drawable.ic_plus:label.contains("下载")?R.drawable.ic_download:label.contains("移出")||label.contains("移除")||label.contains("删除")?R.drawable.ic_trash:R.drawable.ic_chevron;
         android.widget.LinearLayout row=new android.widget.LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setMinimumHeight(MiuixSheet.dp(this,52));row.setPadding(MiuixSheet.dp(this,10),MiuixSheet.dp(this,4),MiuixSheet.dp(this,10),MiuixSheet.dp(this,4));
-        android.widget.ImageView icon=new android.widget.ImageView(this);icon.setImageResource(drawable);icon.setColorFilter(0xff2e5bc7);row.addView(icon,new android.widget.LinearLayout.LayoutParams(MiuixSheet.dp(this,20),MiuixSheet.dp(this,20)));
-        android.widget.TextView text=new android.widget.TextView(this);text.setText(label);text.setTextSize(14);text.setTextColor(0xff19202b);android.widget.LinearLayout.LayoutParams tp=new android.widget.LinearLayout.LayoutParams(0,-2,1);tp.setMarginStart(MiuixSheet.dp(this,12));row.addView(text,tp);
+        android.widget.ImageView icon=new android.widget.ImageView(this);icon.setImageResource(drawable);icon.setColorFilter(destructive?0xffa92338:0xff2e5bc7);row.addView(icon,new android.widget.LinearLayout.LayoutParams(MiuixSheet.dp(this,20),MiuixSheet.dp(this,20)));
+        android.widget.TextView text=new android.widget.TextView(this);text.setText(label);text.setTextSize(14);text.setTextColor(destructive?0xffa92338:0xff19202b);android.widget.LinearLayout.LayoutParams tp=new android.widget.LinearLayout.LayoutParams(0,-2,1);tp.setMarginStart(MiuixSheet.dp(this,12));row.addView(text,tp);
         row.setOnClickListener(v->action.run());rows.addView(row,new android.widget.LinearLayout.LayoutParams(-1,-2));
     }
     private void removeOfflineCopies(java.util.List<String> ids){
