@@ -272,7 +272,7 @@ final class NativePlaylistPage extends LinearLayout {
     private void repaintDrop(){for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof TrackRow)((TrackRow)list.getChildAt(i)).paintDrop();}
     private String currentTrackId(){try{String raw=PlaybackService.stateText();return raw==null?"":new org.json.JSONObject(raw).optString("id");}catch(Exception ignored){return "";}}
     void playbackChanged(){refreshJump();if(adapter!=null)adapter.notifyDataSetChanged();}
-    private void refreshJump(){if(jumpCurrent==null)return;jumpHandler.removeCallbacks(hideJump);lastScrollAt=0;jumpShown=false;currentId=currentTrackId();jumpCurrent.setVisibility(GONE);jumpCurrent.setEnabled(!currentId.isEmpty());}
+    private void refreshJump(){if(jumpCurrent==null)return;String next=currentTrackId();if(!next.equals(currentId)){jumpHandler.removeCallbacks(hideJump);lastScrollAt=0;jumpShown=false;currentId=next;jumpCurrent.setVisibility(GONE);}jumpCurrent.setEnabled(!currentId.isEmpty());}
     private void jumpToCurrent(){jumpHandler.removeCallbacks(hideJump);String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));if(jumpCurrent!=null)jumpCurrent.setVisibility(GONE);}
     private void action(String name){action(name,Collections.emptyList());}
     private void action(String name,List<String> ids){actions.run(this,name,ids);}

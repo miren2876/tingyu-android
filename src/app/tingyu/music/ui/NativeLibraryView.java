@@ -173,7 +173,7 @@ final class NativeLibraryView extends LinearLayout {
         LinearLayout chips=horizontal();
         if(count>1)chips.addView(platformChip("全部","all"),new LinearLayout.LayoutParams(WRAP_CONTENT,dp(38)));
         for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS}){JSONObject account=platformState.optJSONObject(platform);if(account==null||!account.optBoolean("connected")||!AccountPlaylists.validOwner(account.optString("accountKey")))continue;LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(WRAP_CONTENT,dp(38));cp.setMarginStart(chips.getChildCount()==0?0:dp(6));chips.addView(platformChip(PlatformCatalog.name(platform),platform),cp);}
-        addWithMargin(platformRows,chips,0,6);
+        addWithMargin(platformRows,chips,0,12);
         int shown=0;
         for(int i=0;i<platformLists.length();i++){JSONObject row=platformLists.optJSONObject(i);if(row==null)continue;String platform=row.optString("platform");if(!"all".equals(platformFilter)&&!platformFilter.equals(platform))continue;platformRows.addView(platformPlaylistRow(row));shown++;}
         if(shown==0){TextView empty=text("还没有同步歌单。到平台账号管理同步范围。",14,MUTED,false);empty.setPadding(dp(16),dp(12),dp(16),dp(12));platformRows.addView(empty);}
