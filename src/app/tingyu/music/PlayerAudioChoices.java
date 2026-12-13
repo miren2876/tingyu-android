@@ -28,7 +28,7 @@ final class PlayerAudioChoices {
         if(key.equals("audius"))return "Audius";
         if(key.equals("lx")||key.startsWith("lx:")){
             String[] parts=key.split(":",3);String platform=parts.length==3?provider(parts[2]):"";
-            String name=plugin.isEmpty()?"洛雪":plugin;return platform.isEmpty()?name:platform+" · "+name;
+            if(!plugin.isEmpty())return "落雪 · "+plugin;String name=platform.isEmpty()?"洛雪":platform;return name;
         }
         if(key.startsWith("mf:"))return plugin.isEmpty()?"MusicFree":plugin;
         return key.startsWith("native:")?provider(key.substring(7)):"";
