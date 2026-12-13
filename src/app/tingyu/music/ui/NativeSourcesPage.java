@@ -139,7 +139,7 @@ final class NativeSourcesPage extends NativeBackupLayout {
             LinearLayout line=row();line.setPadding(0,dp(10),0,dp(10));line.setMinimumHeight(dp(72));
             sourceBadge(line,"</>",0xffdbe8ff);
             LinearLayout copy=copy(line,label,scriptMeta(script));copy.setFocusable(true);copy.setOnClickListener(v->details(id));
-            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));box.addView(line,new LayoutParams(-1,-2));if(on){dragIds.add(id);dragLines.add(line);}
+            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));line.setFocusable(true);line.setOnClickListener(v->details(id));box.addView(line,new LayoutParams(-1,-2));if(on){dragIds.add(id);dragLines.add(line);}
         }dragOrder(box,dragIds,dragLines,sources::moveScript);append(content,box,10);
         append(content,note("长按脚本上下拖动排序。关闭时保留脚本与配置。"),12);
         for(int i=0;i<channels.length();i++){JSONObject row=channels.optJSONObject(i);if(row!=null&&group.equals(row.optString("id"))&&!row.optBoolean("on")){
@@ -257,7 +257,7 @@ final class NativeSourcesPage extends NativeBackupLayout {
     }
     private void bindLongPress(View root,View shadow,String id){
         root.setOnLongClickListener(v->{if(reading)return false;return shadow.startDragAndDrop(ClipData.newPlainText("source-order",id),new View.DragShadowBuilder(shadow),id,0);});
-        if(root instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)root;for(int i=0;i<group.getChildCount();i++)bindLongPress(group.getChildAt(i),shadow,id);}
+        if(root instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)root;for(int i=0;i<group.getChildCount();i++){View child=group.getChildAt(i);if(child instanceof LinearLayout)bindLongPress(child,shadow,id);}}
     }
     private int dragIndex(List<View> lines,float y){for(int i=0;i<lines.size();i++){View line=lines.get(i);if(y>=line.getTop()&&y<line.getBottom())return i;}return -1;}
     private void highlight(List<View> lines,List<View> markers,int at){for(int i=0;i<lines.size();i++){View line=lines.get(i);line.setBackgroundColor(i==at?0xffe8efff:0);View marker=markers.get(i);marker.setVisibility(i==at?View.VISIBLE:View.GONE);if(i==at){marker.layout(0,0,line.getWidth(),dp(3));}}}

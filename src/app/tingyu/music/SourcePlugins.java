@@ -81,7 +81,7 @@ final class SourcePlugins {
     void moveScript(String id,int delta){
         IO.execute(()->{try{
             String g=group(mode(read(id)));
-            if(!g.isEmpty())saveOrder(g+"-order",PlaybackOrder.move(scriptIds(g),key->scriptOn(key,g),id,delta));
+            if(!g.isEmpty())saveOrder(g+"-order",shift(scriptIds(g),key->scriptOn(key,g),id,delta));
         }catch(Exception e){fail(e,"无法调整脚本顺序。");}});
     }
     private static final String LIST_ORDER="source-list-order";
@@ -122,8 +122,12 @@ final class SourcePlugins {
         IO.execute(()->{try{
             List<String> legacy=legacyOrder();
             List<String> rows=PlaybackOrder.activeSources(rankedSources(legacy),legacy,id->true,"");
-            saveOrder(LIST_ORDER,PlaybackOrder.move(rows,id->sourceOn(id)&&readyCount(id)>0,key,delta));
+            saveOrder(LIST_ORDER,shift(rows,id->sourceOn(id)&&readyCount(id)>0,key,delta));
         }catch(Exception e){fail(e,"无法调整来源顺序。");}});
+    }
+    private static List<String> shift(List<String> order,java.util.function.Predicate<String> enabled,String id,int delta){
+        if(delta==0||order==null)return null;int step=delta>0?1:-1;List<String> next=order;
+        for(int i=0;i<Math.abs(delta);i++){next=PlaybackOrder.move(next,enabled,id,step);if(next==null)return null;}return next;
     }
     private void saveOrder(String key,List<String> order)throws IOException{
         if(order==null)throw new IOException("此来源已在边界或启用状态已变化。");
