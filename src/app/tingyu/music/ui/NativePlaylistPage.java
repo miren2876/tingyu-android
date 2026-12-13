@@ -68,6 +68,7 @@ final class NativePlaylistPage extends LinearLayout {
     private final Runnable hideJump=new Runnable(){public void run(){if(jumpCurrent==null)return;if(System.currentTimeMillis()-lastScrollAt>=3000)jumpCurrent.setVisibility(GONE);else jumpHandler.postDelayed(this,500);}};
     private long lastScrollAt;
     private boolean jumpShown;
+    private int scrollState=android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
     private String currentId="";
     private String dropId="";
     private boolean dropAfter;
@@ -150,8 +151,8 @@ final class NativePlaylistPage extends LinearLayout {
         FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(40));content.addView(batch,batchParams);
         jumpCurrent=iconButton(R.drawable.ic_current,"回到当前播放",this::jumpToCurrent);jumpCurrent.setBackground(bg(TINT,24));FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.BOTTOM|Gravity.END);jp.setMargins(dp(12),0,dp(12),dp(150));content.addView(jumpCurrent,jp);jumpCurrent.setVisibility(GONE);
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener(){
-            public void onScrollStateChanged(android.widget.AbsListView view,int state){if(state==android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE){jumpHandler.removeCallbacks(hideJump);jumpHandler.postDelayed(hideJump,500);}}
-            public void onScroll(android.widget.AbsListView view,int first,int visible,int total){int at=PlaylistOrder.ids(shown).indexOf(currentId);if(!jumpShown&&at>=0&&!selecting&&(at<first||at>=first+visible)){jumpShown=true;lastScrollAt=System.currentTimeMillis();jumpCurrent.setVisibility(VISIBLE);jumpHandler.removeCallbacks(hideJump);jumpHandler.postDelayed(hideJump,500);}}
+            public void onScrollStateChanged(android.widget.AbsListView view,int state){scrollState=state;jumpHandler.removeCallbacks(hideJump);if(state==android.widget.AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL||state==android.widget.AbsListView.OnScrollListener.SCROLL_STATE_FLING)jumpShown=false;if(state==android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE)jumpHandler.postDelayed(hideJump,500);}
+            public void onScroll(android.widget.AbsListView view,int first,int visible,int total){int at=PlaylistOrder.ids(shown).indexOf(currentId);if(scrollState!=android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE&&!jumpShown&&at>=0&&!selecting&&(at<first||at>=first+visible)){jumpShown=true;lastScrollAt=System.currentTimeMillis();jumpCurrent.setVisibility(VISIBLE);jumpHandler.removeCallbacks(hideJump);jumpHandler.postDelayed(hideJump,500);}}
         });
         addView(content,new LayoutParams(MATCH_PARENT,0,1));
         search.addTextChangedListener(new TextWatcher(){

@@ -60,6 +60,10 @@ final class NativeQueuePage extends Dialog {
     private final Button undoRemove;
     private final View jump;
     private final ImageButton more;
+    private final Handler jumpHandler=new Handler(Looper.getMainLooper());
+    private final Runnable hideJump=new Runnable(){public void run(){if(jump==null)return;if(System.currentTimeMillis()-lastScrollAt>=3000){jump.setVisibility(View.GONE);jumpShown=false;}else jumpHandler.postDelayed(this,500);}};
+    private long lastScrollAt;
+    private boolean jumpShown;
     private final BaseAdapter adapter;
     private final Set<String> marked=new LinkedHashSet<>();
     private PlaybackQueue.Frame frame=PlaybackQueue.Frame.from(new JSONObject()),undoFrame;
@@ -109,7 +113,7 @@ final class NativeQueuePage extends Dialog {
             @Override public View getView(int position,View old,ViewGroup parent){Row row=old instanceof Row?(Row)old:new Row();row.bind(visible.get(position));return row;}
         };list.setAdapter(adapter);
         list.setOnScrollListener(new AbsListView.OnScrollListener(){
-            @Override public void onScrollStateChanged(AbsListView view,int state){}
+            @Override public void onScrollStateChanged(AbsListView view,int state){if(state==AbsListView.OnScrollListener.SCROLL_STATE_IDLE){jumpHandler.removeCallbacks(hideJump);jumpHandler.postDelayed(hideJump,500);}}
             @Override public void onScroll(AbsListView view,int first,int count,int total){updateJump();}
         });
         list.setOnDragListener((view,event)->dragEvent(event));
@@ -228,10 +232,11 @@ final class NativeQueuePage extends Dialog {
         adapter.notifyDataSetChanged();int now=rows.indexOf(anchor);if(now>=0)list.setSelectionFromTop(now,top);updateJump();
     }
     private void updateJump(){
-        if(jump==null)return;int at=visible.indexOf(frame.current);
-        jump.setVisibility(at>=0&&(at<list.getFirstVisiblePosition()||at>list.getLastVisiblePosition())?View.VISIBLE:View.GONE);
+        if(jump==null)return;int at=visible.indexOf(frame.current);boolean away=at>=0&&(at<list.getFirstVisiblePosition()||at>list.getLastVisiblePosition());
+        if(!away){jump.setVisibility(View.GONE);jumpShown=false;return;}
+        if(!jumpShown){jumpShown=true;lastScrollAt=System.currentTimeMillis();jump.setVisibility(View.VISIBLE);jumpHandler.removeCallbacks(hideJump);jumpHandler.postDelayed(hideJump,500);}
     }
-    private void jumpToCurrent(){int at=visible.indexOf(frame.current);if(at>=0)list.setSelectionFromTop(at,Math.max(0,list.getHeight()/2-dp(36)));}
+    private void jumpToCurrent(){jumpHandler.removeCallbacks(hideJump);jumpShown=false;int at=visible.indexOf(frame.current);if(at>=0)list.setSelectionFromTop(at,Math.max(0,list.getHeight()/2-dp(36)));if(jump!=null)jump.setVisibility(View.GONE);}
     private void openRow(String id){
         if(!reveal.isEmpty()){reveal="";render();return;}
         if(selecting){if(!marked.add(id))marked.remove(id);render();return;}
