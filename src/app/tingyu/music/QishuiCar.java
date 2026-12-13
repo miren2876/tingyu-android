@@ -130,6 +130,20 @@ final class QishuiCar {
     }
 
     /** Car tracks carry performers in related_info.artist_links, not in base_info. */
+    private static String searchCover(JSONObject track){
+        if(track==null)return "";
+        String cover=coverNode(track.optJSONObject("display_info"));
+        if(cover.isEmpty())cover=coverNode(track.optJSONObject("album"));
+        if(cover.isEmpty())cover=coverNode(track.optJSONObject("base_info"));
+        if(cover.isEmpty())cover=coverNode(track.optJSONObject("cover"));
+        return cover;
+    }
+    private static String coverNode(JSONObject node){
+        if(node==null)return "";
+        JSONObject image=node.optJSONObject("cover_url");if(image==null)image=node.optJSONObject("url_cover");if(image==null)image=node.optJSONObject("cover");
+        String cover=PlatformCatalog.qsImage(image);if(!cover.isEmpty())return cover;
+        cover=PlatformCatalog.qsImage(node);return cover;
+    }
     private static String sodaArtists(JSONObject related){
         if(related==null)return "";
         JSONArray links=related.optJSONArray("artist_links");
@@ -307,7 +321,8 @@ final class QishuiCar {
                 names.append(name);
             }
             artist=names.length()==0?"未知歌手":names.toString();
-            return Library.networkTrack(PlatformCatalog.QS,id,title,artist,base==null?0:base.optInt("duration_ms",0));
+            String cover=searchCover(track);
+            return Library.networkTrack(PlatformCatalog.QS,id,title,artist,base==null?0:base.optInt("duration_ms",0)).withArtwork(cover);
         }catch(Exception e){return null;}
     }
     private static String deviceId(){
