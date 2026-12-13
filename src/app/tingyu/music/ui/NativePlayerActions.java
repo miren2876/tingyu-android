@@ -130,7 +130,7 @@ final class NativePlayerActions {
                     MiuixSwitch remember=new MiuixSwitch(activity);remember.setContentDescription("以后先放这个平台");
                     LinearLayout preference=row();preference.setGravity(Gravity.CENTER_VERTICAL);preference.setMinimumHeight(dp(52));preference.setPadding(dp(12),0,dp(8),0);
                     LinearLayout preferenceCopy=column();preferenceCopy.addView(text("以后先放这个平台",15,TEXT));preferenceCopy.addView(text("换源模式改成「首选平台」，可在播放与换源里改回",12,MUTED));preference.addView(preferenceCopy,new LinearLayout.LayoutParams(0,-2,1));preference.addView(remember,new LinearLayout.LayoutParams(dp(44),dp(44)));
-                    List<Map.Entry<String,Library.Track>> alternatives=new ArrayList<>();int count=0;
+                    List<Map.Entry<String,Library.Track>> alternatives=new ArrayList<>();Map<String,TextView> probeViews=new LinkedHashMap<>();Map<String,String> probeBases=new LinkedHashMap<>();Map<String,Library.Track> probeAlternates=new LinkedHashMap<>();int count=0;
                     for(Map.Entry<String,Library.Track> option:options.entrySet()){
                         String key=option.getKey(),label=name(key);Library.Track alternate=option.getValue();if(label.isEmpty())continue;
                         if(alternate!=null){alternatives.add(option);continue;}
@@ -138,13 +138,13 @@ final class NativePlayerActions {
                         boolean selected=key.equals(PlayerAudioChoices.optionKey(frame.source));
                         boolean pinned=key.equals(preferred);
                         String detail=selected?"当前来源 · "+PlayerAudioChoices.qualityLabel(frame.tier):"lx".equals(key)?"按已启用的洛雪脚本顺序解析":"mf".equals(key)?"按已启用的 MusicFree 插件解析":"原生平台 · 尝试查找同一录音";
-                        sourceChoice(body,key,label,detail,selected,pinned,!expected.run.isEmpty(),()->{
+                        TextView probeView=sourceChoice(body,key,label,detail,selected,pinned,!expected.run.isEmpty(),()->{
                             if(!accepts(panel,expected))return;
                             if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())){
                                 status.setVisibility(TextView.VISIBLE);status.setText("此音源当前无法切换，请检查网络或音源设置。");return;
                             }
                             dismiss();
-                        });
+                        });probeViews.put(key,probeView);probeBases.put(key,detail);probeAlternates.put(key,null);
                     }
                     if(!alternatives.isEmpty()){
                         LinearLayout altHead=row();altHead.setGravity(Gravity.CENTER_VERTICAL);altHead.setMinimumHeight(dp(52));altHead.setPadding(dp(12),0,dp(8),0);
@@ -155,15 +155,16 @@ final class NativePlayerActions {
                             String key=option.getKey(),label=name(key);Library.Track alternate=option.getValue();
                             boolean selected=key.equals(PlayerAudioChoices.optionKey(frame.source));
                             String detail=PlatformCatalog.name(alternate.kind)+" · 本机关联"+(alternate.duration>0?" · "+NativePlayerPage.clock(alternate.duration):"");
-                            sourceChoice(altBox,key,label,detail,selected,false,!expected.run.isEmpty(),()->{
+                            TextView probeView=sourceChoice(altBox,key,label,detail,selected,false,!expected.run.isEmpty(),()->{
                                 if(!accepts(panel,expected))return;
                                 if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
                                 dismiss();
-                            });
+                            });probeViews.put(key,probeView);probeBases.put(key,detail);probeAlternates.put(key,alternate);
                         }
                         altHead.setOnClickListener(v->{boolean show=altBox.getVisibility()!=android.view.View.VISIBLE;altBox.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);altArrow.setRotation(show?270:90);});
                         add(body,altHead,8);add(body,altBox,0);
                     }
+                    for(String key:probeViews.keySet())probeAvailability(panel,expected,probeViews.get(key),probeBases.get(key),key,probeAlternates.get(key));
                     if(count>0||!alternatives.isEmpty()){
                         if(expected.run.isEmpty())add(body,text("请先开始播放，再为这首歌切换音源。",14,MUTED),8);
                         else add(body,preference,8);
@@ -183,18 +184,26 @@ final class NativePlayerActions {
     private String sourceBadge(String key){
         if("lx".equals(key))return "LX";if("mf".equals(key))return "MF";if(key.startsWith("native:")){String code=PlatformBrowse.code(key.substring(7));return "tx".equals(code)||"qq".equals(code)?"QQ":code.isEmpty()?"音":code.toUpperCase(java.util.Locale.ROOT);}return "音";
     }
-    private void sourceChoice(LinearLayout body,String key,String title,String detail,boolean selected,boolean pinned,boolean enabled,Runnable action){
+    private TextView sourceChoice(LinearLayout body,String key,String title,String detail,boolean selected,boolean pinned,boolean enabled,Runnable action){
         LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(68));row.setPadding(dp(12),dp(8),dp(12),dp(8));
         TextView badge=text(sourceBadge(key),12,selected?TEXT:0xffbfd4ff);badge.setTypeface(Typeface.DEFAULT,Typeface.BOLD);badge.setGravity(Gravity.CENTER);badge.setBackground(background(selected?ACTIVE:TINT));row.addView(badge,new LinearLayout.LayoutParams(dp(38),dp(38)));
         LinearLayout copy=column();LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);slot.setMarginStart(dp(12));row.addView(copy,slot);
         LinearLayout titleRow=row();TextView titleText=text(title,16,TEXT);titleText.setTypeface(Typeface.DEFAULT,Typeface.BOLD);titleText.setMaxLines(1);titleText.setEllipsize(TextUtils.TruncateAt.END);titleRow.addView(titleText,new LinearLayout.LayoutParams(0,-2,1));
         if(pinned){TextView pin=text("首选",10,0xffdbe8ff);pin.setGravity(Gravity.CENTER);pin.setBackground(background(0xff2e5bc7));pin.setPadding(dp(6),dp(2),dp(6),dp(2));titleRow.addView(pin,new LinearLayout.LayoutParams(-2,-2));}
-        copy.addView(titleRow);if(!detail.isEmpty())copy.addView(text(detail,12,MUTED));
+        copy.addView(titleRow);TextView detailView=text(detail,12,MUTED);copy.addView(detailView);
         if(selected){ImageView check=new ImageView(activity);check.setImageResource(R.drawable.ic_check_white);check.setColorFilter(0xff9dc4ff);row.addView(check,new LinearLayout.LayoutParams(dp(18),dp(18)));}
         else row.addView(text("播放",12,0xff9dc4ff),new LinearLayout.LayoutParams(-2,-2));
         row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff),background(selected?ACTIVE:TINT),null));
-        row.setContentDescription(title+"，"+detail);row.setSelected(selected);row.setEnabled(enabled);row.setFocusable(enabled);row.setOnClickListener(v->{if(enabled)action.run();});add(body,row,6);
+        row.setContentDescription(title+"，"+detail);row.setSelected(selected);row.setEnabled(enabled);row.setFocusable(enabled);row.setOnClickListener(v->{if(enabled)action.run();});add(body,row,6);return detailView;
     }
+    private void probeAvailability(MiuixSheet panel,PlayerAudioChoices.Frame expected,TextView view,String base,String key,Library.Track alternate){
+        Library.Track probe=alternate!=null?alternate:track;if(view==null||probe==null)return;view.setText(base+" · 检测中…");
+        files.execute(()->{
+            SourceAvailability.State state=SourceAvailability.probe(activity,probe,key,alternate);
+            ui(()->{if(!accepts(panel,expected))return;view.setText(base+" · "+state.label);view.setTextColor(availabilityColor(state));});
+        });
+    }
+    private int availabilityColor(SourceAvailability.State state){return state==SourceAvailability.State.PLAYABLE?0xff79d7aa:state==SourceAvailability.State.PREVIEW?0xfff0b36b:state==SourceAvailability.State.VIP?0xffe0b35a:state==SourceAvailability.State.UNAVAILABLE?0xffe48a8a:MUTED;}
     private void appendGroupActions(MiuixSheet panel,PlayerAudioChoices.Frame expected,Library.Track target,LinearLayout body,String revision,Map<String,Library.Track> linked){
         if(revision==null){
             add(body,text("旧音源关联尚未迁入。原记录仍保留，可重新读取。",13,MUTED),8);

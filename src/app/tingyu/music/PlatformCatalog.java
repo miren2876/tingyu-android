@@ -244,13 +244,16 @@ final class PlatformCatalog {
         return media==null?"":media.url;
     }
     private static Media wyMedia(Library.Track track,String session,int br)throws IOException,JSONException{
-        if(!playableReference(track)||!songId(track.source))throw new IOException("当前没有得到该平台的可播授权。");
-        JSONObject result=get(WY,"/api/song/enhance/player/url?ids="+enc("["+track.source+"]")+"&br="+br,session,256*1024);
-        JSONArray list=result.optJSONArray("data");JSONObject row=list==null?null:list.optJSONObject(0);
+        JSONObject row=wyPlayerRow(track,session,br);
         if(row==null||row.optInt("code")!=200||!track.source.equals(row.optString("id"))||!row.isNull("freeTrialInfo"))return null;
         String uri=row.optString("url","").trim();
         StreamQuality tier="flac".equalsIgnoreCase(row.optString("type"))?StreamQuality.FLAC:StreamQuality.fromBitrate(row.optInt("br"));
         return approvedMedia(uri)?new Media(uri,MEDIA_HEADERS_WY,"",tier):null;
+    }
+    static JSONObject wyPlayerRow(Library.Track track,String session,int br)throws IOException,JSONException{
+        if(!playableReference(track)||!songId(track.source))throw new IOException("当前没有得到该平台的可播授权。");
+        JSONObject result=get(WY,"/api/song/enhance/player/url?ids="+enc("["+track.source+"]")+"&br="+br,session,256*1024);
+        JSONArray list=result.optJSONArray("data");return list==null?null:list.optJSONObject(0);
     }
     static boolean approvedMedia(String value){
         try{

@@ -530,3 +530,10 @@
 - `NativePlayerBar` 去掉 `setClipToOutline(true)`（圆角背景仍保留），改用硬件层绘制，避免滚动时 elevation 阴影/裁剪重建造成闪一下。
 - 绑定播放状态时只有标题、副标题、播放图标变化才重设，减少滚动期间无意义重绘；进度条仍由 `dispatchDraw` 更新。
 - 构建 225 `.build/apk-XmB0FZ`，SHA-256 `5A7C9707E422ACF589A06F14844C68C4C8F17EBFCC8AC92D26B5FBA5A4092D80`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 98 轮 · 换源可用性探测
+
+- 新增 `SourceAvailability`：官方源按平台探测——网易云读播放 URL 的 freeTrialInfo/fee 区分完整/试听/VIP/无版权；QQ 取 vkey；汽水读 track_v2 的 video_duration/note 区分完整/试听；跨平台来源先用 TrackMatcher 找同录音再探测。
+- 换源面板每行异步显示“检测中… → 完整/试听/VIP/没有版权”，状态颜色区分；LX/MF 有启用脚本时标为完整，未知不伪造。
+- 构建 226 `.build/apk-7TgNHQ`，SHA-256 `148EF217C03487A15F8D7BA1AF0845B343CBB9804FDDA2A3560A3EA6B8712818`；按要求只上传 GitHub，不安装。106 未变。
