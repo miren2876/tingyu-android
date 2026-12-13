@@ -140,7 +140,7 @@ final class NativePlayerActions {
                         String detail=selected?"当前来源 · "+PlayerAudioChoices.qualityLabel(frame.tier):"lx".equals(key)?"按已启用的洛雪脚本顺序解析":"mf".equals(key)?"按已启用的 MusicFree 插件解析":"原生平台 · 尝试查找同一录音";
                         TextView probeView=sourceChoice(body,key,label,detail,selected,pinned,true,()->{
                             if(!accepts(panel,expected))return;
-                            if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,null,remember.isChecked())){
+                            if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,null,remember.isChecked())&&!PlaybackService.selectSourceCurrent(key,null,remember.isChecked())){
                                 status.setVisibility(TextView.VISIBLE);status.setText("此音源当前无法切换，请检查网络或音源设置。");return;
                             }
                             dismiss();
@@ -157,7 +157,7 @@ final class NativePlayerActions {
                             String detail=PlatformCatalog.name(alternate.kind)+" · 本机关联"+(alternate.duration>0?" · "+NativePlayerPage.clock(alternate.duration):"");
                             TextView probeView=sourceChoice(altBox,key,label,detail,selected,false,true,()->{
                                 if(!accepts(panel,expected))return;
-                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
+                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,alternate,remember.isChecked())&&!PlaybackService.selectSourceCurrent(key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
                                 dismiss();
                             });probeViews.put(key,probeView);probeBases.put(key,detail);probeAlternates.put(key,alternate);
                         }

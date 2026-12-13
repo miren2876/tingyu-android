@@ -553,3 +553,11 @@
 - 可用性探测不再把“找不到同录音/平台 key 为空”误标为没有版权，改为待检测。
 - 合并面板本地池为空时，自动按歌名+歌手搜索 wy/tx/kg/kw/mg/qs，过滤同录音后填充分支。
 - 构建 230 `.build/apk-WyGbm6`，SHA-256 `056D85A5862238180F37CA48397F2770F29CCD98350E3E7186B06B6703A37559`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 101 轮 · 按 mymusic 方式强制重建选中源
+
+- mymusic 的 chooseSource 是“找到该平台版本后重新 playTrack”，不是只在现有解析计划里 prefer。原生侧新增 `SourcePlugins.resolveFor`：按选中 key 只重建对应 provider/group 的 PlaybackResolver，再 prefer 该 key；原解析计划找不到 key 时改用它。
+- 去掉切源前的 ConnectivityManager 预检（活动网络短暂为空会误判，mymusic 也不做这个预检）。
+- 新增 `selectSourceCurrent`：按服务当前曲目而不是面板旧 id 重试。
+- 构建 233 `.build/apk-RZNUma`，SHA-256 `49E4A72A1D31458C00C831233B0C1BCE927C6BFE9C82D31DEE76B87692A5D020`；按要求只上传 GitHub，不安装。106 未变。

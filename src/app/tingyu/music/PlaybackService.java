@@ -155,6 +155,9 @@ public final class PlaybackService extends Service {
             }
         }catch(IOException|JSONException unavailable){return false;}
     }
+    static boolean selectSourceCurrent(String key,Library.Track alternate,boolean remember){
+        PlaybackService service=active;if(service==null)return false;Library.Track track=service.trackAt(service.index);return track!=null&&service.selectPlayerSource(track.id,key,alternate,remember);
+    }
     static String preferredSource(Context context){return context.getSharedPreferences(PREFS,MODE_PRIVATE).getString("playerPreferredSource","");}
     static void resetPreferredSource(Context context){
         PlaybackService service=active;if(service!=null)service.rememberSource="";
@@ -388,10 +391,11 @@ public final class PlaybackService extends Service {
         Library.Track track=trackAt(index);
         if(track==null||!track.id.equals(id)||!PlatformCatalog.isReference(track)&&!"script".equals(track.kind))return false;
         if(alternate!=null&&!TrackMatcher.sameRecording(track,alternate))return false;
-        android.net.ConnectivityManager network=getSystemService(android.net.ConnectivityManager.class);
-        if(network!=null&&network.getActiveNetwork()==null)return false;
         PlaybackResolver request=playbackSources.resolve(alternate==null?track:alternate,quality(this));
-        if(request==null||!request.prefer(key,true))return false;
+        if(request==null||!request.prefer(key,true)){
+            request=playbackSources.resolveFor(track,quality(this),key);
+            if(request==null||!request.prefer(key,true))return false;
+        }
         int at=position;try{if(player!=null&&prepared)at=player.getCurrentPosition();}catch(IllegalStateException ignored){}
         open(index,wantsPlay,Math.max(0,at),request,remember?key:"");return true;
     }

@@ -213,6 +213,15 @@ final class SourcePlugins {
             groups.contains(PlaybackOrder.MF)?activeScripts(PlaybackOrder.MF):Collections.emptyList(),false);
     }
 
+    PlaybackResolver resolveFor(Library.Track track,String preference,String key){
+        if("script".equals(track.kind))return resolve(track,preference);
+        String provider=key!=null&&key.startsWith("native:")?PlatformBrowse.code(key.substring(7)):key;
+        if(!PlaybackOrder.LX.equals(provider)&&!PlaybackOrder.MF.equals(provider)&&(provider==null||provider.startsWith("mf:")))return null;
+        if(provider.startsWith("mf:"))provider=PlaybackOrder.MF;
+        java.util.List<org.json.JSONObject> lx=PlaybackOrder.LX.equals(provider)?activeScripts(PlaybackOrder.LX):Collections.emptyList();
+        java.util.List<org.json.JSONObject> mf=PlaybackOrder.MF.equals(provider)?activeScripts(PlaybackOrder.MF):Collections.emptyList();
+        return new PlaybackResolver(context,track,preference,Collections.singletonList(provider),storedPriority(),true,lx,mf,false);
+    }
     private void send(String key,Object val){
         String text=String.valueOf(val);
         for(BiConsumer<String,String> listener:listeners)try{listener.accept(key,text);}catch(RuntimeException ignored){}
