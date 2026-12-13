@@ -90,12 +90,13 @@ final class WebDavBackup {
             try(InputStream in=c.getInputStream()){return new Remote(LyricsLookup.readBounded(in,MAX),tag==null?"":tag);}
         }finally{c.disconnect();}
     }
-    static String put(URI uri,String username,String password,byte[] body,String expected)throws Exception{
-        if(!"missing".equals(expected)&&!strongTag(expected))throw new IOException("未确认远端版本，不能覆盖。请先预览远端备份。");
+    static String put(URI uri,String username,String password,byte[] body,String expected)throws Exception{return put(uri,username,password,body,expected,false);}
+    static String put(URI uri,String username,String password,byte[] body,String expected,boolean overwrite)throws Exception{
+        if(!overwrite&&!"missing".equals(expected)&&!strongTag(expected))throw new IOException("未确认远端版本，不能覆盖。请先预览远端备份。");
         HttpsURLConnection c=connect(uri,username,password,"PUT");
         try{
             c.setDoOutput(true);c.setFixedLengthStreamingMode(body.length);c.setRequestProperty("Content-Type","application/json");
-            if("missing".equals(expected))c.setRequestProperty("If-None-Match","*");else c.setRequestProperty("If-Match",expected);
+            if("missing".equals(expected))c.setRequestProperty("If-None-Match","*");else if(strongTag(expected))c.setRequestProperty("If-Match",expected);
             try(OutputStream out=c.getOutputStream()){out.write(body);}
             int code=c.getResponseCode();if(code==412)throw new IOException("远端备份已变化，未覆盖，请重新预览。");
             if(code==409&&"missing".equals(expected))throw new IOException("请先在服务器创建备份目录，并确保有写入权限。");

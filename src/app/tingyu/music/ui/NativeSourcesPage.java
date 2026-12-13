@@ -245,14 +245,22 @@ final class NativeSourcesPage extends NativeBackupLayout {
         LinearLayout view=column();view.setPadding(0,0,dp(6),0);view.addView(heading(title));append(view,note(value),4);row.addView(view,new LayoutParams(0,-2,1));return view;
     }
     private void dragOrder(LinearLayout box,List<String> ids,List<View> lines,java.util.function.BiConsumer<String,Integer> move){
-        if(ids.size()<2||lines.size()!=ids.size())return;int[] target={-1};
-        for(int i=0;i<lines.size();i++){final String id=ids.get(i);View line=lines.get(i);line.setTag(id);line.setOnLongClickListener(v->{if(reading)return false;return line.startDragAndDrop(ClipData.newPlainText("source-order",id),new View.DragShadowBuilder(line),id,0);});}
+        if(ids.size()<2||lines.size()!=ids.size())return;int[] target={-1};List<View> markers=new ArrayList<>();
+        for(int i=0;i<lines.size();i++){
+            final String id=ids.get(i);final View line=lines.get(i);line.setTag(id);
+            View marker=new View(activity);marker.setBackgroundColor(PRIMARY);marker.setVisibility(View.GONE);((android.view.ViewGroup)line).getOverlay().add(marker);markers.add(marker);
+            bindLongPress(line,line,id);
+        }
         box.setOnDragListener((v,event)->{if(!(event.getLocalState() instanceof String))return false;String from=(String)event.getLocalState();if(!ids.contains(from))return false;
-            switch(event.getAction()){case DragEvent.ACTION_DRAG_STARTED:return true;case DragEvent.ACTION_DRAG_LOCATION:target[0]=dragIndex(lines,event.getY());highlight(lines,target[0]);return true;case DragEvent.ACTION_DROP:int to=dragIndex(lines,event.getY());int delta=to-ids.indexOf(from);highlight(lines,-1);if(delta!=0){message("正在保存顺序…");move.accept(from,delta);}return true;case DragEvent.ACTION_DRAG_ENDED:highlight(lines,-1);return true;default:return true;}
+            switch(event.getAction()){case DragEvent.ACTION_DRAG_STARTED:return true;case DragEvent.ACTION_DRAG_LOCATION:target[0]=dragIndex(lines,event.getY());highlight(lines,markers,target[0]);return true;case DragEvent.ACTION_DROP:int to=dragIndex(lines,event.getY());int delta=to-ids.indexOf(from);highlight(lines,markers,-1);if(delta!=0){message("正在保存顺序…");move.accept(from,delta);}return true;case DragEvent.ACTION_DRAG_ENDED:highlight(lines,markers,-1);return true;default:return true;}
         });
     }
+    private void bindLongPress(View root,View shadow,String id){
+        root.setOnLongClickListener(v->{if(reading)return false;return shadow.startDragAndDrop(ClipData.newPlainText("source-order",id),new View.DragShadowBuilder(shadow),id,0);});
+        if(root instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)root;for(int i=0;i<group.getChildCount();i++)bindLongPress(group.getChildAt(i),shadow,id);}
+    }
     private int dragIndex(List<View> lines,float y){for(int i=0;i<lines.size();i++){View line=lines.get(i);if(y>=line.getTop()&&y<line.getBottom())return i;}return -1;}
-    private void highlight(List<View> lines,int at){for(int i=0;i<lines.size();i++)lines.get(i).setBackgroundColor(i==at?0xffe8efff:0);}
+    private void highlight(List<View> lines,List<View> markers,int at){for(int i=0;i<lines.size();i++){View line=lines.get(i);line.setBackgroundColor(i==at?0xffe8efff:0);View marker=markers.get(i);marker.setVisibility(i==at?View.VISIBLE:View.GONE);if(i==at){marker.layout(0,0,line.getWidth(),dp(3));}}}
     private void addOrder(LinearLayout row,String name,int at,int count,Consumer<Integer> move){
         LinearLayout actions=row();
         for(int delta:new int[]{-1,1}){

@@ -184,7 +184,8 @@ final class WebDavController {
         }
         return out;
     }
-    void backup(boolean automatic){
+    void backup(boolean automatic){backup(automatic,false);}
+    void backup(boolean automatic,boolean overwrite){
         int mask=automatic?automaticMask():manualMask();
         if(mask==0){status("请选择备份内容。");return;}
         if(automatic&&(!prefs.getBoolean("auto",false)||config().isEmpty()))return;
@@ -198,15 +199,15 @@ final class WebDavController {
                 if(automatic&&digest.equals(lastAuto)){handler.post(()->{busy=false;status("内容未改变，跳过推送。");scheduleAuto();});return;}
                 JSONObject cfg=credentials(bound);URI uri=WebDavBackup.resource(cfg.getString("uri"));String user=cfg.optString("user"),pass=cfg.optString("pass");
                 WebDavBackup.Remote remote=WebDavBackup.read(uri,user,pass);
-                String expected=remote.bytes==null?"missing":prefs.getString("etag","");
-                if(remote.bytes!=null&&!remote.etag.equals(expected))throw new IOException("远端已有不同版本，未覆盖。请先预览并恢复所需内容。");
+                String expected=remote.bytes==null?"missing":overwrite?remote.etag:prefs.getString("etag","");
+                if(remote.bytes!=null&&!overwrite&&!remote.etag.equals(expected))throw new IOException("远端已有不同版本，未覆盖。请先预览并恢复所需内容。");
                 char[] key=cfg.getString("key").toCharArray();byte[] bytes;
                 try{bytes=WebDavBackup.encrypt(bundle,key);}finally{Arrays.fill(key,'\0');}
                 if(closed||!bound.equals(config())||automatic&&!prefs.getBoolean("auto",false))throw new IOException("备份配置已变化，已停止上传。");
-                String tag=WebDavBackup.put(uri,user,pass,bytes,expected);
+                String tag=WebDavBackup.put(uri,user,pass,bytes,expected,overwrite);
                 if(tag.isEmpty()){WebDavBackup.Remote saved=WebDavBackup.read(uri,user,pass);if(Arrays.equals(bytes,saved.bytes)&&WebDavBackup.strongTag(saved.etag))tag=saved.etag;}
                 if(bound.equals(config()))prefs.edit().putString("etag",tag).apply();
-                lastAuto=digest;note=tag.isEmpty()?"本次已上传。服务器未提供版本标识，下次不会覆盖。":"加密备份已上传。";
+                lastAuto=digest;note=overwrite&&remote.bytes!=null?"已覆盖远端备份。":tag.isEmpty()?"本次已上传。服务器未提供版本标识，下次不会覆盖。":"加密备份已上传。";
             }catch(Exception error){note=safe(error,"备份失败。请检查服务器、登录信息或网络。");}
             final String result=note;handler.post(()->{busy=false;status(result);scheduleAuto();});
         });

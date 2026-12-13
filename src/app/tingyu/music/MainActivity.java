@@ -225,7 +225,7 @@ public final class MainActivity extends Activity implements NativePageHost {
     @Override public void nativeToast(String text){toast(text);}
     @Override public String nativeWebDavStatus(){return webdav==null?"{}":webdav.statusJson();}
     @Override public void nativeWebDavSave(String json){if(webdav!=null)webdav.saveInline(json);}
-    @Override public void nativeWebDavPush(){webdav.backup(false);}
+    @Override public void nativeWebDavPush(){webdav.backup(false,true);}
     @Override public void nativeWebDavPull(){if(webdav!=null)webdav.preview();}
     @Override public boolean nativeWebDavScopes(int mask,int autoMask){
         if(webdav.autoBackupEnabled()&&autoMask==0){toast("自动同步已开启，至少选择一项自动同步内容。");return false;}
@@ -1991,7 +1991,7 @@ public final class MainActivity extends Activity implements NativePageHost {
         @JavascriptInterface public void exportLocalBackup(int mask){runOnUiThread(()->webdav.exportLocal(mask,MainActivity.this::saveLocalBackup));}
         @JavascriptInterface public void webdavOptions(int mask,int autoMask,boolean enabled){runOnUiThread(()->webdav.options(mask,autoMask,enabled));}
         @JavascriptInterface public void webdavInterval(int minutes){runOnUiThread(()->webdav.interval(minutes));}
-        @JavascriptInterface public void webdavBackup(){runOnUiThread(()->webdav.backup(false));}
+        @JavascriptInterface public void webdavBackup(){runOnUiThread(()->webdav.backup(false,true));}
         @JavascriptInterface public void webdavPreview(){runOnUiThread(webdav::preview);}
         @JavascriptInterface public void webdavRestore(String token,int mask){runOnUiThread(()->webdav.restore(token,mask));}
         @JavascriptInterface public String accountState() { return accounts.state(); }
