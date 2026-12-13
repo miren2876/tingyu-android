@@ -31,7 +31,7 @@ final class NativePlayerBar extends FrameLayout {
     NativePlayerBar(Context context, Consumer<NativeHomePolicy.Route> navigate, Consumer<String> control) {
         super(context);
         setBackground(round(SURFACE,20));
-        setClipToOutline(true);strip.setColor(PRIMARY);
+        strip.setColor(PRIMARY);setLayerType(View.LAYER_TYPE_HARDWARE,null);
         setElevation(dp(6));
         setOnClickListener(v->navigate.accept(NativeHomePolicy.Route.PLAYER));
         LinearLayout row=new LinearLayout(context);
@@ -61,9 +61,10 @@ final class NativePlayerBar extends FrameLayout {
         this.position=track==null?0:position;
         this.duration=track==null?0:PlaybackProgress.duration(duration,track.duration);
         boolean present=track!=null,playing=present&&"playing".equals(status),pending=present&&"loading".equals(status);
-        title.setText(present?track.title:"还没有歌曲");
-        note.setText(!present?"打开完整播放器":pending?"正在加载…":track.artist);
-        play.setImageResource(playing?R.drawable.ic_pause:R.drawable.ic_play);
+        String nextTitle=present?track.title:"还没有歌曲",nextNote=!present?"打开完整播放器":pending?"正在加载…":track.artist;
+        if(!nextTitle.contentEquals(title.getText()))title.setText(nextTitle);
+        if(!nextNote.contentEquals(note.getText()))note.setText(nextNote);
+        int icon=playing?R.drawable.ic_pause:R.drawable.ic_play;if(play.getTag()==null||((Integer)play.getTag())!=icon){play.setTag(icon);play.setImageResource(icon);}
         play.setContentDescription(!present?"选择曲目":playing?"暂停播放":"开始播放");
         play.setEnabled(!pending);
         if(present){

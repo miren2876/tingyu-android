@@ -523,3 +523,10 @@
 - 换源面板改为平台行：来源徽标、名称、当前/解析方式说明、当前勾选、首选标记；底部保留“以后先放这个平台”开关。
 - 关联的同录音版本收进“其他版本 · N”可折叠区，点开才显示；底部继续提供合并/拆分入口。
 - 参考 `.build/mymusic-src/myMusic-main/.../SourcePickerSheet.kt` 的结构；构建 224 `.build/apk-6rVS8c`，SHA-256 `BEBF0CD04B88E09B9DE41052EBFB332A63E66A8A48C4C04049C26BE4DF62238A`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 97 轮 · 随身听卡片滑动闪烁
+
+- `NativePlayerBar` 去掉 `setClipToOutline(true)`（圆角背景仍保留），改用硬件层绘制，避免滚动时 elevation 阴影/裁剪重建造成闪一下。
+- 绑定播放状态时只有标题、副标题、播放图标变化才重设，减少滚动期间无意义重绘；进度条仍由 `dispatchDraw` 更新。
+- 构建 225 `.build/apk-XmB0FZ`，SHA-256 `5A7C9707E422ACF589A06F14844C68C4C8F17EBFCC8AC92D26B5FBA5A4092D80`；按要求只上传 GitHub，不安装。106 未变。
