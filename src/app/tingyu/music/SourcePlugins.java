@@ -208,7 +208,8 @@ final class SourcePlugins {
         }catch(Exception e){return null;}
         List<String> legacy=legacyOrder();
         List<String> groups=PlaybackOrder.activeSources(rankedSources(legacy),legacy,this::sourceOn,PlatformBrowse.code(track.kind));
-        return new PlaybackResolver(context,track,preference,groups,storedPriority(),crossSource(),
+        boolean pluginFallback=!groups.contains(PlatformBrowse.code(track.kind));
+        return new PlaybackResolver(context,track,preference,groups,storedPriority(),crossSource()||pluginFallback,
             groups.contains(PlaybackOrder.LX)?activeScripts(PlaybackOrder.LX):Collections.emptyList(),
             groups.contains(PlaybackOrder.MF)?activeScripts(PlaybackOrder.MF):Collections.emptyList(),false);
     }

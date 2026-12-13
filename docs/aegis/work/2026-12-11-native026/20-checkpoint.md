@@ -561,3 +561,9 @@
 - 去掉切源前的 ConnectivityManager 预检（活动网络短暂为空会误判，mymusic 也不做这个预检）。
 - 新增 `selectSourceCurrent`：按服务当前曲目而不是面板旧 id 重试。
 - 构建 233 `.build/apk-RZNUma`，SHA-256 `49E4A72A1D31458C00C831233B0C1BCE927C6BFE9C82D31DEE76B87692A5D020`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 102 轮 · 官方源关闭后的插件回退
+
+- `SourcePlugins.resolve` 在已启用来源里没有当前曲目原平台时（官方源被关），把 cross 视为开启，让已启用的 LX/MF 脚本参与解析；否则 `PlaybackOrder.plan` 的 MF 分支会因 `cross=false && origin 不匹配` 直接排除插件，表现就是关官方源后什么都不能播。
+- 构建 234 `.build/apk-9NNu6y`，SHA-256 `7B8AC6F27AE627D8D650EC1C62FD930D09D04DF52388843FBB02F550749DAB5F`；按要求只上传 GitHub，不安装。106 未变。
