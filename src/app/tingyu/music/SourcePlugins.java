@@ -84,6 +84,12 @@ final class SourcePlugins {
             if(!g.isEmpty())saveOrder(g+"-order",shift(scriptIds(g),key->scriptOn(key,g),id,delta));
         }catch(Exception e){fail(e,"无法调整脚本顺序。");}});
     }
+    void moveScriptAny(String id,int delta){
+        IO.execute(()->{try{
+            String g=group(mode(read(id)));
+            if(!g.isEmpty())saveOrder(g+"-order",shift(scriptIds(g),key->true,id,delta));
+        }catch(Exception e){fail(e,"无法调整脚本顺序。");}});
+    }
     private static final String LIST_ORDER="source-list-order";
     private static final String ENABLED="source-enabled-";
     private String storedPriority(){return prefs.getString("playback-priority",StreamQuality.DEFAULT_PRIORITY);}
@@ -123,6 +129,13 @@ final class SourcePlugins {
             List<String> legacy=legacyOrder();
             List<String> rows=PlaybackOrder.activeSources(rankedSources(legacy),legacy,id->true,"");
             saveOrder(LIST_ORDER,shift(rows,id->sourceOn(id)&&readyCount(id)>0,key,delta));
+        }catch(Exception e){fail(e,"无法调整来源顺序。");}});
+    }
+    void moveSourceDisabled(String key,int delta){
+        IO.execute(()->{try{
+            List<String> legacy=legacyOrder();
+            List<String> rows=PlaybackOrder.activeSources(rankedSources(legacy),legacy,id->true,"");
+            saveOrder(LIST_ORDER,shift(rows,id->!sourceOn(id),key,delta));
         }catch(Exception e){fail(e,"无法调整来源顺序。");}});
     }
     private static List<String> shift(List<String> order,java.util.function.Predicate<String> enabled,String id,int delta){

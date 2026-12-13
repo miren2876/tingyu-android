@@ -118,8 +118,8 @@ final class NativeSourcesPage extends NativeBackupLayout {
             control.setContentDescription(label+(enabled?"，已启用":"，已关闭"));
             control.setOnChange(value->sources.enableSource(id,value));
             line.addView(control,new LayoutParams(dp(44),dp(44)));
-            box.addView(line,new LayoutParams(-1,-2));if(enabled){dragIds.add(id);dragLines.add(line);}
-        }if(enabled)dragOrder(box,dragIds,dragLines,sources::moveSource);append(content,box,8);
+            box.addView(line,new LayoutParams(-1,-2));dragIds.add(id);dragLines.add(line);
+        }dragOrder(box,dragIds,dragLines,enabled?sources::moveSource:sources::moveSourceDisabled);append(content,box,8);
     }
     private void renderScripts(){
         List<JSONObject> rows=new ArrayList<>();int enabled=0;String mode=PlaybackOrder.MF.equals(group)?"musicfree":"lx";
@@ -139,8 +139,8 @@ final class NativeSourcesPage extends NativeBackupLayout {
             LinearLayout line=row();line.setPadding(0,dp(10),0,dp(10));line.setMinimumHeight(dp(72));
             sourceBadge(line,"</>",0xffdbe8ff);
             LinearLayout copy=copy(line,label,scriptMeta(script));copy.setFocusable(true);copy.setOnClickListener(v->details(id));
-            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));line.setFocusable(true);line.setOnClickListener(v->details(id));box.addView(line,new LayoutParams(-1,-2));if(on){dragIds.add(id);dragLines.add(line);}
-        }dragOrder(box,dragIds,dragLines,sources::moveScript);append(content,box,10);
+            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));line.setFocusable(true);line.setOnClickListener(v->details(id));box.addView(line,new LayoutParams(-1,-2));dragIds.add(id);dragLines.add(line);
+        }dragOrder(box,dragIds,dragLines,sources::moveScriptAny);append(content,box,10);
         append(content,note("长按脚本上下拖动排序。关闭时保留脚本与配置。"),12);
         for(int i=0;i<channels.length();i++){JSONObject row=channels.optJSONObject(i);if(row!=null&&group.equals(row.optString("id"))&&!row.optBoolean("on")){
             append(content,note("此来源组已关闭；脚本设置保留，暂不参与自动取流。"),8);break;
@@ -245,22 +245,23 @@ final class NativeSourcesPage extends NativeBackupLayout {
         LinearLayout view=column();view.setPadding(0,0,dp(6),0);view.addView(heading(title));append(view,note(value),4);row.addView(view,new LayoutParams(0,-2,1));return view;
     }
     private void dragOrder(LinearLayout box,List<String> ids,List<View> lines,java.util.function.BiConsumer<String,Integer> move){
-        if(ids.size()<2||lines.size()!=ids.size())return;int[] target={-1};List<View> markers=new ArrayList<>();
+        if(ids.size()<2||lines.size()!=ids.size())return;int[] target={-1};boolean[] after={false};List<View> markers=new ArrayList<>();
         for(int i=0;i<lines.size();i++){
             final String id=ids.get(i);final View line=lines.get(i);line.setTag(id);
             View marker=new View(activity);marker.setBackgroundColor(PRIMARY);marker.setVisibility(View.GONE);((android.view.ViewGroup)line).getOverlay().add(marker);markers.add(marker);
             bindLongPress(line,line,id);
         }
         box.setOnDragListener((v,event)->{if(!(event.getLocalState() instanceof String))return false;String from=(String)event.getLocalState();if(!ids.contains(from))return false;
-            switch(event.getAction()){case DragEvent.ACTION_DRAG_STARTED:return true;case DragEvent.ACTION_DRAG_LOCATION:target[0]=dragIndex(lines,event.getY());highlight(lines,markers,target[0]);return true;case DragEvent.ACTION_DROP:int to=dragIndex(lines,event.getY());int delta=to-ids.indexOf(from);highlight(lines,markers,-1);if(delta!=0){message("正在保存顺序…");move.accept(from,delta);}return true;case DragEvent.ACTION_DRAG_ENDED:highlight(lines,markers,-1);return true;default:return true;}
+            switch(event.getAction()){case DragEvent.ACTION_DRAG_STARTED:return true;case DragEvent.ACTION_DRAG_LOCATION:target[0]=dragIndex(lines,event.getY());after[0]=dropAfter(lines,target[0],event.getY());highlight(lines,markers,target[0],after[0]);return true;case DragEvent.ACTION_DROP:int to=dragIndex(lines,event.getY());boolean dropAfter=dropAfter(lines,to,event.getY());int fromIndex=ids.indexOf(from);int dest=fromIndex==to?to:dropAfter?(fromIndex<to?to:Math.min(lines.size()-1,to+1)):(fromIndex<to?Math.max(0,to-1):to);int delta=dest-fromIndex;highlight(lines,markers,-1,false);if(delta!=0){message("正在保存顺序…");move.accept(from,delta);}return true;case DragEvent.ACTION_DRAG_ENDED:highlight(lines,markers,-1,false);return true;default:return true;}
         });
     }
     private void bindLongPress(View root,View shadow,String id){
         root.setOnLongClickListener(v->{if(reading)return false;return shadow.startDragAndDrop(ClipData.newPlainText("source-order",id),new View.DragShadowBuilder(shadow),id,0);});
         if(root instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)root;for(int i=0;i<group.getChildCount();i++){View child=group.getChildAt(i);if(child instanceof LinearLayout)bindLongPress(child,shadow,id);}}
     }
-    private int dragIndex(List<View> lines,float y){for(int i=0;i<lines.size();i++){View line=lines.get(i);if(y>=line.getTop()&&y<line.getBottom())return i;}return -1;}
-    private void highlight(List<View> lines,List<View> markers,int at){for(int i=0;i<lines.size();i++){View line=lines.get(i);line.setBackgroundColor(i==at?0xffe8efff:0);View marker=markers.get(i);marker.setVisibility(i==at?View.VISIBLE:View.GONE);if(i==at){marker.layout(0,0,line.getWidth(),dp(3));}}}
+    private int dragIndex(List<View> lines,float y){if(lines.isEmpty())return -1;for(int i=0;i<lines.size();i++){View line=lines.get(i);if(y<line.getTop())return i;if(y<=line.getBottom())return i;}return lines.size()-1;}
+    private boolean dropAfter(List<View> lines,int at,float y){return at>=0&&at<lines.size()&&y>=lines.get(at).getTop()+lines.get(at).getHeight()/2f;}
+    private void highlight(List<View> lines,List<View> markers,int at,boolean after){for(int i=0;i<lines.size();i++){View line=lines.get(i);line.setBackgroundColor(i==at?0xffe8efff:0);View marker=markers.get(i);marker.setVisibility(i==at?View.VISIBLE:View.GONE);if(i==at){int h=dp(3),top=after?Math.max(0,line.getHeight()-h):0;marker.layout(0,top,line.getWidth(),top+h);}}}
     private void addOrder(LinearLayout row,String name,int at,int count,Consumer<Integer> move){
         LinearLayout actions=row();
         for(int delta:new int[]{-1,1}){

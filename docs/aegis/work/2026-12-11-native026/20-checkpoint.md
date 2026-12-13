@@ -502,3 +502,10 @@
 
 - 推荐搜索不再取本机曲库：MainActivity 记住首页网易云公开推荐的前 4 个歌名/歌手，搜索页通过 supplier 读取，标注“公开推荐”；没有公开推荐时才回退示例词。
 - 按用户要求不再用 adb 实测安装，只构建并上传 GitHub；221 未安装。构建 `.build/apk-GmHOTY`，SHA-256 `0536C66EC08CB2E505CA26BF977B7B9CA34BF7AF3B85ADAE28A2334BE3ABD002`。106 未变。
+
+
+## 第 94 轮 · 音源拖拽蓝线落点与关闭项排序
+
+- 拖拽目标蓝线按指针在行的上半/下半切换行顶/行底，拖到末尾时显示在最后一行底部；落点计算同步修正为 before/after 目标位置。
+- 已关闭来源也加入拖动列表，使用 `moveSourceDisabled` 只在关闭项之间移动；脚本列表全部项都加入拖动，使用 `moveScriptAny`。
+- 构建 222 `.build/apk-IbPRYD`，SHA-256 `B44F722AAB6729809B628EACAC8BD02E1EBB590B3798762DE01309F45A72F308`；按要求只上传 GitHub，不安装。106 未变。
