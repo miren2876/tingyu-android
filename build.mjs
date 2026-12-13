@@ -40,6 +40,7 @@ const candidate = join(stage, 'signed.apk');
 const java = jtool('java'), jar = jtool('jar'), align = atool('zipalign'), aapt = atool('aapt2');
 const classJar = join(stage, 'classes.jar');
 const quickJsJars = ['libs/quickjs/wrapper-java-2.4.0.jar','libs/quickjs/wrapper-android-2.4.0.jar'].map(p=>join(root,p));
+const okHttpJars = ['libs/okhttp/okhttp-3.14.9.jar','libs/okhttp/okio-1.17.2.jar'].map(p=>join(root,p));
 const quickJsLib = join(stage, 'lib');
 const audios = join(assets, 'web/demo');
 cpSync(join(root, 'web'), join(assets, 'web'), { recursive: true });
@@ -56,9 +57,9 @@ run(aapt, 'link', '-I', platform, '--manifest', join(root, 'AndroidManifest.xml'
 const src = join(root, 'src');
 const files = readdirSync(src, { recursive: true }).filter(file => file.endsWith('.java')).map(file => join(src, file));
 files.push(join(gen, 'app/tingyu/music/R.java'));
-run(jtool('javac'), '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', [platform,...quickJsJars].join(process.platform === 'win32' ? ';' : ':'), '-d', classes, ...files);
+run(jtool('javac'), '--release', '8', '-Xlint:-options', '-encoding', 'UTF-8', '-classpath', [platform,...quickJsJars,...okHttpJars].join(process.platform === 'win32' ? ';' : ':'), '-d', classes, ...files);
 const tests = make(join(stage, 'test-classes'));
-const testCp = [classes, tests, platform].join(process.platform === 'win32' ? ';' : ':');
+const testCp = [classes, tests, platform,...okHttpJars].join(process.platform === 'win32' ? ';' : ':');
 run(jtool('javac'), '-encoding', 'UTF-8', '-cp', testCp, '-d', tests, ...['PlaybackModeCheck','PlaybackFocusCheck','PlayReportingCheck','QqQrRedirectCheck','ProxyCheck','CacheFileCheck','StreamQualityCheck','PlaybackOrderCheck','QueueEditCheck','SourceVersionCheck','QishuiAudioCheck','QishuiRecommendationCheck','KugouCoverCheck','MediaUrlCheck','ResolverOrderCheck','CachePolicyCheck','CoverUrlCheck','PluginHttpCheck','NativeHomePolicyCheck','PlaybackProgressCheck','PlaylistOrderCheck','LxRuntimeCheck'].map(name=>join(root, `scripts/${name}.java`)));
 run(java, '-cp', testCp, 'app.tingyu.music.PlaybackModeCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.PlaybackFocusCheck');
@@ -87,7 +88,7 @@ if (process.argv.includes('--check-only')) {
   process.exit(0);
 }
 run(jar, 'cf', classJar, '-C', classes, '.');
-run(java, '-cp', d8, 'com.android.tools.r8.D8', '--release', '--min-api', '28', '--lib', platform, '--output', dex, classJar, ...quickJsJars);
+run(java, '-cp', d8, 'com.android.tools.r8.D8', '--release', '--min-api', '28', '--lib', platform, '--output', dex, classJar, ...quickJsJars, ...okHttpJars);
 // Windows AAPT2 can emit backslashes with -A; jar writes canonical asset names.
 mkdirSync(join(quickJsLib,'arm64-v8a'),{recursive:true});
 cpSync(join(root,'libs/quickjs/jni/arm64-v8a'),join(quickJsLib,'arm64-v8a'),{recursive:true});

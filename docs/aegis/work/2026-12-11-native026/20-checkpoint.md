@@ -684,3 +684,10 @@
 - 洛雪搜索结果曲目只允许原平台解析：`lxItem` 记录 provider，script track 的其他平台步骤跳过，避免 TrackMatcher 跨平台找到错误录音；同时把 6 个平台缩成 1 个，匹配明显更快。
 - 脚本返回 LOW/UNKNOWN（低于 128k）一律不接受；音质列表移除 32k/64k/96k/low，避免先抢到低档。
 - 构建 255 `.build/apk-nqqLBd`，SHA-256 `85A85F81F354F94E4690169E62525300E83927BF2010AC6CAA73A2671209FE29`；上传 GitHub。106 未变。
+
+
+## 第 120 轮 · 洛雪进程内 QuickJS + 偏好顺序音质
+
+- 按用户要求去掉 isolated service：SourceSandbox 的 LX 分支改为应用进程内 LxQuickEngine，按脚本 code 缓存，直接通过 PluginHttp transport 发请求，不再有 Binder/连接生命周期。
+- 去掉四档抢跑：LxQuickEngine.musicUrl 按 `LxRuntime.qualities` 的偏好顺序逐个尝试（请求的档位优先），成功才返回，低档不会因为先返回而抢占。
+- 保留原平台限制和低于 128k 过滤；构建 256 `.build/apk-q1HaaN`，SHA-256 `DE5FEED0E934CD447AC9F8D8C4C3839097A2894768F8611AEEFAFDA52618FD27`；上传 GitHub。106 未变。

@@ -44,7 +44,7 @@ final class SourceSandbox {
             main.post(()->{
                 if(active!=null||localThread!=null){done.accept(error("音源脚本正在处理上一个操作。"));return;}
                 final LxQuickEngine engine;
-                synchronized(localEngines){LxQuickEngine found=localEngines.get(code);if(found==null){found=new LxQuickEngine(context,(address,options)->LxPlaybackClient.http(address,options,approved));localEngines.put(code,found);}engine=found;}
+                synchronized(localEngines){LxQuickEngine found=localEngines.get(code);if(found==null){found=new LxQuickEngine(context,(address,options)->LxHttp.http(address,options,approved));localEngines.put(code,found);}engine=found;}
                 localTag=jobTag;localDone=done;
                 localThread=new Thread(()->{
                     JSONObject result;
