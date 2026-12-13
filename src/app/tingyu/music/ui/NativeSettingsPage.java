@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.concurrent.Executor;
 
@@ -113,12 +114,15 @@ final class NativeSettingsPage extends NativeBackupLayout {
         }),8);sheet.show();
     }
     private void diagnostics(){
-        TextView data=text(Diagnostics.shareableDump(),12,TEXT);data.setTextIsSelectable(true);
-        new MiuixSheet.Builder(activity).setTitle("诊断日志").setView(data).setNegativeButton("关闭",null).setNeutralButton("清除日志",(d,w)->{
+        TextView data=text(Diagnostics.fullDump(),12,TEXT);data.setTextIsSelectable(true);
+        ScrollView scroller=new ScrollView(activity){
+            @Override protected void onMeasure(int width,int height){super.onMeasure(width,MeasureSpec.makeMeasureSpec(dp(430),MeasureSpec.AT_MOST));}
+        };scroller.addView(data);
+        new MiuixSheet.Builder(activity).setTitle("诊断日志").setView(scroller).setNegativeButton("关闭",null).setNeutralButton("清除日志",(d,w)->{
             Diagnostics.clear();host.nativeToast("已清除本进程诊断日志。");
-        }).setPositiveButton("复制脱敏日志",(d,w)->{
+        }).setPositiveButton("复制完整日志",(d,w)->{
             ClipboardManager clipboard=activity.getSystemService(ClipboardManager.class);
-            if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("听屿诊断",data.getText()));host.nativeToast("已复制脱敏记录，未自动分享。");}
+            if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("听屿诊断",data.getText()));host.nativeToast("已复制完整日志，未自动分享。");}
         }).create().show();
     }
     private void about(){

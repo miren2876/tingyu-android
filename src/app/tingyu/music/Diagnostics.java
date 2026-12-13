@@ -34,6 +34,12 @@ final class Diagnostics {
         if(omitted>0)out.append("另有 ").append(omitted).append(" 条非公开诊断已省略。\n");return out.toString();
     }
 
+    static synchronized String fullDump(){
+        if(LINES.isEmpty())return "还没有诊断记录。";
+        StringBuilder out=new StringBuilder("听屿完整诊断日志（脚本错误、域名、播放计划；不含账号凭据）\n");
+        for(String line:LINES)out.append(line).append('\n');
+        return out.toString();
+    }
     static synchronized void clear() { LINES.clear(); }
 
     /** 打日志用的 URL：去掉查询串和 userinfo，避免把 token 带进日志。 */

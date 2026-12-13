@@ -582,3 +582,10 @@
 - 根因：`SourcePlugins.resolve` 对所有 `kind=script` 曲目都只建 `MF` 组解析器；MusicFree 正常，但洛雪脚本结果也是 script，导致 LX 曲目永远走 MF 路径。
 - 现在按脚本记录 `mode` 分流：lx 用 `LX` 组 + 该脚本记录，mf 用 `MF`；LX 搜索结果的原始平台/id/歌名/歌手/时长通过 `PlaybackResolver.lxItem` 预置成 `TrackMatcher.Match`，避免重新匹配。
 - 构建 237 `.build/apk-E1YQ2w`，SHA-256 `9E56A1EEC8AB0F2B10EE470E70B5B51D3A075D20817D8139CEFEA7A92F3347AC`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 105 轮 · 完整诊断日志
+
+- 新增 `Diagnostics.fullDump()`，设置页诊断日志改为滚动显示全部 1200 行（脚本错误、域名、播放计划），按钮改为“复制完整日志”；仍可清除。
+- 切源成功/失败写 `source-select` 日志（id/key/run）；洛雪每次 play 写 `lx-play`（plugin/provider/ok 或 fail:error）。
+- 构建 238 `.build/apk-TU5Trf`，SHA-256 `CEA26E8BAAEC023F129F50CAD0EB8B572A1A08F27E92F641B13ED9688FE4ED79`；按要求只上传 GitHub，不安装。106 未变。

@@ -141,8 +141,10 @@ final class NativePlayerActions {
                         TextView probeView=sourceChoice(body,key,label,detail,selected,pinned,true,()->{
                             if(!accepts(panel,expected))return;
                             if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,null,remember.isChecked())&&!PlaybackService.selectSourceCurrent(key,null,remember.isChecked())){
+                                Diagnostics.log("source-select","failed id="+expected.id+" key="+key+" run="+expected.run);
                                 status.setVisibility(TextView.VISIBLE);status.setText("此音源当前无法切换，请检查网络或音源设置。");return;
                             }
+                            Diagnostics.log("source-select","ok key="+key);
                             dismiss();
                         });probeViews.put(key,probeView);probeBases.put(key,detail);probeAlternates.put(key,null);
                     }
@@ -157,7 +159,7 @@ final class NativePlayerActions {
                             String detail=PlatformCatalog.name(alternate.kind)+" · 本机关联"+(alternate.duration>0?" · "+NativePlayerPage.clock(alternate.duration):"");
                             TextView probeView=sourceChoice(altBox,key,label,detail,selected,false,true,()->{
                                 if(!accepts(panel,expected))return;
-                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,alternate,remember.isChecked())&&!PlaybackService.selectSourceCurrent(key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
+                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,alternate,remember.isChecked())&&!PlaybackService.selectSourceCurrent(key,alternate,remember.isChecked())){Diagnostics.log("source-select","failed alternate key="+key+" id="+expected.id);status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
                                 dismiss();
                             });probeViews.put(key,probeView);probeBases.put(key,detail);probeAlternates.put(key,alternate);
                         }

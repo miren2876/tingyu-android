@@ -299,6 +299,7 @@ final class PlaybackResolver {
                     Candidate choice=inspectResult(step.source(),result.optJSONObject("value"),testing?null:track.id);
                     if(choice!=null&&!testing)choice=choice.withReport(PlayReporting.Track.resolved(track,PlatformBrowse.kind(platform),id,song.seconds*1000,true)).withArtwork(song.artwork).withArtwork(providerArtwork(result.optJSONObject("value")));
                     if(choice==null)error=Library.label(result.optString("error"),error,180);
+                    Diagnostics.log("lx-play","plugin="+step.plugin+" provider="+step.provider+" "+(choice==null?"fail:"+result.optString("error"):"ok"));
                     if(!offer(step,choice,done))advance(done);
                 });
             });
