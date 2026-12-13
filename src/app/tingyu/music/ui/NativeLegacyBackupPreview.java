@@ -40,9 +40,8 @@ final class NativeLegacyBackupPreview {
             final int index=i;
             LegacyPlaylistBackup.Group group=preview.groups.get(index);
             LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);
-            CheckBox box=new CheckBox(activity);box.setText(group.title+" · "+tracks.get(index).size()+" 首");box.setMinHeight(MiuixSheet.dp(activity,52));
-            box.setChecked(chosen[index]);box.setOnCheckedChangeListener((v,on)->{chosen[index]=on;update(sheet);});
-            row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
+            TextView label=new TextView(activity);label.setText(group.title+" · "+tracks.get(index).size()+" 首");label.setTextSize(14);label.setTextColor(NativeBackupLayout.TEXT);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            MiuixSwitch box=new MiuixSwitch(activity);box.setChecked(chosen[index]);box.setOnChange(on->{chosen[index]=on;update(sheet);});row.addView(box,new LinearLayout.LayoutParams(MiuixSheet.dp(activity,44),MiuixSheet.dp(activity,44)));
             if(!group.ids.isEmpty()){
                 Button select=new Button(activity);select.setText("选歌曲");MiuixSheet.styleButton(select,false);
                 select.setContentDescription("选歌曲："+group.title);select.setOnClickListener(v->{sheet.dismiss();songs(index);});row.addView(select);
