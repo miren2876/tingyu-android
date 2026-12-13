@@ -589,3 +589,10 @@
 - 新增 `Diagnostics.fullDump()`，设置页诊断日志改为滚动显示全部 1200 行（脚本错误、域名、播放计划），按钮改为“复制完整日志”；仍可清除。
 - 切源成功/失败写 `source-select` 日志（id/key/run）；洛雪每次 play 写 `lx-play`（plugin/provider/ok 或 fail:error）。
 - 构建 238 `.build/apk-TU5Trf`，SHA-256 `CEA26E8BAAEC023F129F50CAD0EB8B572A1A08F27E92F641B13ED9688FE4ED79`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 106 轮 · 洛雪隔离错误回传
+
+- 洛雪 QuickJS 在 isolated process 里，`Diagnostics` 主进程看不到；现在 `LxIsolateService` 把隔离异常的真实 message 回传，`LxPlaybackClient` 在 value 为空时优先使用回传 error，不再统一吞成“未返回结果”。
+- 这样 `lx-play` 日志会显示具体初始化/脚本/网络原因。
+- 构建 239 `.build/apk-KmJl3c`，SHA-256 `3F98B1838E35F8AC7B9995D4C7D0DDB2F14B95144BEF960DD2503473AD68D0F2`；按要求只上传 GitHub，不安装。106 未变。

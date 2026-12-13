@@ -50,7 +50,7 @@ public final class LxIsolateService extends Service {
                 JSONObject value="play".equals(op)?engine.play(code,args):"lyric".equals(op)?engine.lyric(args):engine.inspect(code);
                 result=new JSONObject().put("value",value);
             }catch(Exception | LinkageError failure){
-                result=SourceSandbox.error("洛雪脚本未在隔离环境中完成，请检查脚本或网络。");
+                String reason=failure.getMessage();result=SourceSandbox.error(reason==null||reason.trim().isEmpty()?"洛雪脚本未在隔离环境中完成，请检查脚本或网络。":reason);
             }
             ending=true;
             if(engine!=null&&!engine.finish()){

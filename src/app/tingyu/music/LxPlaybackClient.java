@@ -95,7 +95,7 @@ final class LxPlaybackClient implements ServiceConnection {
                 int kind=wire.in.readUnsignedByte();
                 if(kind==LxWire.RESULT){
                     JSONObject received=new JSONObject(wire.readText(LxWire.MESSAGE_MAX)),value=received.optJSONObject("value");
-                    JSONObject result=cleanResult(op,value);
+                    JSONObject result=value==null?SourceSandbox.error(received.optString("error","洛雪脚本未返回结果，请检查脚本或网络。")):cleanResult(op,value);
                     main.post(()->finish(result));return;
                 }
                 if(kind!=LxWire.HTTP||++requested>LxWire.MAX_REQUESTS)throw new IOException("洛雪请求超出范围。");
@@ -113,7 +113,7 @@ final class LxPlaybackClient implements ServiceConnection {
                     .put("statusMessage",response.statusMessage).put("headers",new JSONObject(response.headers));
                 wire.writeText(summary.toString(),LxWire.MESSAGE_MAX);wire.writeBytes(response.bytes,LxWire.RESPONSE_MAX);
             }
-        }catch(Exception failure){main.post(()->finish(SourceSandbox.error("洛雪隔离任务未完成，请重试。")));}
+        }catch(Exception failure){main.post(()->finish(SourceSandbox.error(PublicHttps.message(failure,"洛雪隔离任务未完成，请重试。"))));}
     }
     static JSONObject cleanResult(String op,JSONObject value)throws Exception{
         if(value==null)return SourceSandbox.error("洛雪脚本未返回结果，请检查脚本或网络。");
