@@ -36,7 +36,7 @@ final class NativeLibraryView extends LinearLayout {
     private final ImageView dockCover;
     private final TextView dockLetter;
 
-    NativeLibraryView(Context context, Consumer<Route> navigate, Consumer<String> control, Runnable useClassic,Consumer<String> openOwned,Runnable newPlaylist) {
+    NativeLibraryView(Context context, Consumer<Route> navigate, Consumer<String> control, Runnable useClassic,Consumer<String> openOwned,Runnable newPlaylist,Runnable editPlaylists) {
         super(context);
         this.navigate=navigate;this.openOwned=openOwned;
         setOrientation(VERTICAL);setFitsSystemWindows(true);setBackgroundColor(BACKGROUND);
@@ -105,7 +105,7 @@ final class NativeLibraryView extends LinearLayout {
         LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT);hp.topMargin=dp(16);hp.bottomMargin=dp(12);
         TextView listTitle=text("我的歌单",22,TEXT,true);listTitle.setAccessibilityHeading(true);
         sectionHead.addView(listTitle,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
-        sectionHead.addView(iconAction(R.drawable.ic_edit,"编辑歌单",()->navigate.accept(Route.LIBRARY)),new LinearLayout.LayoutParams(dp(36),dp(36)));
+        sectionHead.addView(iconAction(R.drawable.ic_edit,"编辑歌单",editPlaylists),new LinearLayout.LayoutParams(dp(36),dp(36)));
         LinearLayout.LayoutParams cp2=new LinearLayout.LayoutParams(dp(36),dp(36));cp2.setMarginStart(dp(4));sectionHead.addView(iconAction(R.drawable.ic_plus,"新建歌单",newPlaylist),cp2);
         main.addView(sectionHead,hp);
 

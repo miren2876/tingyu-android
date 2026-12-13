@@ -342,6 +342,21 @@ final class LibraryStateStore {
         write(app.toString(),app);return key;
     }
 
+    synchronized boolean renamePlaylist(String key,String title) throws IOException,JSONException {
+        String name=title==null?"":title.trim();
+        if(!id(key)||name.isEmpty()||name.length()>32)throw new IOException("请输入不超过 32 字的歌单名称。");
+        JSONObject app=parse(read()),row=findPlaylist(app,key);
+        if(row==null)throw new IOException("歌单已不存在，请刷新后重试。");
+        row.put("title",name);write(app.toString(),app);return true;
+    }
+    synchronized boolean deletePlaylist(String key) throws IOException,JSONException {
+        if(!id(key))throw new IOException("歌单无效。");
+        JSONObject app=parse(read());JSONArray lists=app.getJSONArray("playlists");JSONArray next=new JSONArray();
+        boolean removed=false;
+        for(int i=0;i<lists.length();i++){JSONObject row=lists.optJSONObject(i);if(row==null)continue;if(key.equals(row.optString("id"))){removed=true;continue;}next.put(row);}
+        if(!removed)throw new IOException("歌单已不存在，请刷新后重试。");
+        app.put("playlists",next);write(app.toString(),app);return true;
+    }
     synchronized void restoreHiddenTracks() throws IOException,JSONException {
         JSONObject app=parse(read());app.put("hiddenLocal",new JSONArray());write(app.toString(),app);
     }

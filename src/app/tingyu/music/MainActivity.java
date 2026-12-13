@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputFilter;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -14,6 +15,10 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -1007,9 +1012,32 @@ public final class MainActivity extends Activity implements NativePageHost {
         for(Library.Track track:tracks)if(ids.contains(track.id))staged.add(track);
         library.stage(staged);startQueue(queue,id,radio,origin,feedToken);if(open)showNativePlayer();
     }
+    private void showPlaylistManager(){
+        if(isFinishing())return;
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
+        MiuixSheet sheet=new MiuixSheet.Builder(this).setTitle("编辑歌单").setView(body).setNegativeButton("关闭",null).create();
+        try{JSONArray rows=new JSONObject(library.listJson()).optJSONArray("playlists");
+            for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),name=row.optString("title");if(id.isEmpty()||name.isEmpty())continue;
+                LinearLayout line=new LinearLayout(this);line.setOrientation(LinearLayout.HORIZONTAL);line.setGravity(android.view.Gravity.CENTER_VERTICAL);line.setMinimumHeight(MiuixSheet.dp(this,56));
+                TextView label=new TextView(this);label.setText(name);label.setTextSize(15);label.setTextColor(0xff19202b);line.addView(label,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));
+                Button rename=new Button(this);rename.setText("重命名");MiuixSheet.styleButton(rename,false);rename.setOnClickListener(v->{sheet.dismiss();renamePlaylist(id,name);});line.addView(rename,new LinearLayout.LayoutParams(MiuixSheet.dp(this,76),MiuixSheet.dp(this,40)));
+                Button remove=new Button(this);remove.setText("删除");MiuixSheet.styleButton(remove,false);remove.setTextColor(0xffa92327);remove.setOnClickListener(v->{sheet.dismiss();deletePlaylist(id,name);});line.addView(remove,new LinearLayout.LayoutParams(MiuixSheet.dp(this,64),MiuixSheet.dp(this,40)));
+                body.addView(line);
+            }}catch(Exception ignored){}
+        if(body.getChildCount()==0){TextView empty=new TextView(this);empty.setText("还没有可编辑的歌单。");empty.setTextSize(14);empty.setTextColor(0xff596575);body.addView(empty);}
+        sheet.show();
+    }
+    private void renamePlaylist(String id,String oldName){
+        EditText input=new EditText(this);input.setText(oldName);input.setSelectAllOnFocus(true);input.setSingleLine(true);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(32)});
+        MiuixSheet sheet=new MiuixSheet.Builder(this).setTitle("重命名歌单").setView(input).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
+        sheet.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{String name=input.getText().toString().trim();if(name.isEmpty()){input.setError("请输入歌单名称。");return;}sheet.dismiss();try{libraryState.renamePlaylist(id,name);showNativeLibrary();}catch(Exception e){toast(PublicHttps.message(e,"重命名失败。"));}});sheet.show();
+    }
+    private void deletePlaylist(String id,String name){
+        MiuixSheet sheet=new MiuixSheet.Builder(this).setTitle("删除歌单").setView(new TextView(this){{setText("仅删除「"+name+"」这个歌单，不删除下载的音频文件。");setTextSize(14);setTextColor(0xff19202b);setLineSpacing(MiuixSheet.dp(MainActivity.this,4),1);}}).setNegativeButton("取消",null).setPositiveButton("确认删除",(d,w)->{try{libraryState.deletePlaylist(id);showNativeLibrary();}catch(Exception e){toast(PublicHttps.message(e,"删除失败。"));}}).create();sheet.show();
+    }
     private void showNativeLibrary(){
         if(isFinishing())return;
-        NativeLibraryView screen=new NativeLibraryView(this,this::nativeNavigate,this::nativeHomeControl,this::leaveNativeHome,this::openOwnedPlaylist,()->askNewPlaylist(Collections.emptyList()));
+        NativeLibraryView screen=new NativeLibraryView(this,this::nativeNavigate,this::nativeHomeControl,this::leaveNativeHome,this::openOwnedPlaylist,()->askNewPlaylist(Collections.emptyList()),this::showPlaylistManager);
         screen.bindPlatformAccounts(platformSnapshot(),this::openNativeAccountLists);
         nativeLibrary=screen;nativeHome=null;nativeDiscover=null;
         applyUiTheme(false);NativeShell shell=ensureShell();shell.setChromeVisible(true);shell.setPage(screen,NativeHomePolicy.Route.LIBRARY);setContentView(shell);
