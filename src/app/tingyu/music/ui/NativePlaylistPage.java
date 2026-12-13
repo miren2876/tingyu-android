@@ -134,9 +134,9 @@ final class NativePlaylistPage extends LinearLayout {
         add=batchAction("加入歌单",R.drawable.ic_plus,()->action("add",chosen()));batch.addView(add,new LayoutParams(0,dp(56),1));
         like=batchAction("加入喜欢",R.drawable.ic_heart,()->action("like",chosen()));if(!"likes".equals(key))batch.addView(like,new LayoutParams(0,dp(56),1));
         boolean removable=!browsing&&!key.matches("daily|recent");
-        remove=batchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
+        remove=new BatchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,removable,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
         FrameLayout content=new FrameLayout(activity);content.addView(list,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
-        FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(16));content.addView(batch,batchParams);
+        FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(40));content.addView(batch,batchParams);
         addView(content,new LayoutParams(MATCH_PARENT,0,1));
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int n,int after){}
@@ -207,7 +207,7 @@ final class NativePlaylistPage extends LinearLayout {
     private void updateCount(){
         int n=selected.size();count.setText(selecting?"已选 "+n+" 首":query.isEmpty()?shown.size()+" 首":shown.size()+" 条结果");
         all.setEnabled(!shown.isEmpty());all.setText(n>0&&n==shown.size()?"取消全选":"全选");
-        for(View action:new View[]{add,like,remove}){action.setEnabled(n>0);action.setAlpha(n>0?1f:.42f);}
+        for(View action:new View[]{add,like,remove})if(action instanceof BatchAction)((BatchAction)action).setActionEnabled(n>0);
     }
     private List<String> chosen(){List<String> ids=new ArrayList<>();for(Library.Track track:shown)if(selected.contains(track.id))ids.add(track.id);return ids;}
     private void toggleAll(){boolean on=selected.size()!=shown.size();selected.clear();if(on)selected.addAll(PlaylistOrder.ids(shown));updateCount();adapter.notifyDataSetChanged();}
@@ -253,7 +253,7 @@ final class NativePlaylistPage extends LinearLayout {
         String dragged="";
         TrackRow(){
             super(NativePlaylistPage.this.getContext());setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),0,dp(4),0);setMinimumHeight(dp(72));
-            check=new CheckBox(getContext());check.setButtonTintList(ColorStateList.valueOf(PRIMARY));check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            check=new CheckBox(getContext());check.setButtonDrawable(R.drawable.check_circle);check.setButtonTintList(null);check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             check.setOnClickListener(v->toggle());addView(check,new LayoutParams(dp(44),dp(48)));
             FrameLayout art=new FrameLayout(getContext());art.setBackground(bg(TINT,12));art.setClipToOutline(true);
             letter=text("",16,PRIMARY,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));
@@ -290,12 +290,25 @@ final class NativePlaylistPage extends LinearLayout {
         d.setCornerRadii(new float[]{first?r:0,first?r:0,first?r:0,first?r:0,last?r:0,last?r:0,last?r:0,last?r:0});return d;
     }
     private GradientDrawable bg(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
-    private View batchAction(String label,int drawable,Runnable call){
-        LinearLayout cell=column();cell.setGravity(Gravity.CENTER);cell.setMinimumHeight(dp(56));cell.setFocusable(true);
-        ImageView icon=icon(drawable,PRIMARY);cell.addView(icon,new LayoutParams(dp(20),dp(20)));
-        TextView name=text(label,11,MUTED,false);LayoutParams np=new LayoutParams(-2,-2);np.topMargin=dp(3);cell.addView(name,np);
-        cell.setOnClickListener(v->call.run());return cell;
+    private final class BatchAction extends LinearLayout {
+        final ImageView icon;
+        final TextView label;
+        final int drawable;
+        final boolean destructive;
+        BatchAction(String text,int drawable,boolean destructive,Runnable call){
+            super(activity);setOrientation(VERTICAL);setGravity(Gravity.CENTER);setMinimumHeight(dp(56));setFocusable(true);
+            this.drawable=drawable;this.destructive=destructive;
+            icon=new ImageView(activity);icon.setImageResource(drawable);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);addView(icon,new LayoutParams(dp(22),dp(22)));
+            label=text(text,12,MUTED,false);LayoutParams np=new LayoutParams(-2,-2);np.topMargin=dp(4);addView(label,np);
+            setOnClickListener(v->call.run());setActionEnabled(false);
+        }
+        void setActionEnabled(boolean enabled){
+            setEnabled(enabled);setAlpha(1f);
+            int tint=enabled?(destructive?0xffaa2638:PRIMARY):MUTED;
+            icon.setColorFilter(tint);label.setTextColor(tint);
+        }
     }
+    private View batchAction(String label,int drawable,Runnable call){return new BatchAction(label,drawable,false,call);}
     private Button button(String name,boolean primary,Runnable call){Button b=new Button(getContext());b.setText(name);MiuixSheet.styleButton(b,primary);b.setOnClickListener(v->call.run());return b;}
     private Button small(String name,Runnable call){Button b=button(name,false,call);b.setTextSize(13);b.setBackgroundColor(ColorStateList.valueOf(BG).getDefaultColor());b.setPadding(dp(8),0,dp(8),0);return b;}
     private ImageView icon(int drawable,int tint){ImageView v=new ImageView(getContext());v.setImageResource(drawable);v.setColorFilter(tint);v.setScaleType(ImageView.ScaleType.FIT_CENTER);return v;}
