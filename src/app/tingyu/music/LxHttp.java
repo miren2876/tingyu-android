@@ -54,7 +54,7 @@ final class LxHttp {
                     if((code==307||code==308)&&"POST".equals(method))requestBody=requestBody;else{method="GET";requestBody=null;}
                     uri=next;continue;
                 }
-                byte[] bytes=response.body()==null?new byte[0]:response.body().source().readByteArray(LxWire.RESPONSE_MAX+1);
+                byte[] bytes=response.body()==null?new byte[0]:response.body().bytes();
                 if(bytes.length>LxWire.RESPONSE_MAX)throw new IOException("音源响应过大。");
                 Map<String,String> replyHeaders=new LinkedHashMap<>();
                 for(String name:response.headers().names())replyHeaders.put(name.toLowerCase(java.util.Locale.ROOT),response.header(name,""));

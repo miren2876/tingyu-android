@@ -691,3 +691,11 @@
 - 按用户要求去掉 isolated service：SourceSandbox 的 LX 分支改为应用进程内 LxQuickEngine，按脚本 code 缓存，直接通过 PluginHttp transport 发请求，不再有 Binder/连接生命周期。
 - 去掉四档抢跑：LxQuickEngine.musicUrl 按 `LxRuntime.qualities` 的偏好顺序逐个尝试（请求的档位优先），成功才返回，低档不会因为先返回而抢占。
 - 保留原平台限制和低于 128k 过滤；构建 256 `.build/apk-q1HaaN`，SHA-256 `DE5FEED0E934CD447AC9F8D8C4C3839097A2894768F8611AEEFAFDA52618FD27`；上传 GitHub。106 未变。
+
+
+## 第 121 轮 · 洛雪 OkHttp 直连
+
+- 新增 OkHttp 3.14.9 + Okio 1.17.2 依赖，构建 classpath/D8 一并打包。
+- `LxHttp` 使用共享 OkHttpClient 连接池，在应用进程内直接发脚本请求；保留 PublicHttps 域名范围、重定向校验、敏感头跨站剥离、响应上限。
+- 进程内 LxQuickEngine 的 transport 改为 LxHttp；音质按偏好顺序逐个尝试。
+- 构建 257 `.build/apk-PO9RbJ`，SHA-256 `094A1850B748A244E6998CA8364BD8BE08CEF6B1E9AC15F8335A0190F1C2A22A`；上传 GitHub。106 未变。
