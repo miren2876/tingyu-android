@@ -622,3 +622,10 @@
 - 参考 mymusic 的 Auto 模式“并发问遍候选”：PlaybackResolver 遇到洛雪步骤时，把同一脚本的全部平台步骤收成一次 race job；LxQuickEngine.raceProviders 并行跑各平台，每平台内部仍并发最多 4 个音质档，先拿到 URL 的平台获胜。
 - 结果回传 provider，PlaybackResolver 用对应 step 生成候选；日志新增 `lx-race providers=[...] ok:<平台>`。
 - 构建 243 `.build/apk-UvSeAW`，SHA-256 `A1084AE650548744A2C4AE4B387B103DE2FDB7FEB006047202EC4618BEBEF8A8`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 111 轮 · 洛雪平台并发回退
+
+- 243 的平台全并发让脚本同时收到多个 musicUrl，洛雪 preload 状态冲突，所有平台反而超时；回退到 `runScript` 顺序执行。
+- 保留每平台 4 档音质并发；单档 8s、总等待 10s，先失败的平台更快让位，避免 20s 才切下一个。
+- 构建 244 `.build/apk-0LgfCF`，SHA-256 `836C18CCC4C7721C2013A314FFE57A9B9F21149F6B970B5B065BC7199AFA2681`；按要求只上传 GitHub，不安装。106 未变。
