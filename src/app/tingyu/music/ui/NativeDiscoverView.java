@@ -43,8 +43,8 @@ final class NativeDiscoverView extends LinearLayout {
     private final ScrollView scroll;
     private final LinearLayout roam,lists;
     private final NativeQishuiModes mode;
-    private final FrameLayout coverBox;
-    private final ImageView cover;
+    private final FrameLayout deck,coverBox;
+    private final ImageView cover,nextPreview,prevPreview;
     private final TextView trackTitle,trackArtist,count,feedStatus,listStatus,roamSources,roamStatus;
     private final Button sourceButton,start,previous,next,reload,reloadLists,roamStart,roamConfigure;
     private final Map<String,Button> filters=new LinkedHashMap<>();
@@ -68,14 +68,17 @@ final class NativeDiscoverView extends LinearLayout {
         LinearLayout intro=row();intro.addView(title("随心听",22),new LayoutParams(0,-2,1));
         sourceButton=button("读取来源…",false,this::chooseDiscoverySource);intro.addView(sourceButton);append(main,intro,20);
         count=text("",12,MUTED);append(main,count,6);
+        deck=new FrameLayout(context);deck.setClipChildren(false);deck.setClipToOutline(true);
+        nextPreview=new ImageView(context);nextPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);nextPreview.setBackground(shape(0xff293c42,20));nextPreview.setClipToOutline(true);deck.addView(nextPreview,new FrameLayout.LayoutParams(-1,-1));
+        prevPreview=new ImageView(context);prevPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);prevPreview.setBackground(shape(0xff293c42,20));prevPreview.setClipToOutline(true);deck.addView(prevPreview,new FrameLayout.LayoutParams(-1,-1));
         coverBox=new FrameLayout(context);coverBox.setBackground(shape(0xff293c42,20));coverBox.setClipToOutline(true);
         cover=new ImageView(context);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);coverBox.addView(cover,new FrameLayout.LayoutParams(-1,-1));
         View shade=new View(context);shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xdd18262e,0x0018262e}));coverBox.addView(shade,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout caption=column();caption.setPadding(dp(16),dp(12),dp(16),dp(16));trackTitle=text("",24,SURFACE);trackTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));trackArtist=text("",14,SURFACE);
         for(TextView name:new TextView[]{trackTitle,trackArtist}){name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);caption.addView(name);}
-        coverBox.addView(caption,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        coverBox.addView(caption,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));deck.addView(coverBox,new FrameLayout.LayoutParams(-1,-1));
         int height=Math.min(dp(260),Math.max(dp(156),(getResources().getDisplayMetrics().widthPixels-dp(40))/2));
-        LayoutParams art=new LayoutParams(-1,height);art.topMargin=dp(12);main.addView(coverBox,art);swipe();
+        LayoutParams art=new LayoutParams(-1,height);art.topMargin=dp(12);main.addView(deck,art);swipe();
         LinearLayout controls=row();previous=button("",false,()->step(-1));symbol(previous,R.drawable.ic_prev,"上一首推荐");next=button("",false,()->step(1));symbol(next,R.drawable.ic_next,"下一首推荐");
         start=button("开始连播",true,this::playSelected);controls.addView(previous,new LayoutParams(dp(44),dp(48)));weighted(controls,start,8);LayoutParams nextSize=new LayoutParams(dp(44),dp(48));nextSize.setMarginStart(dp(8));controls.addView(next,nextSize);append(main,controls,12);
         feedStatus=text("正在读取推荐来源…",13,MUTED);feedStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);append(main,feedStatus,8);
@@ -151,37 +154,49 @@ final class NativeDiscoverView extends LinearLayout {
     private int currentIndex(){for(int i=0;i<tracks.size();i++)if(tracks.get(i).id.equals(trackId))return i;return -1;}
     private void renderDeck(){
         int index=currentIndex();boolean available=index>=0;
-        coverBox.setVisibility(available?VISIBLE:GONE);previous.setEnabled(tracks.size()>1);next.setEnabled(tracks.size()>1);start.setEnabled(available);
+        deck.setVisibility(available?VISIBLE:GONE);coverBox.setVisibility(VISIBLE);previous.setEnabled(tracks.size()>1);next.setEnabled(tracks.size()>1);start.setEnabled(available);
         sourceButton.setText(source.isEmpty()?"读取来源…":RecommendationFeed.name(source)+"  ›");
         count.setText(available?(index+1)+" / "+tracks.size()+" 首":"");count.setVisibility(available?VISIBLE:GONE);
-        if(available){Library.Track track=tracks.get(index);trackTitle.setText(track.title);trackArtist.setText(track.artist);loadCover(activity,cover,track);}
+        if(available){Library.Track track=tracks.get(index);trackTitle.setText(track.title);trackArtist.setText(track.artist);loadCover(activity,cover,track);
+            nextPreview.setVisibility(INVISIBLE);prevPreview.setVisibility(INVISIBLE);nextPreview.setTranslationX(0);prevPreview.setTranslationX(0);coverBox.setTranslationX(0);
+            if(tracks.size()>1){loadCover(activity,nextPreview,tracks.get((index+1)%tracks.size()));loadCover(activity,prevPreview,tracks.get((index-1+tracks.size())%tracks.size()));}
+        }
     }
     private void swipe(){
-        coverBox.setOnTouchListener(new OnTouchListener(){
+        deck.setOnTouchListener(new OnTouchListener(){
             float x,y;boolean horizontal;
             @Override public boolean onTouch(View view,MotionEvent event){
                 switch(event.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
-                        x=event.getX();y=event.getY();horizontal=false;coverBox.animate().cancel();coverBox.setTranslationX(0);break;
+                        x=event.getX();y=event.getY();horizontal=false;coverBox.animate().cancel();nextPreview.animate().cancel();prevPreview.animate().cancel();coverBox.setTranslationX(0);nextPreview.setVisibility(INVISIBLE);prevPreview.setVisibility(INVISIBLE);break;
                     case MotionEvent.ACTION_MOVE:{
                         float dx=event.getX()-x,dy=event.getY()-y;
                         if(!horizontal&&Math.abs(dx)>dp(10)&&Math.abs(dx)>Math.abs(dy)*1.3f){
                             horizontal=true;view.getParent().requestDisallowInterceptTouchEvent(true);
                         }
-                        if(horizontal)coverBox.setTranslationX(dx);
+                        if(horizontal){
+                            int width=deck.getWidth();
+                            if(dx<0){nextPreview.setVisibility(VISIBLE);prevPreview.setVisibility(INVISIBLE);nextPreview.setTranslationX(width+dx);}
+                            else{prevPreview.setVisibility(VISIBLE);nextPreview.setVisibility(INVISIBLE);prevPreview.setTranslationX(-width+dx);}
+                            coverBox.setTranslationX(dx);
+                        }
                         break;
                     }
                     case MotionEvent.ACTION_UP:{
                         float dx=event.getX()-x;view.getParent().requestDisallowInterceptTouchEvent(false);
-                        boolean commit=horizontal&&Math.abs(dx)>=Math.min(dp(82),view.getWidth()*.24f);
+                        int width=deck.getWidth();boolean commit=horizontal&&Math.abs(dx)>=Math.min(dp(82),width*.24f);
+                        View preview=dx<0?nextPreview:prevPreview;float off=dx<0?width:-width;
                         if(commit){
-                            float target=dx<0?-view.getWidth()*.18f:view.getWidth()*.18f;
-                            coverBox.animate().translationX(target).setDuration(110).withEndAction(()->{step(dx<0?1:-1);coverBox.setTranslationX(0);}).start();
-                        }else coverBox.animate().translationX(0).setDuration(140).start();
+                            coverBox.animate().translationX(dx<0?-width:width).setDuration(190).start();
+                            preview.animate().translationX(0).setDuration(190).withEndAction(()->{step(dx<0?1:-1);coverBox.setTranslationX(0);nextPreview.setTranslationX(0);prevPreview.setTranslationX(0);nextPreview.setVisibility(INVISIBLE);prevPreview.setVisibility(INVISIBLE);}).start();
+                        }else{
+                            coverBox.animate().translationX(0).setDuration(180).start();
+                            preview.animate().translationX(off).setDuration(180).withEndAction(()->{preview.setVisibility(INVISIBLE);preview.setTranslationX(0);}).start();
+                        }
                         break;
                     }
                     case MotionEvent.ACTION_CANCEL:
-                        view.getParent().requestDisallowInterceptTouchEvent(false);coverBox.animate().translationX(0).setDuration(140).start();break;
+                        view.getParent().requestDisallowInterceptTouchEvent(false);coverBox.animate().translationX(0).setDuration(180).start();nextPreview.setVisibility(INVISIBLE);prevPreview.setVisibility(INVISIBLE);break;
                     default:break;
                 }
                 return true;
