@@ -18,10 +18,10 @@ final class SourceAvailability {
         Library.Track track=alternate!=null?alternate:target;
         try{
             String kind=PlatformBrowse.kind(provider);
-            if(kind.isEmpty())return State.UNAVAILABLE;
+            if(kind.isEmpty())return State.UNKNOWN;
             if(!kind.equals(track.kind)){
                 TrackMatcher.Match match=TrackMatcher.knownOnly(kind)?TrackMatcher.known(kind,target,SourcePlugins.get(context).knownTracks(kind)):TrackMatcher.find(kind,target);
-                if(match==null)return State.UNAVAILABLE;
+                if(match==null)return State.UNKNOWN;
                 track=Library.networkTrack(kind,match.id,match.title,match.artist,match.seconds*1000);
             }
             String session=PlatformAccounts.availableSession(context,kind);

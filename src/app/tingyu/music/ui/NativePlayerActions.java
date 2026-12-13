@@ -243,6 +243,11 @@ final class NativePlayerActions {
                 for(Library.Track item:pool.values())if(!attached.contains(item.id)&&TrackSourceGroups.sameRecording(target,item)){
                     matching.add(item);if(matching.size()==20)break;
                 }
+                if(matching.isEmpty())for(String provider:new String[]{"wy","tx","kg","kw","mg","qs"})try{
+                    PlatformBrowse.Page page=PlatformBrowse.songPage(provider,target.title+" "+target.artist,1,12);
+                    for(PlatformBrowse.Hit hit:page.hits){Library.Track item=hit.track;if(item==null||attached.contains(item.id)||!TrackSourceGroups.sameRecording(target,item))continue;if(pool.putIfAbsent(item.id,item)==null)matching.add(item);if(matching.size()>=20)break;}
+                    if(matching.size()>=20)break;
+                }catch(Exception ignored){}
                 ui(()->{
                     if(!accepts(panel,expected))return;
                     status.setText(matching.isEmpty()?"没有已核对的其他来源。请先搜索到另一平台的同一录音。":"请选择要关联的版本。仅同名、不同录音不会合并。");

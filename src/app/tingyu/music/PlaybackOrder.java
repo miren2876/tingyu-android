@@ -81,9 +81,14 @@ final class PlaybackOrder {
     }
     static List<Step> prefer(List<Step> original,String choice){
         List<Step> first=new ArrayList<>(),rest=new ArrayList<>();
-        for(Step step:original)(step.offered()&&step.choice().equals(choice)?first:rest).add(step);
+        for(Step step:original)(step.offered()&&sameChoice(step.choice(),choice)?first:rest).add(step);
         if(first.isEmpty())return original;
         first.addAll(rest);return first;
+    }
+    static boolean sameChoice(String left,String right){
+        if(left==null||right==null)return false;
+        if(left.equals(right))return true;
+        return left.startsWith(right+":")||right.startsWith(left+":");
     }
     static List<Step> plan(String mode,String origin,boolean cross,List<String> groups,String legacy,
             Map<String,Map<String,List<String>>> lx,Map<String,String> mf){
