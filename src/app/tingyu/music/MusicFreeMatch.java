@@ -19,18 +19,24 @@ final class MusicFreeMatch {
         }
     }
     static String quality(StreamQuality tier){
-        switch(tier){case FLAC:return "super";case HIGH:case MEDIUM:return "high";case STANDARD:return "standard";case LOW:return "low";default:return "";}
+        switch(tier){case FLAC:return "super";case HIGH:case AAC256:case MEDIUM:return "high";case STANDARD:return "standard";case LOW:return "low";default:return "standard";}
     }
-    static JSONObject best(String title,String artist,int seconds,JSONArray rows){
+    static JSONObject best(String title,String artist,int seconds,JSONArray rows,boolean fuzzy){
         JSONObject best=null;int top=-1;boolean ambiguous=false;
         for(int i=0;rows!=null&&i<Math.min(25,rows.length());i++){
-            JSONObject row=rows.optJSONObject(i);if(row==null||row.toString().length()>8500||row.optString("id").trim().isEmpty())continue;
+            JSONObject row=rows.optJSONObject(i);if(row==null||row.optString("id").trim().isEmpty())continue;
             String credited=TrackCredits.names(row,"artists","ar","artist","singers","singer");
             int duration=(int)Math.min(86400,Math.max(0,row.optDouble("duration",0)));
             int score=TrackMatcher.score(title,artist,seconds,row.optString("title",row.optString("name")),credited,duration);
             if(score>top){best=row;top=score;ambiguous=false;}
             else if(score>=0&&score==top&&best!=null&&!best.optString("id").equals(row.optString("id")))ambiguous=true;
         }
-        return ambiguous?null:best;
+        if(fuzzy&&best==null){
+            for(int i=0;rows!=null&&i<Math.min(25,rows.length());i++){
+                JSONObject row=rows.optJSONObject(i);
+                if(row!=null&&!row.optString("id").trim().isEmpty())return row;
+            }
+        }
+        return ambiguous&&!fuzzy?null:best;
     }
 }

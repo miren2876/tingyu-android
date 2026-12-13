@@ -6,10 +6,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
 import android.text.InputType;
-import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -24,17 +21,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** Account credentials stay outside the UI JavaScript bridge and are sent only to their first-party host. */
@@ -45,17 +38,19 @@ final class PlatformAccounts {
     private final SharedPreferences prefs;
     private final BiConsumer<String,String> event;
     private final Map<String,JSONObject> verified=new LinkedHashMap<>();
+    private final java.util.Set<String> rejected=new java.util.HashSet<>();
     private volatile boolean closed;
     private Dialog nativeDialog;
     PlatformAccounts(Activity activity,BiConsumer<String,String> event){
         this.activity=activity;this.event=event;prefs=activity.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE);
     }
-    void close(){closed=true;if(nativeDialog!=null)nativeDialog.dismiss();}
+    void close(){closed=true;dismissLogin();}
+    void dismissLogin(){Dialog dialog=nativeDialog;nativeDialog=null;if(dialog!=null)dialog.dismiss();}
     private void send(String key,Object data){if(!closed)event.accept(key,String.valueOf(data));}
     private static String empty(String s){return s==null?"":s;}
     static String filterSession(String platform,String value)throws IOException{
         if(!PlatformCatalog.accountPlatform(platform)||value==null||value.length()>16000||value.indexOf('\r')>=0||value.indexOf('\n')>=0)throw new IOException("不是有效的平台会话格式。");
-        String allow=PlatformCatalog.WY.equals(platform)?"MUSIC_U|__csrf|NMTID":PlatformCatalog.QQ.equals(platform)?"uin|qqmusic_uin|qm_keyst|qqmusic_key|tmeLoginType":"sessionid|sessionid_ss|sid_tt|sid_guard|uid_tt|uid_tt_ss|passport_csrf_token|passport_csrf_token_default|ttwid|odin_tt|ssid_ucp_v1|session_tlb_tag";
+        String allow=PlatformCatalog.WY.equals(platform)?"MUSIC_U|__csrf|NMTID":PlatformCatalog.QQ.equals(platform)?"uin|p_uin|qqmusic_uin|wxuin|musicid|qm_str_musicid|euin|qm_keyst|qqmusic_key|musickey|music_key|login_type|tmeLoginType":"sessionid|sessionid_ss|sid_tt|sid_guard|uid_tt|uid_tt_ss|passport_csrf_token|passport_csrf_token_default|ttwid|odin_tt|ssid_ucp_v1|session_tlb_tag";
         Map<String,String> kept=new LinkedHashMap<>();
         for(String pair:value.trim().replaceFirst("(?i)^Cookie:\\s*","").split(";")){
             int eq=pair.indexOf('=');if(eq<1)continue;
@@ -71,27 +66,43 @@ final class PlatformAccounts {
         if(PlatformCatalog.QQ.equals(platform)?!QqMusic.hasSession(filtered):!present)throw new IOException("没有找到此平台的已登录会话。请先在平台登录。");
         return filtered;
     }
-    private static SecretKey key(boolean create)throws Exception{
-        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
-        java.security.Key existing=store.getKey(ALIAS,null);
-        if(existing instanceof SecretKey)return (SecretKey)existing;
-        if(!create)throw new IOException("无法读取本机会话密钥。");
-        KeyGenerator maker=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-        maker.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
-        return maker.generateKey();
-    }
     private void store(String platform,String cookie)throws Exception{
-        Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");aes.init(Cipher.ENCRYPT_MODE,key(true));
-        aes.updateAAD(platform.getBytes(StandardCharsets.UTF_8));
-        String record=Base64.encodeToString(aes.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(aes.doFinal(cookie.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
-        if(!prefs.edit().putString(platform,record).commit())throw new IOException("保存平台会话失败。");
+        String record=LocalSecretBox.seal(ALIAS,platform,cookie);
+        SharedPreferences.Editor change=prefs.edit().putString(platform,record);
+        if(PlatformCatalog.QQ.equals(platform)||QQ_MOBILE.equals(platform))change.putString(QQ_ACTIVE,platform);
+        if(!change.commit())throw new IOException("保存平台会话失败。");
+        if(PlatformCatalog.QS.equals(platform))PlaybackService.discardQishuiPlayed();
     }
-    private static final String QQ_MOBILE="qq:mobile";
-    private static String storageKey(SharedPreferences prefs,String platform){
-        return PlatformCatalog.QQ.equals(platform)&&prefs.contains(QQ_MOBILE)?QQ_MOBILE:platform;
+    private static final String QQ_MOBILE="qq:mobile", QQ_ACTIVE="qq:active-session";
+    static String storageKey(SharedPreferences prefs,String platform){
+        if(!PlatformCatalog.QQ.equals(platform))return platform;
+        String selected=prefs.getString(QQ_ACTIVE,"");
+        if((PlatformCatalog.QQ.equals(selected)||QQ_MOBILE.equals(selected))&&prefs.contains(selected))return selected;
+        return prefs.contains(QQ_MOBILE)?QQ_MOBILE:platform;
     }
     private String session(String platform)throws Exception{return decodeSession(prefs,storageKey(prefs,platform));}
+    JSONObject backupAccounts()throws Exception{
+        JSONObject result=new JSONObject();
+        for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS}){
+            String key=storageKey(prefs,platform);if(!prefs.contains(key))continue;
+            result.put(platform,new JSONObject().put("scope",key).put("session",filterSession(platform,session(platform))));
+        }
+        return result;
+    }
+    int restoreBackupAccounts(JSONObject accounts){
+        int restored=0;
+        for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS}){
+            if(closed||prefs.contains(storageKey(prefs,platform)))continue;
+            JSONObject row=accounts.optJSONObject(platform);if(row==null)continue;
+            try{
+                String key=PlatformCatalog.QQ.equals(platform)&&QQ_MOBILE.equals(row.optString("scope"))?QQ_MOBILE:platform;
+                String value=filterSession(platform,row.optString("session"));JSONObject profile=validate(platform,value);
+                if(closed||prefs.contains(storageKey(prefs,platform)))continue;
+                store(key,value);verifiedNow(platform,profile);restored++;
+            }catch(Exception ignored){}
+        }
+        return restored;
+    }
     static String availableSession(Context context,String platform){
         SharedPreferences prefs=context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE);
         try{return decodeSession(prefs,storageKey(prefs,platform));}catch(Exception e){return "";}
@@ -106,25 +117,38 @@ final class PlatformAccounts {
         if(!PlatformCatalog.accountPlatform(platform)&&!QQ_MOBILE.equals(platform))throw new IOException("无效平台。");
         String encrypted=prefs.getString(platform,"");
         if(encrypted.isEmpty())throw new SessionGone("请先验证这个平台的账号。");
-        String[] parts=encrypted.split(":",2);
-        if(parts.length!=2)throw new SessionGone("本机会话不可读。");
-        Cipher aes=Cipher.getInstance("AES/GCM/NoPadding");
-        aes.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
-        aes.updateAAD(platform.getBytes(StandardCharsets.UTF_8));
-        return new String(aes.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
+        if(!encrypted.contains(":"))throw new SessionGone("本机会话不可读。");
+        return LocalSecretBox.open(ALIAS,platform,encrypted);
     }
     private static final String[] PLATFORMS={PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS};
     private boolean restored;
+    static String accountKey(String platform,JSONObject profile){
+        String id=profile==null?"":profile.optString("id");
+        return id.isEmpty()?"":java.util.UUID.nameUUIDFromBytes((platform+":"+id).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+    AccountPlaylists.Scope playlistScope(String platform){
+        if(closed||!PlatformCatalog.accountPlatform(platform))return null;
+        synchronized(verified){
+            String key=storageKey(prefs,platform),binding=prefs.getString(key,"");
+            if(binding.isEmpty())return null;
+            try{return new AccountPlaylists.Scope(platform,accountKey(platform,verified.get(platform)),key,
+                SourcePlugins.digest(binding.getBytes(StandardCharsets.UTF_8)));}catch(Exception unavailable){return null;}
+        }
+    }
+    boolean current(AccountPlaylists.Scope scope){return scope!=null&&scope.same(playlistScope(scope.platform));}
     String state(){
         JSONObject result=new JSONObject();
         for(String platform:PLATFORMS)try{
-            JSONObject active;synchronized(verified){active=verified.get(platform);}
+            JSONObject active;boolean refused;
+            synchronized(verified){active=verified.get(platform);refused=rejected.contains(platform);}
             String key=storageKey(prefs,platform);
-            JSONObject row=new JSONObject().put("stored",prefs.contains(key)).put("connected",active!=null)
+            boolean stored=prefs.contains(key);
+            JSONObject row=new JSONObject().put("stored",stored).put("connected",active!=null)
+                .put("needsLogin",stored&&active==null&&refused)
                 .put("audience",QQ_MOBILE.equals(key)?"mobile":PlatformCatalog.QQ.equals(platform)?"web":PlatformCatalog.QS.equals(platform)?"desktop":"netease");
             if(active!=null){
                 row.put("nickname",active.optString("nickname"));
-                if(PlatformCatalog.QQ.equals(platform))row.put("accountKey",java.util.UUID.nameUUIDFromBytes((platform+":"+active.optString("id")).getBytes(StandardCharsets.UTF_8)).toString());
+                row.put("accountKey",accountKey(platform,active));
             }
             result.put(platform,row);
         }catch(Exception ignored){}
@@ -135,16 +159,17 @@ final class PlatformAccounts {
             if(closed||restored)return;
             restored=true;
             for(String platform:PLATFORMS)if(prefs.contains(storageKey(prefs,platform)))try{verifiedNow(platform,validate(platform,session(platform)));}
-            catch(Exception e){if(sessionGone(e))invalidate(platform);}
+            catch(Exception e){if(sessionGone(e))invalidate(platform,true);}
         });
     }
     /**
      * 汽水核验：同一个会话在 /luna/pc/* 上是否被接受取决于客户端标识与请求方式，
      * 一次把组合试完（UA × GET/POST），取第一个真的返回 my_info 的，其余记进日志。
      */
-    private JSONObject validateQishui(String value)throws Exception{
+    private static JSONObject validateQishui(String value)throws Exception{
         String route="/luna/pc/me?aid=386088";
         String[] agents={"LunaPC/3.0.0(290101097)","Luna/19.1.0 Android",null};
+        Exception unavailable=null;
         for(String agent:agents){
             for(int verb=0;verb<2;verb++){
                 String label=(verb==0?"get":"post")+" ua="+(agent==null?"default":agent.split("[/(]")[0]);
@@ -157,13 +182,15 @@ final class PlatformAccounts {
                     Diagnostics.log("qishui-login","me "+label+" status="+reply.optString("status_code")+" profile="+(profile!=null));
                     if(profile!=null)return profileOf(profile);
                 }catch(Exception e){
+                    if(!sessionGone(e))unavailable=e;
                     Diagnostics.log("qishui-login","me "+label+" fail "+PublicHttps.message(e,""));
                 }
             }
         }
+        if(unavailable!=null)throw unavailable;
         throw new SessionGone("平台未确认登录，会话可能已失效。");
     }
-    private JSONObject profileOf(JSONObject profile)throws Exception{
+    private static JSONObject profileOf(JSONObject profile)throws Exception{
         String id=profile.optString("uid",profile.optString("id"));
         if(!PlatformCatalog.songId(id))throw new SessionGone("平台未确认登录，会话可能已失效。");
         return new JSONObject().put("id",id)
@@ -180,8 +207,14 @@ final class PlatformAccounts {
         if(!PlatformCatalog.songId(id))throw new SessionGone("平台未确认登录，会话可能已失效。");
         return new JSONObject().put("id",id).put("nickname",Library.label(profile.optString("nickname"),PlatformCatalog.name(platform)+"用户",50));
     }
-    private void verifiedNow(String platform,JSONObject profile){synchronized(verified){verified.put(platform,profile);}send("account-state",state());}
-    private void invalidate(String platform){synchronized(verified){verified.remove(platform);}send("account-state",state());}
+    private void verifiedNow(String platform,JSONObject profile){
+        synchronized(verified){verified.put(platform,profile);rejected.remove(platform);}
+        send("account-state",state());
+    }
+    private void invalidate(String platform,boolean refused){
+        synchronized(verified){verified.remove(platform);if(refused)rejected.add(platform);else rejected.remove(platform);}
+        send("account-state",state());
+    }
     void refresh(String platform){
         if(!PlatformCatalog.accountPlatform(platform))return;
         IO.execute(()->{
@@ -190,25 +223,32 @@ final class PlatformAccounts {
             catch(Exception e){
                 // Losing the network must not look like losing the account.
                 if(sessionGone(e)){
-                    invalidate(platform);
+                    invalidate(platform,true);
                     send("account-error","未能验证 "+PlatformCatalog.name(platform)+" 的登录。会话可能已失效，请重新关联账号。");
                 }else send("account-error","网络不可用，已保留上次的登录状态（"+PlatformCatalog.name(platform)+"）。");
             }
         });
     }
-    void disconnect(String platform){
-        if(!PlatformCatalog.accountPlatform(platform))return;
-        IO.execute(()->{SharedPreferences.Editor change=prefs.edit().remove(platform);if(PlatformCatalog.QQ.equals(platform))change.remove(QQ_MOBILE);
-            if(change.commit()){invalidate(platform);send("account-notice","已断开听屿与该账号的关联。");}
+    void disconnect(String platform){disconnect(playlistScope(platform));}
+    void disconnect(AccountPlaylists.Scope scope){
+        if(scope==null)return;String platform=scope.platform;
+        IO.execute(()->{
+            if(!current(scope)){send("account-error","账号状态已变化，请重新确认。");return;}
+            SharedPreferences.Editor change=prefs.edit().remove(platform);if(PlatformCatalog.QQ.equals(platform))change.remove(QQ_MOBILE).remove(QQ_ACTIVE);
+            if(change.commit()){
+                if(PlatformCatalog.QS.equals(platform))PlaybackService.discardQishuiPlayed();
+                invalidate(platform,false);send("account-notice","已断开听屿与该账号的关联。");
+            }
             else send("account-error","无法保存断开状态。");});
     }
-    private void associate(String platform,String raw,Runnable success){associateResult(platform,raw,ok->{if(ok)success.run();});}
     private void associateResult(String platform,String raw,java.util.function.Consumer<Boolean> done){associateResult(platform,platform,raw,()->true,done);}
     private void associateResult(String platform,String key,String raw,java.util.function.BooleanSupplier active,java.util.function.Consumer<Boolean> done){
         IO.execute(()->{
             if(closed||!active.getAsBoolean())return;
             try{
-                String value=filterSession(platform,raw);JSONObject profile=validate(platform,value);
+                String value=filterSession(platform,raw);
+                if(PlatformCatalog.QQ.equals(key))value=QqMusic.webSession(value);
+                JSONObject profile=validate(platform,value);
                 if(closed||!active.getAsBoolean())return;
                 store(key,value);verifiedNow(platform,profile);
                 activity.runOnUiThread(()->{if(!closed){done.accept(true);Toast.makeText(activity,"平台已确认登录",Toast.LENGTH_SHORT).show();}});
@@ -222,10 +262,27 @@ final class PlatformAccounts {
             }
         });
     }
+    boolean beginNativeQr(String platform){
+        if(!AccountAuthorizationPolicy.nativeQr(platform)||!canOpenLogin())return false;
+        try{
+            nativeDialog=NeteaseLogin.show(activity,(value,active,done)->associateResult(platform,platform,value,active,done),null);
+            return true;
+        }catch(RuntimeException unavailable){return false;}
+    }
+    boolean beginQqQr(boolean wechat){
+        if(!canOpenLogin())return false;
+        try{nativeDialog=QqLogin.show(activity,wechat,(value,active,done)->associateResult(PlatformCatalog.QQ,PlatformCatalog.QQ,value,active,done));return true;}
+        catch(RuntimeException unavailable){return false;}
+    }
+    boolean beginQishuiQr(){
+        if(!canOpenLogin())return false;
+        try{nativeDialog=QishuiLogin.show(activity,(cookie,done)->associateResult(PlatformCatalog.QS,cookie,done),()->importLocal(PlatformCatalog.QS));return true;}
+        catch(RuntimeException unavailable){return false;}
+    }
     void begin(String platform,boolean website){
         if(!PlatformCatalog.accountPlatform(platform))return;
         activity.runOnUiThread(()->{
-            if(closed||activity.isFinishing()||nativeDialog!=null&&nativeDialog.isShowing())return;
+            if(!canOpenLogin())return;
             if(PlatformCatalog.QS.equals(platform)){
                 // 网页登录：在 WebView 里走一遍官方网页（含验证），再从 cookie jar 取会话。
                 if(website){openWebsite(platform);return;}
@@ -237,27 +294,47 @@ final class PlatformAccounts {
                 return;
             }
             if(!website){importLocal(platform);return;}
-            BiConsumer<String,java.util.function.Consumer<Boolean>> confirm=(cookie,done)->associateResult(platform,cookie,done);
-            nativeDialog=NeteaseLogin.show(activity,confirm,()->openWebsite(platform));
+            nativeDialog=NeteaseLogin.show(activity,(value,active,done)->associateResult(platform,platform,value,active,done),()->openWebsite(platform));
         });
     }
+    void cookie(String platform){
+        if(!PlatformCatalog.accountPlatform(platform))return;
+        activity.runOnUiThread(()->{if(canOpenLogin())importLocal(platform);});
+    }
+    void qqQr(boolean wechat){
+        activity.runOnUiThread(()->{
+            if(canOpenLogin())nativeDialog=QqLogin.show(activity,wechat,
+                (value,active,done)->associateResult(PlatformCatalog.QQ,PlatformCatalog.QQ,value,active,done));
+        });
+    }
+    private boolean canOpenLogin(){return !closed&&!activity.isFinishing()&&!activity.isDestroyed()&&(nativeDialog==null||!nativeDialog.isShowing());}
     private void importLocal(String platform){
         EditText field=new EditText(activity);field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        field.setSingleLine(true);field.setHint("仅在此处粘贴自己的平台会话");field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setSingleLine(true);field.setHint("粘贴本人账号的 Cookie");field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         LinearLayout body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);int padding=(int)(18*activity.getResources().getDisplayMetrics().density);body.setPadding(padding,0,padding,0);
-        TextView desc=new TextView(activity);desc.setText("在你自己的浏览器里登录该平台后复制会话，粘到下面。会话只在本机加密保存，只发给对应平台核验，不经其他服务器；不要发给别人。");
+        TextView desc=new TextView(activity);desc.setText("粘贴本人账号已有的登录 Cookie。听屿只向对应平台核验，成功后在本机加密保存，不交给音源脚本。请勿把 Cookie 发给他人。");
         Button paste=new Button(activity);paste.setText("从剪贴板粘贴");
         paste.setOnClickListener(v->{
             android.content.ClipboardManager clips=(android.content.ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
             CharSequence text=clips!=null&&clips.hasPrimaryClip()&&clips.getPrimaryClip()!=null&&clips.getPrimaryClip().getItemCount()>0?clips.getPrimaryClip().getItemAt(0).coerceToText(activity):null;
-            if(text==null||text.length()==0)Toast.makeText(activity,"剪贴板里没有可粘贴的会话。",Toast.LENGTH_SHORT).show();
+            if(text==null||text.length()==0)Toast.makeText(activity,"剪贴板里没有可粘贴的 Cookie。",Toast.LENGTH_SHORT).show();
             else field.setText(text.toString());
         });
         body.addView(desc);body.addView(paste);body.addView(field);
-        AlertDialog box=new AlertDialog.Builder(activity).setTitle("关联 "+PlatformCatalog.name(platform)).setView(body).setNegativeButton("取消",null).setPositiveButton("验证并关联",null).create();
+        MiuixSheet box=new MiuixSheet.Builder(activity).setTitle(PlatformCatalog.name(platform)+" · Cookie 登录").setView(body).setNegativeButton("取消",null).setPositiveButton("验证并登录",null).create();
         nativeDialog=box;box.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);box.show();
-        box.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String raw=field.getText().toString();field.setText("");associate(platform,raw,box::dismiss);});
-        box.setOnDismissListener(d->{field.setText("");nativeDialog=null;});
+        java.util.concurrent.atomic.AtomicBoolean active=new java.util.concurrent.atomic.AtomicBoolean(true);
+        box.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            final String value;
+            try{value=filterSession(platform,field.getText().toString());}
+            catch(IOException invalid){Toast.makeText(activity,"Cookie 格式不正确，或缺少该平台的登录字段。",Toast.LENGTH_LONG).show();return;}
+            field.setText("");v.setEnabled(false);
+            associateResult(platform,platform,value,active::get,ok->{
+                if(!active.get())return;
+                if(ok)box.dismiss();else v.setEnabled(true);
+            });
+        });
+        box.setOnDismissListener(d->{active.set(false);field.setText("");if(nativeDialog==box)nativeDialog=null;});
     }
     static boolean loginHost(String platform,String host){
         if(host==null)return false;
@@ -270,8 +347,15 @@ final class PlatformAccounts {
         boolean qs=PlatformCatalog.QS.equals(platform);
         String address=qq?QqMusic.LOGIN:qs?"https://music.douyin.com/":PlatformCatalog.WY_SITE+"/login";
         Dialog box=new Dialog(activity,android.R.style.Theme_Material_Light_NoActionBar);nativeDialog=box;
-        LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(Color.WHITE);
-        LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证登录");bar.addView(close);bar.addView(verify);layout.addView(bar);
+        LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);layout.setBackgroundColor(0xfff2f3f5);
+        int space=MiuixSheet.dp(activity,16);
+        LinearLayout header=new LinearLayout(activity);header.setOrientation(LinearLayout.VERTICAL);header.setPadding(space,space,space,space);
+        TextView title=new TextView(activity);title.setText(PlatformCatalog.name(platform)+" · 网页登录");title.setTextSize(22);title.setTextColor(0xff171b22);
+        title.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);title.setAccessibilityHeading(true);header.addView(title);
+        LinearLayout bar=new LinearLayout(activity);Button close=new Button(activity),verify=new Button(activity);close.setText("返回");verify.setText("验证登录");
+        MiuixSheet.styleButton(close,false);MiuixSheet.styleButton(verify,true);
+        bar.addView(close,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams primary=new LinearLayout.LayoutParams(0,-2,1);primary.setMarginStart(MiuixSheet.dp(activity,8));bar.addView(verify,primary);
+        LinearLayout.LayoutParams barRow=new LinearLayout.LayoutParams(-1,-2);barRow.topMargin=MiuixSheet.dp(activity,12);header.addView(bar,barRow);layout.addView(header);
         WebView login=new WebView(activity);WebSettings s=login.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setSupportMultipleWindows(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         if(qq){s.setUserAgentString(QqMusic.BROWSER_UA);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setSupportZoom(true);s.setBuiltInZoomControls(true);}
         else if(qs){
@@ -325,67 +409,207 @@ final class PlatformAccounts {
     /** /luna/pc/* 只认 PC 客户端标识；用浏览器 UA 会被当成非客户端。 */
     private static final String QS_PC_UA="LunaPC/3.3.0(359450208)";
     /** myMusic 的 pcAppParams：设备身份要跨请求稳定，否则服务端把每次请求都当成新设备。 */
-    private String qsPcQuery(){
-        String dev=activity.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE).getString("device","");
-        if(dev.isEmpty()||!dev.matches("[0-9]{10,20}"))dev="7398712345678901";
+    private String qsPcQuery(){return qsPcQuery(activity);}
+    private static String qsPcQuery(Context context){
+        String saved=QishuiLogin.devicePreferences(context).getString("device","");
+        String dev=saved.matches("[0-9]{10,20}")?saved:"7398712345678901";
+        return qsPcQuery(dev,dev);
+    }
+    private static String qsPcQuery(String dev,String iid){
         return "aid=386088&app_name=luna_pc&region=cn&geo_region=cn&os_region=cn&sim_region="
-            +"&device_id="+dev+"&cdid=&iid="+dev+"&fp="+dev
+            +"&device_id="+dev+"&cdid=&iid="+iid+"&fp="+dev
             +"&version_name=3.3.0&version_code=30030000&channel=official&build_mode=master"
             +"&network_carrier=&ac=wifi&tz_name=Asia%2FShanghai&resolution="
             +"&device_platform=windows&device_type=Windows&os_version=Windows%2011";
     }
-    void playlists(String platform,int request){
+    private static boolean qishuiLoginRequired(int code){return code==1000003||code==1000016;}
+    static String qishuiAccountBinding(Context context){
+        // Web login and imported sessions also store a verified record, without a QR device entry.
+        return context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE).getString(PlatformCatalog.QS,"");
+    }
+    private static String openQishuiAccount(Context context,String binding)throws Exception{
+        if(binding.isEmpty()||!binding.equals(qishuiAccountBinding(context)))throw new IOException("账号已变更。");
+        String cookie;
+        try{cookie=LocalSecretBox.open(ALIAS,PlatformCatalog.QS,binding);}
+        catch(Exception e){throw new PlatformCatalog.Rejected("汽水会话不可读。");}
+        if(!hasSession(PlatformCatalog.QS,cookie))throw new PlatformCatalog.Rejected("汽水账号不可用。");
+        return cookie;
+    }
+    private static Map<String,String> qishuiAccountHeaders(){
+        Map<String,String> headers=new LinkedHashMap<>();
+        headers.put("x-luna-background-type","foreground");headers.put("x-luna-is-background-req","0");headers.put("x-luna-is-local-user","1");
+        return headers;
+    }
+    private static void reportResult(String key,String binding,String state,String note){
+        PlayReportResult.put(key,binding,state,note);Diagnostics.log("play-report",note);
+    }
+    static void reportQishuiRecent(Context context,String trackId,String binding,java.util.function.BooleanSupplier authorized){
+        try{
+            if(!authorized.getAsBoolean())return;
+            String cookie;
+            try{cookie=openQishuiAccount(context,binding);}
+            catch(PlatformCatalog.Rejected e){
+                if(authorized.getAsBoolean())reportResult(PlayReportResult.QISHUI_HISTORY,binding,"skipped","当前汽水会话不可用，本次未发送。");
+                return;
+            }
+            String body=PlatformReportWire.recent(trackId);
+            Map<String,String> headers=qishuiAccountHeaders();headers.put("X-SS-STUB",md5Upper(body));
+            if(!authorized.getAsBoolean())return;
+            JSONObject reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,"/luna/pc/me/recently-played-media?"+qsPcQuery(context),
+                cookie,body,128*1024,QS_PC_UA,headers);
+            if(!authorized.getAsBoolean())return;
+            int code=reply.optInt("status_code",-1);
+            reportResult(PlayReportResult.QISHUI_HISTORY,binding,code==0?"receipt":"failed",code==0?"汽水已接收最近播放请求；请在平台历史核对。":
+                qishuiLoginRequired(code)?"汽水会话已失效；未确认上报。":"汽水未确认最近播放上报（状态码 "+code+"）。");
+        }catch(PlatformCatalog.Rejected e){if(authorized.getAsBoolean())reportResult(PlayReportResult.QISHUI_HISTORY,binding,"failed","汽水拒绝了最近播放请求；没有自动重试。");}
+        catch(Exception e){if(authorized.getAsBoolean())reportResult(PlayReportResult.QISHUI_HISTORY,binding,"failed","最近播放请求未完成，没有自动重试。");}
+    }
+    static String reportBinding(Context context,String platform){
+        if(!PlatformCatalog.accountPlatform(platform))return "";
+        SharedPreferences prefs=context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE);
+        return prefs.getString(storageKey(prefs,platform),"");
+    }
+    private static String reportSession(Context context,String platform,String binding)throws Exception{
+        SharedPreferences prefs=context.getSharedPreferences("platform_sessions",Context.MODE_PRIVATE);
+        String key=storageKey(prefs,platform);
+        if(binding.isEmpty()||!binding.equals(prefs.getString(key,"")))throw new SessionGone("账号已变更。");
+        return LocalSecretBox.open(ALIAS,key,binding);
+    }
+    private static synchronized String reportInstallation(Context context,String platform){
+        SharedPreferences prefs=context.getSharedPreferences("report_installation",Context.MODE_PRIVATE);
+        String id=prefs.getString(platform,"");
+        if(!id.matches("[a-f0-9]{32}")){
+            id=java.util.UUID.randomUUID().toString().replace("-","");prefs.edit().putString(platform,id).apply();
+        }
+        return id;
+    }
+    private static String statsBinding="",statsUser="";
+    private static String qishuiStatsUser(String binding,String session,java.util.function.BooleanSupplier authorized)throws Exception{
+        synchronized(PlatformAccounts.class){if(binding.equals(statsBinding))return statsUser;}
+        if(!authorized.getAsBoolean())return "";
+        String uid=validateQishui(session).optString("id");
+        if(!PlatformCatalog.songId(uid)||!authorized.getAsBoolean())return "";
+        synchronized(PlatformAccounts.class){statsBinding=binding;statsUser=uid;}
+        return uid;
+    }
+    static void reportPlayback(Context context,PlayReporting.Event event,String binding,java.util.function.BooleanSupplier authorized){
+        if(!authorized.getAsBoolean())return;
+        String platform=event.track.platform,name=PlatformCatalog.name(platform);
         if(!PlatformCatalog.accountPlatform(platform))return;
-        IO.execute(()->{
-            if(closed)return;
+        if(PlatformCatalog.QS.equals(platform)&&event.phase==PlayReporting.START&&event.history())
+            reportQishuiRecent(context,event.track.id,binding,authorized);
+        if(!event.statistics()||!authorized.getAsBoolean())return;
+        if(PlatformCatalog.WY.equals(platform)&&event.phase==PlayReporting.END&&!event.substantial()){
+            reportResult(platform,binding,"skipped","实播时长不足，未发送结束统计。");return;
+        }
+        String session;
+        try{session=reportSession(context,platform,binding);}
+        catch(Exception e){if(authorized.getAsBoolean())reportResult(platform,binding,"skipped",name+"账号会话不可用，本次未发送。");return;}
+        if(!authorized.getAsBoolean())return;
+        try{
+            if(PlatformCatalog.WY.equals(platform)){
+                if(!hasSession(platform,session)){Diagnostics.log("play-report","网易云账号会话不可用，本次未发送。");return;}
+                boolean accepted=PlatformReportWire.netease(event,session,reportInstallation(context,platform),authorized);
+                if(authorized.getAsBoolean())reportResult(platform,binding,accepted?"receipt":"unconfirmed",accepted?"网易云接口已接收；未核实平台记录。":"网易云未明确确认接收。");
+            }else if(PlatformCatalog.QQ.equals(platform)){
+                String uin=QqMusic.userId(session);
+                if(!uin.matches("[1-9][0-9]{0,12}")){reportResult(platform,binding,"skipped","未取得 QQ 数字账号，本次未发送。");return;}
+                if(!authorized.getAsBoolean())return;
+                String id=QqMusic.songIdForReport(event.track.id,session);
+                if(id.isEmpty()){reportResult(platform,binding,"skipped","未核对到 QQ 曲目编号，本次未发送。");return;}
+                PlatformReportWire.qq(event,uin,id,reportInstallation(context,platform),authorized);
+                if(authorized.getAsBoolean())reportResult(platform,binding,"receipt","QQ 音乐统计接口有 HTTP 回执；未核实平台记录。");
+            }else if(PlatformCatalog.QS.equals(platform)){
+                if(!hasSession(platform,session)){Diagnostics.log("play-report","汽水账号会话不可用，本次未发送。");return;}
+                String uid=qishuiStatsUser(binding,session,authorized);
+                if(uid.isEmpty()){if(authorized.getAsBoolean())Diagnostics.log("play-report","汽水未核实本人账号，统计未发送。");return;}
+                SharedPreferences identity=QishuiLogin.devicePreferences(context);
+                String device=identity.getString("device","");
+                if(!device.matches("[0-9]{10,20}"))device=QishuiLogin.installNumber(identity,"report-device",16);
+                if(event.phase==PlayReporting.START&&authorized.getAsBoolean()){
+                    String body=PlatformReportWire.sodaCount(event.track.id);
+                    Map<String,String> headers=qishuiAccountHeaders();headers.put("X-SS-STUB",md5Upper(body));
+                    JSONObject reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,"/luna/pc/action?"+qsPcQuery(device,device),
+                        session,body,128*1024,QS_PC_UA,headers);
+                    if(authorized.getAsBoolean())Diagnostics.log("play-report",reply.optInt("status_code",-1)==0?"汽水播放计数请求已接收，尚未核对入账。":"汽水未确认播放计数请求。");
+                }
+                PlatformReportWire.sodaStatistics(event,uid,device,android.os.Build.VERSION.RELEASE,authorized);
+                if(authorized.getAsBoolean())reportResult(platform,binding,"receipt",(event.track.script?"脚本同曲全长 · ":"官方源 · ")+"汽水统计接口有回执；未核实平台记录。");
+            }
+        }catch(Exception e){if(authorized.getAsBoolean())reportResult(platform,binding,"failed",name+"请求失败或被拒，没有自动重试。");}
+    }
+    void playlists(String platform,int request){
+        AccountPlaylists.Scope scope=playlistScope(platform);
+        loadPlaylists(scope,()->true,(rows,error)->{
             try{
-                String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
-                if(PlatformCatalog.QQ.equals(platform)){
-                    JSONArray output=QqMusic.playlists(value,profile);
-                    send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));return;
-                }
-                boolean wy=platform.equals(PlatformCatalog.WY);
-                JSONObject response=null;
-                JSONArray entries=null;
-                if(wy){
-                    response=PlatformCatalog.get(platform,"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0",value,2*1024*1024);
-                    entries=response.optJSONArray("playlist");
-                }else{
-                    // 参考实现只用 aid + version_code；带不认识的 cursor/count 会被网关直接拒。
-                    String pc=qsPcQuery();
-                    for(String query:new String[]{"/luna/pc/me/playlist?aid=386088&version_code=30000000","/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
-                        try{
-                            JSONObject reply=PlatformCatalog.get(platform,query,value,2*1024*1024,QS_PC_UA);
-                            JSONArray found=reply.optJSONArray("playlists");
-                            if(found==null)found=reply.optJSONArray("my_playlists");
-                            JSONObject inner=reply.optJSONObject("data");
-                            if(found==null&&inner!=null){found=inner.optJSONArray("playlists");if(found==null)found=inner.optJSONArray("my_playlists");}
-                            Diagnostics.log("qishui-account","playlist "+query+" status="+reply.optString("status_code")+" rows="+(found==null?-1:found.length()));
-                            response=reply;
-                            if(found!=null){entries=found;break;}
-                        }catch(Exception e){
-                            Diagnostics.log("qishui-account","playlist "+query+" fail "+PublicHttps.message(e,""));
-                        }
-                    }
-                    if(entries==null&&response!=null)Diagnostics.log("qishui-account","playlist body="+shape(response,2));
-                }
-                if(entries==null)throw new IOException("平台未返回可读取的个人歌单。");
-                JSONArray output=new JSONArray();
-                for(int i=0;entries!=null&&i<Math.min(100,entries.length());i++){
-                    JSONObject item=entries.optJSONObject(i);if(item==null)continue;
-                    JSONObject row=item.optJSONObject("playlist");if(row==null)row=item;
-                    String id=row.optString("id",row.optString("playlist_id",row.optString("group_id")));
-                    if(PlatformCatalog.songId(id))output.put(new JSONObject().put("id",id).put("title",Library.label(row.optString("title",row.optString("name")),"未命名歌单",100)).put("count",row.optInt("count_tracks",row.optInt("trackCount",0))).put("cover",PlatformCatalog.QS.equals(platform)?PlatformCatalog.qsImage(row.optJSONObject("url_cover")):Library.label(row.optString("coverImgUrl",row.optString("cover_url","")),"",300)).put("stamp",Library.label(row.optString("updateTime",row.optString("update_time",String.valueOf(row.optInt("count_tracks",row.optInt("trackCount",0))))),"",40)));
-                }
-                send("account-playlists",new JSONObject().put("request",request).put("platform",platform).put("rows",output));
-            }catch(Exception e){
-                Diagnostics.log("qishui-account","playlist fail "+PublicHttps.message(e,""));
-                final boolean gone=sessionGone(e);
-                if(gone)invalidate(platform);
-                try{send("account-playlists",new JSONObject().put("request",request).put("platform",platform)
-                    .put("error",gone?"未能读取个人歌单，请验证账号后重试。":"网络不可用，未能读取个人歌单；已保留上次的登录状态。"));}catch(Exception ignored){}
+                JSONObject event=new JSONObject().put("request",request).put("platform",platform);
+                if(error!=null)event.put("error",error);else event.put("accountKey",scope.owner).put("rows",rows);
+                send("account-playlists",event);
+            }catch(JSONException ignored){}
+        });
+    }
+    private void requirePlaylistScope(AccountPlaylists.Scope scope)throws IOException{
+        if(scope==null||!scope.verified()||!current(scope))throw new IOException("平台账号已变化，请重新验证或同步。");
+    }
+    private JSONObject playlistProfile(AccountPlaylists.Scope scope,String value)throws Exception{
+        requirePlaylistScope(scope);JSONObject profile=validate(scope.platform,value);requirePlaylistScope(scope);
+        verifiedNow(scope.platform,profile);requirePlaylistScope(scope);
+        return profile;
+    }
+    void loadPlaylists(AccountPlaylists.Scope scope,java.util.function.BooleanSupplier wanted,java.util.function.BiConsumer<JSONArray,String> done){
+        IO.execute(()->{
+            if(closed||!wanted.getAsBoolean())return;
+            try{
+                requirePlaylistScope(scope);String value=session(scope.platform);JSONObject profile=playlistProfile(scope,value);
+                if(!wanted.getAsBoolean())return;
+                JSONArray rows=readPlaylists(scope,value,profile);
+                requirePlaylistScope(scope);
+                if(wanted.getAsBoolean())done.accept(AccountPlaylists.normalize(rows),null);
+            }catch(Exception failed){
+                boolean stale=!current(scope),gone=!stale&&sessionGone(failed);
+                if(gone)invalidate(scope.platform,true);
+                if(wanted.getAsBoolean())done.accept(null,stale||gone?"未能读取个人歌单，账号已变化或待验证。":"暂未读取个人歌单，已保留同账号的既有结果。请重试。");
             }
         });
+    }
+    private JSONArray readPlaylists(AccountPlaylists.Scope scope,String value,JSONObject profile)throws Exception{
+        String platform=scope.platform;requirePlaylistScope(scope);
+        if(PlatformCatalog.QQ.equals(platform))return QqMusic.playlists(value,profile);
+        boolean wy=platform.equals(PlatformCatalog.WY);
+        JSONObject response=null;
+        JSONArray entries=null;
+        if(wy){
+            response=PlatformCatalog.get(platform,"/api/user/playlist?uid="+profile.optString("id")+"&limit=100&offset=0",value,2*1024*1024);
+            entries=response.optJSONArray("playlist");
+        }else{
+            // 参考实现只用 aid + version_code；带不认识的 cursor/count 会被网关直接拒。
+            String pc=qsPcQuery();
+            for(String query:new String[]{"/luna/pc/me/playlist?aid=386088&version_code=30000000","/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
+                requirePlaylistScope(scope);
+                try{
+                    JSONObject reply=PlatformCatalog.get(platform,query,value,2*1024*1024,QS_PC_UA);
+                    JSONArray found=reply.optJSONArray("playlists");
+                    if(found==null)found=reply.optJSONArray("my_playlists");
+                    JSONObject inner=reply.optJSONObject("data");
+                    if(found==null&&inner!=null){found=inner.optJSONArray("playlists");if(found==null)found=inner.optJSONArray("my_playlists");}
+                    Diagnostics.log("qishui-account","playlist "+query+" status="+reply.optString("status_code")+" rows="+(found==null?-1:found.length()));
+                    response=reply;
+                    if(found!=null){entries=found;break;}
+                }catch(Exception e){
+                    Diagnostics.log("qishui-account","playlist "+query+" fail "+PublicHttps.message(e,""));
+                }
+            }
+            if(entries==null&&response!=null)Diagnostics.log("qishui-account","playlist body="+shape(response,2));
+        }
+        if(entries==null)throw new IOException("平台未返回可读取的个人歌单。");
+        JSONArray output=new JSONArray();
+        for(int i=0;entries!=null&&i<Math.min(100,entries.length());i++){
+            JSONObject item=entries.optJSONObject(i);if(item==null)continue;
+            JSONObject row=item.optJSONObject("playlist");if(row==null)row=item;
+            String id=row.optString("id",row.optString("playlist_id",row.optString("group_id")));
+            if(PlatformCatalog.songId(id))output.put(new JSONObject().put("id",id).put("title",Library.label(row.optString("title",row.optString("name")),"未命名歌单",100)).put("count",row.optInt("count_tracks",row.optInt("trackCount",0))).put("cover",PlatformCatalog.QS.equals(platform)?PlatformCatalog.qsImage(row.optJSONObject("url_cover")):Library.label(row.optString("coverImgUrl",row.optString("cover_url","")),"",300)).put("stamp",Library.label(row.optString("updateTime",row.optString("update_time",String.valueOf(row.optInt("count_tracks",row.optInt("trackCount",0))))),"",40)));
+        }
+        return output;
     }
     /** Liked songs and recently played. Both are cookie-only endpoints, no request signing needed. */
     /** Account-personalised Qishui feed; needs the session cookie and returns no play urls by itself. */
@@ -394,40 +618,83 @@ final class PlatformAccounts {
         JSONObject profile=validate(PlatformCatalog.QS,value);verifiedNow(PlatformCatalog.QS,profile);
         return new AudiusCatalog.Result("汽水 · 个性化推荐",QishuiCar.pcSongs(value,limit),0);
     }
-    AudiusCatalog.Result accountTracks(String platform,String kind,int limit)throws Exception{
-        if(!PlatformCatalog.QS.equals(platform))throw new IOException("这个平台暂不支持读取收藏或最近播放。");
-        String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+    AudiusCatalog.Result accountTracks(String platform,String kind,int limit,String owner)throws Exception{
+        AccountPlaylists.Scope scope=playlistScope(platform);
+        if(scope==null||!scope.owner.equals(owner))throw new IOException("平台账号已变化，请重新验证。");
+        return accountTracks(scope,kind,limit);
+    }
+    AudiusCatalog.Result accountTracks(AccountPlaylists.Scope scope,String kind,int limit)throws Exception{
+        requirePlaylistScope(scope);
+        if(!AccountAuthorizationPolicy.personalTracks(scope.platform,kind))throw new IOException("不支持读取此账号内容。");
+        try{
+            String value=session(scope.platform);playlistProfile(scope,value);
+            AudiusCatalog.Result result=readAccountTracks(scope,kind,Math.max(1,Math.min(PlatformCatalog.MAX_BROWSE_TRACKS,limit)),value);
+            requirePlaylistScope(scope);return result;
+        }catch(Exception unavailable){if(current(scope)&&sessionGone(unavailable))invalidate(scope.platform,true);throw unavailable;}
+    }
+    private AudiusCatalog.Result readAccountTracks(AccountPlaylists.Scope scope,String kind,int limit,String value)throws Exception{
+        String platform=scope.platform;requirePlaylistScope(scope);
         boolean recent="recent".equals(kind);
         String path=(recent?"/luna/pc/me/recently-played-media":"/luna/pc/me/collection/mixed")
-            +"?"+qsPcQuery()+(recent?"&cursor=0&count="+Math.max(1,Math.min(100,limit)):"");
+            +"?"+qsPcQuery()+(recent?"&cursor=0&media_type=track&scene=&count="+Math.max(1,Math.min(100,limit)):"");
         JSONObject body=PlatformCatalog.get(platform,path,value,2*1024*1024,QS_PC_UA);
-        if(!recent&&body.optJSONArray("mixed_collections")==null){
-            try{body=PlatformCatalog.post(platform,path,value,"{}",2*1024*1024,QS_PC_UA);}
-            catch(Exception e){Diagnostics.log("qishui-account","liked post fail "+PublicHttps.message(e,""));}
+        if(recent)return new AudiusCatalog.Result("汽水 · 最近播放",qishuiRecentTracks(body,limit),0);
+        JSONArray rows=qishuiLikedRows(body);
+        if(rows==null){
+            requirePlaylistScope(scope);JSONObject alternate=null;
+            try{alternate=PlatformCatalog.post(platform,path,value,"{}",2*1024*1024,QS_PC_UA);}
+            catch(Exception failure){if(sessionGone(failure))throw failure;}
+            if(alternate!=null)rows=qishuiLikedRows(alternate);
         }
-        Diagnostics.log("qishui-account","kind="+kind+" keys="+body.names());
-        // 最近播放回包里列表叫 media；收藏混排叫 mixed_collections；其余是历史写法的兼容。
-        JSONArray rows=body.optJSONArray(recent?"media":"mixed_collections");
-        if(rows==null&&recent)rows=body.optJSONArray("items");
-        if(rows==null)rows=body.optJSONArray("media_entities");
-        if(rows==null&&!recent)rows=body.optJSONArray("media");
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
-        if(rows!=null&&rows.length()>0)Diagnostics.log("qishui-account","row0="+shape(rows.opt(0),2));
-        if(rows==null)Diagnostics.log("qishui-account","body="+shape(body,2));
         for(int i=0;i<(rows==null?0:rows.length())&&out.size()<limit;i++){
             Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
         }
-        if(!recent&&out.isEmpty()){
+        if(out.isEmpty()){
             // 「我喜欢的」在汽水里就是一个歌单，收藏混排读不到时直接打开那个歌单。
-            String likedId=likedPlaylistId(value);
+            requirePlaylistScope(scope);String likedId=likedPlaylistId(value);
             if(!likedId.isEmpty()){
-                AudiusCatalog.Result detail=qishuiDetail(likedId,value,limit);
-                Diagnostics.log("qishui-account","liked via playlist "+likedId+" rows="+detail.tracks.size());
+                requirePlaylistScope(scope);AudiusCatalog.Result detail=qishuiDetail(likedId,value,limit);
                 return detail;
             }
         }
-        return new AudiusCatalog.Result(recent?"汽水 · 最近播放":"汽水 · 我喜欢的",new java.util.ArrayList<>(out.values()),0);
+        if(rows==null||rows.length()>0&&out.isEmpty())throw new IOException("平台未返回可读取的收藏曲目。");
+        return new AudiusCatalog.Result("汽水 · 我喜欢的",new java.util.ArrayList<>(out.values()),0);
+    }
+    private static boolean acceptedAccountPayload(JSONObject body){
+        if(body==null)return false;
+        for(JSONObject level:new JSONObject[]{body,body.optJSONObject("data")})
+            if(level!=null&&level.has("status_code")&&level.optInt("status_code",-1)!=0)return false;
+        return true;
+    }
+    static JSONArray qishuiLikedRows(JSONObject body)throws IOException{
+        if(!acceptedAccountPayload(body))throw new IOException("汽水未确认当前账号的收藏查询。");
+        JSONArray empty=null;
+        for(JSONObject level:new JSONObject[]{body,body.optJSONObject("data")})if(level!=null){
+            for(String key:new String[]{"mixed_collections","media_entities","media"}){
+                JSONArray rows=level.optJSONArray(key);if(rows==null)continue;
+                if(rows.length()>0)return rows;empty=rows;
+            }
+        }return empty;
+    }
+    static java.util.List<Library.Track> qishuiRecentTracks(JSONObject body,int limit)throws IOException {
+        JSONObject[] levels={body,body.optJSONObject("data")};
+        for(JSONObject level:levels)if(level!=null&&level.has("status_code")){
+            int code=level.optInt("status_code",-1);
+            if(code!=0)throw new IOException(qishuiLoginRequired(code)?"汽水未接受当前账号的最近播放查询。":"汽水未确认最近播放查询，暂时无法核对上报。");
+        }
+        boolean empty=false;
+        for(String field:new String[]{"media_list","recently_played_media","items","media","media_entities"})for(JSONObject level:levels){
+            JSONArray rows=level==null?null:level.optJSONArray(field);
+            if(rows==null)continue;
+            if(rows.length()==0){empty=true;continue;}
+            java.util.List<Library.Track> tracks=detailTracks(rows,limit);
+            if(tracks.isEmpty())throw new IOException("汽水最近播放回包无法识别曲目，暂时无法核对上报。");
+            return tracks;
+        }
+        if(empty)return java.util.Collections.emptyList();
+        throw new IOException("汽水未返回可核对的最近播放列表。");
     }
     /**
      * 汽水歌单详情：GET /luna/pc/playlist/detail?playlist_id=…&cursor=0&count=N（带 PC 客户端参数）。
@@ -435,66 +702,70 @@ final class PlatformAccounts {
      */
     private AudiusCatalog.Result qishuiDetail(String id,String value,int limit)throws Exception{
         int count=Math.max(1,Math.min(100,limit));
-        String query="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)
-            +"&cursor=0&count="+count+"&aid=386088&version_code=30000000";
-        String richQuery="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)
-            +"&cursor=0&count="+count+"&"+qsPcQuery();
-        JSONObject reply=null;
-        String title="汽水歌单";
-        for(int attempt=0;attempt<3;attempt++){
-            try{
-                if(attempt==0)reply=PlatformCatalog.get(PlatformCatalog.QS,query,value,2*1024*1024,QS_PC_UA);
-                else if(attempt==1)reply=PlatformCatalog.get(PlatformCatalog.QS,richQuery,value,2*1024*1024,QS_PC_UA);
-                else{
-                    JSONObject payload=new JSONObject().put("playlist_id",id).put("cursor",0).put("count",count);
-                    reply=PlatformCatalog.post(PlatformCatalog.QS,"/luna/playlist/detail",value,payload.toString(),2*1024*1024,QS_PC_UA);
-                }
-            }catch(Exception e){
-                Diagnostics.log("qishui-account","detail attempt"+attempt+" fail "+PublicHttps.message(e,""));
-                continue;
-            }
-            Diagnostics.log("qishui-account","detail attempt"+attempt+" status="+reply.optString("status_code")+" keys="+reply.names());
-            JSONArray rows=detailRows(reply);
-            if(rows!=null&&rows.length()>0){
-                title=detailTitle(reply,title);
-                return new AudiusCatalog.Result(title,detailTracks(rows,limit),0);
-            }
+        JSONObject reply=null;JSONArray first=null;int variant=0;
+        for(int attempt=0;attempt<3;attempt++)try{
+            JSONObject candidate=qishuiDetailPage(id,value,count,"0",attempt);
+            JSONArray entries=acceptedAccountPayload(candidate)?detailRows(candidate):null;
+            if(entries==null)continue;
+            if(first==null||entries.length()>0){reply=candidate;first=entries;variant=attempt;}
+            if(entries.length()>0)break;
+        }catch(Exception e){Diagnostics.log("qishui-account","detail unavailable: "+e.getClass().getSimpleName());}
+        if(first==null)throw new IOException("汽水未返回可读取的歌单明细。");
+        String title=detailTitle(reply,"汽水歌单"),cover="";
+        LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
+        java.util.Set<String> visited=new java.util.HashSet<>();visited.add("0");
+        int skipped=0,total=0;
+        for(int page=0;page<PlatformCatalog.playlistPages(limit,count)&&out.size()<limit;page++){
+            if(!acceptedAccountPayload(reply)){skipped=1;break;}
+            JSONArray rows=detailRows(reply);if(rows==null){skipped=1;break;}if(rows.length()==0)break;
+            JSONObject meta=reply.optJSONObject("playlist");
+            if(meta!=null){total=Math.max(total,meta.optInt("count_tracks"));String image=PlatformCatalog.qsImage(meta.optJSONObject("url_cover"));if(!image.isEmpty())cover=image;}
+            int before=out.size();for(Library.Track row:detailTracks(rows,limit-out.size()))out.putIfAbsent(row.source,row);
+            String next=reply.optString("next_cursor","");
+            if(out.size()>=limit||out.size()==before||!reply.optBoolean("has_more",true)||next.isEmpty()||next.length()>160||!visited.add(next))break;
+            try{reply=qishuiDetailPage(id,value,count,next,variant);}catch(Exception e){skipped=1;break;}
         }
-        if(reply!=null)Diagnostics.log("qishui-account","detail body="+shape(reply,2));
-        return new AudiusCatalog.Result(detailTitle(reply,title),new java.util.ArrayList<>(),0);
+        if(first.length()>0&&out.isEmpty())throw new IOException("汽水歌单明细没有可识别的曲目。");
+        return new AudiusCatalog.Result(title,new java.util.ArrayList<>(out.values()),Math.max(skipped,total-out.size())).withCover(cover);
     }
-    /** 在个人歌单里找「我喜欢的」那个歌单（名字带“喜欢”，或平台的固定 id）。 */
+    private JSONObject qishuiDetailPage(String id,String value,int count,String cursor,int variant)throws Exception{
+        if(variant==2){
+            Object token=cursor.matches("[0-9]{1,18}")?Long.parseLong(cursor):cursor;
+            JSONObject body=new JSONObject().put("playlist_id",id).put("cursor",token).put("count",count);
+            return PlatformCatalog.post(PlatformCatalog.QS,"/luna/playlist/detail",value,body.toString(),2*1024*1024,QS_PC_UA);
+        }
+        String path="/luna/pc/playlist/detail?playlist_id="+PlatformCatalog.enc(id)+"&cursor="+PlatformCatalog.enc(cursor)
+            +"&count="+count+"&"+(variant==0?"aid=386088&version_code=30000000":qsPcQuery());
+        return PlatformCatalog.get(PlatformCatalog.QS,path,value,2*1024*1024,QS_PC_UA);
+    }
+    /** Do not substitute an unrelated personal playlist when the liked collection is not identifiable. */
     private String likedPlaylistId(String value){
         try{
             String pc=qsPcQuery();
             JSONArray rows=null;
             for(String query:new String[]{"/luna/pc/me/playlist?"+pc,"/luna/pc/me/playlist?"+pc+"&cursor=0&count=50"}){
                 JSONObject reply=PlatformCatalog.get(PlatformCatalog.QS,query,value,2*1024*1024,QS_PC_UA);
+                if(!acceptedAccountPayload(reply))return "";
                 rows=reply.optJSONArray("playlists");
                 if(rows==null)rows=reply.optJSONArray("my_playlists");
                 JSONObject inner=reply.optJSONObject("data");
                 if(rows==null&&inner!=null)rows=inner.optJSONArray("playlists");
                 if(rows!=null&&rows.length()>0)break;
             }
-            if(rows==null)return "";
-            String first="";
-            for(int i=0;i<rows.length();i++){
-                JSONObject row=rows.optJSONObject(i);
-                if(row==null)continue;
-                String id=row.optString("id",row.optString("playlist_id"));
-                if(!PlatformCatalog.songId(id))continue;
-                if(first.isEmpty())first=id;
-                String name=row.optString("title",row.optString("name"));
-                if(name.contains("喜欢")){
-                    Diagnostics.log("qishui-account","liked playlist \""+name+"\" id="+id);
-                    return id;
-                }
-            }
-            return first;
+            return qishuiLikedPlaylist(rows);
         }catch(Exception e){
             Diagnostics.log("qishui-account","liked lookup fail "+PublicHttps.message(e,""));
             return "";
         }
+    }
+    static String qishuiLikedPlaylist(JSONArray rows){
+        String found="";
+        for(int i=0;rows!=null&&i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+            String name=row.optString("title",row.optString("name")).trim(),id=row.optString("id",row.optString("playlist_id"));
+            if((!"我喜欢的".equals(name)&&!"我喜欢的音乐".equals(name))||!PlatformCatalog.songId(id))continue;
+            if(!found.isEmpty()&&!found.equals(id))return "";found=id;
+        }return found;
     }
     private static JSONArray detailRows(JSONObject reply){
         if(reply==null)return null;
@@ -524,6 +795,7 @@ final class PlatformAccounts {
         return new java.util.ArrayList<>(out.values());
     }
     private static JSONObject firstObj(JSONObject node,String... keys){
+        if(node==null)return null;
         for(String key:keys){
             Object value=node.opt(key);
             JSONObject direct=asObject(value);
@@ -589,7 +861,10 @@ final class PlatformAccounts {
     }
     private static Library.Track sodaTrack(JSONObject raw){
         if(raw==null)return null;
-        JSONObject node=firstObj(raw,"track","track_entity","media");
+        JSONObject entity=firstObj(raw,"entity");
+        JSONObject wrapper=firstObj(entity,"track_wrapper");
+        JSONObject node=firstObj(wrapper,"track");
+        if(node==null)node=firstObj(raw,"track","track_entity","media");
         if(node!=null&&node.optJSONObject("track")!=null)node=node.optJSONObject("track");
         if(node==null)node=raw;
         JSONObject base=firstObj(node,"base_info","baseInfo");
@@ -605,25 +880,19 @@ final class PlatformAccounts {
             title=found.optString("name",found.optString("title"));
             if(!PlatformCatalog.trackId(PlatformCatalog.QS,id)||title.isEmpty())return null;
         }
-        String artist=TrackCredits.names(base,"singer_list","singers","singer","artists","artist");
+        String artist=PlatformCatalog.qsArtists(base);if(artist.isEmpty())artist=PlatformCatalog.qsArtists(node);
         int duration=base.optInt("duration",0);
         if(duration>0&&duration<3600)duration*=1000;
         Library.Track track=Library.networkTrack(PlatformCatalog.QS,id,Library.label(title,"",160),
             artist.isEmpty()?"未知歌手":artist,duration);
-        JSONObject cover=firstObj(base,"url_cover","urlCover");
-        if(cover==null)cover=firstObj(node,"url_cover","urlCover");
-        if(cover==null){
-            // 歌单详情里的封面挂在专辑上（entity.track.album.url_cover），不是曲目自己。
-            JSONObject album=firstObj(base,"album","al");
-            if(album==null)album=firstObj(node,"album","al");
-            if(album!=null)cover=firstObj(album,"url_cover","urlCover","cover","cover_url");
-        }
-        String art=PlatformCatalog.qsImage(cover);
+        String art=PlatformCatalog.qsCover(node);
+        if(art.isEmpty())art=PlatformCatalog.qsCover(base);
         return art.isEmpty()?track:track.withArtwork(art);
     }
     /** 配了签名器，默认模式就能走账号口味而不是匿名车载流。 */
-    boolean hasSigner(){return !signerUrl().trim().isEmpty();}
     /** 签名器（libmssdk 兼容）配置：本机或局域网上的签名服务地址 + 可选 Token。 */
+    boolean hasSigner(){return !signerUrl().trim().isEmpty();}
+    boolean connected(String platform){synchronized(verified){return verified.get(platform)!=null;}}
     String signerUrl(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("url","");}
     String signerToken(){return activity.getSharedPreferences("qishui_signer",Context.MODE_PRIVATE).getString("token","");}
     void saveSigner(String url,String token){
@@ -661,6 +930,9 @@ final class PlatformAccounts {
             request.put("url",url).put("method","POST").put("body",body==null?"":body)
                 .put("ts_ms",System.currentTimeMillis()).put("headers",headerPayload);
         }
+        long started=System.currentTimeMillis();String host="?";
+        try{host=java.net.URI.create(endpoint).getHost();}catch(Exception ignored){}
+        Diagnostics.log("qishui-signer","POST "+host+" start");
         java.net.HttpURLConnection conn=(java.net.HttpURLConnection)java.net.URI.create(endpoint).toURL().openConnection();
         conn.setUseCaches(false);conn.setConnectTimeout(8000);conn.setReadTimeout(25000);
         conn.setRequestMethod("POST");conn.setDoOutput(true);
@@ -673,7 +945,13 @@ final class PlatformAccounts {
         byte[] payload=request.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         conn.setFixedLengthStreamingMode(payload.length);
         try(java.io.OutputStream stream=conn.getOutputStream()){stream.write(payload);}
-        int code=conn.getResponseCode();
+        int code;
+        try{code=conn.getResponseCode();}
+        catch(java.net.SocketTimeoutException e){
+            Diagnostics.log("qishui-signer","timeout "+host+" "+Library.label(e.getMessage(),"",60)+" "+(System.currentTimeMillis()-started)+"ms");
+            throw e;
+        }
+        Diagnostics.log("qishui-signer","status="+code+" "+(System.currentTimeMillis()-started)+"ms");
         String text;
         try(java.io.InputStream in=code>=200&&code<300?conn.getInputStream():conn.getErrorStream()){
             text=in==null?"":new String(LyricsLookup.readBounded(in,256*1024),java.nio.charset.StandardCharsets.UTF_8);
@@ -720,12 +998,60 @@ final class PlatformAccounts {
     private static String lunaQuery(){
         return "&aid=386088&app_name=luna&device_platform=android&version_name=19.1.0&version_code=19010000&channel=official&region=cn&geo_region=cn&os_region=cn";
     }
-    /**
-     * 账号个性化推荐：走 beta-luna 的 feed/song-tab，但请求由签名页发出——
-     * 这条接口对非客户端设备直接回 1000006，只有签名页那套身份才认。
-     */
-    AudiusCatalog.Result personalFeed(String platform,int limit)throws Exception{
-        String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
+    /** Only the first-party account feed may receive measured local listening. */
+    static JSONObject qishuiFeedWithPlayed(Context context,String binding,JSONObject baseline,java.util.function.BooleanSupplier active)throws Exception{
+        QishuiPlayedMedia.Snapshot played=PlaybackService.qishuiPlayed(context,binding);
+        java.util.function.BooleanSupplier permitted=()->active.getAsBoolean()&&PlaybackService.allowQishuiPlayed(context,binding,played);
+        if(!permitted.getAsBoolean())return null;
+        String value=openQishuiAccount(context,binding);
+        String body=new JSONObject(baseline.toString()).put("played_media",played.json()).toString();
+        Map<String,String> headers=qishuiAccountHeaders();headers.put("X-SS-STUB",md5Upper(body));
+        JSONObject reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,"/luna/pc/feed/song-tab?"+qsPcQuery(context),
+            value,body,2*1024*1024,QS_PC_UA,headers,permitted);
+        JSONArray rows=qishuiFeedRows(reply);
+        if(!permitted.getAsBoolean()||reply.optInt("status_code",0)!=0||rows==null||rows.length()==0)return null;
+        Diagnostics.log("qishui-feed","已直连汽水推荐，本次请求附 "+played.size()+" 首实播记录。");
+        return reply;
+    }
+    private static JSONArray qishuiFeedRows(JSONObject reply){
+        JSONObject data=reply.optJSONObject("data");
+        JSONArray rows=(data==null?reply:data).optJSONArray("items");
+        return rows==null&&data!=null?data.optJSONArray("media"):rows;
+    }
+    static final class QishuiScope {
+        private final String owner,binding;
+        private QishuiScope(String owner,String binding){this.owner=owner;this.binding=binding;}
+    }
+    QishuiScope qishuiScope(){
+        synchronized(verified){
+            String owner=accountKey(PlatformCatalog.QS,verified.get(PlatformCatalog.QS)),binding=qishuiAccountBinding(activity);
+            return closed||owner.isEmpty()||binding.isEmpty()?null:new QishuiScope(owner,binding);
+        }
+    }
+    boolean qishuiScopeCurrent(QishuiScope scope){
+        synchronized(verified){
+            return scope!=null&&!closed&&scope.owner.equals(accountKey(PlatformCatalog.QS,verified.get(PlatformCatalog.QS)))
+                &&scope.binding.equals(qishuiAccountBinding(activity));
+        }
+    }
+    static final class PersonalFeed {
+        final AudiusCatalog.Result result;
+        final boolean personalized;
+        PersonalFeed(AudiusCatalog.Result result,boolean personalized){this.result=result;this.personalized=personalized;}
+    }
+    PersonalFeed personalFeed(QishuiScope scope,int limit)throws Exception{
+        if(!qishuiScopeCurrent(scope))throw new SessionGone("汽水账号已变更，请重新选择口味模式。");
+        return personalFeed(limit,scope.owner,"",scope.binding,()->qishuiScopeCurrent(scope));
+    }
+    PersonalFeed personalFeed(String platform,int limit,String owner,String scene)throws Exception{
+        if(!PlatformCatalog.QS.equals(platform))throw new IOException("该平台无此推荐入口。");
+        String binding=qishuiAccountBinding(activity);
+        return personalFeed(limit,owner,scene,binding,()->!closed&&binding.equals(qishuiAccountBinding(activity)));
+    }
+    private PersonalFeed personalFeed(int limit,String owner,String scene,String binding,java.util.function.BooleanSupplier sameAccount)throws Exception{
+        String value=openQishuiAccount(activity,binding),platform=PlatformCatalog.QS;
+        JSONObject profile=validate(platform,value);verifyRequestedAccount(platform,profile,owner);
+        if(!sameAccount.getAsBoolean())throw new SessionGone("汽水账号已变更。");
         JSONObject payload=new JSONObject()
             .put("played_media",new org.json.JSONArray())
             .put("is_first_request",true)
@@ -733,35 +1059,38 @@ final class PlatformAccounts {
             .put("is_did_first_request",false)
             .put("count",Math.max(1,Math.min(30,limit)))
             .put("feed_preference",new JSONObject()
-                .put("scene_mode_id",JSONObject.NULL).put("scene_mode_select_time",JSONObject.NULL)
+                .put("scene_mode_id",scene==null||scene.isEmpty()?JSONObject.NULL:Long.parseLong(scene)).put("scene_mode_select_time",scene==null||scene.isEmpty()?JSONObject.NULL:System.currentTimeMillis())
                 .put("preference_mode",JSONObject.NULL).put("total_request_count",1)
                 .put("preference_mode_request_count",1).put("current_mode_request_count",1));
-        JSONObject reply;
+        JSONObject reply=null;
+        try{reply=qishuiFeedWithPlayed(activity,binding,payload,sameAccount);}catch(Exception e){
+            if(sameAccount.getAsBoolean())Diagnostics.log("qishui-feed","未确认带实播记录的汽水推荐，改用不带记录的原推荐。");
+        }
+        if(!sameAccount.getAsBoolean())throw new SessionGone("汽水账号已变更。");
         String feedUrl="https://api.qishui.com/luna/pc/feed/song-tab?"+qsPcQuery()+"&version_name=3.5.2&version_code=30050200";
-        if(!signerUrl().isEmpty()){
-            java.util.Map<String,String> signed;
+        if(reply==null&&!signerUrl().isEmpty()){
             try{
-                signed=signLuna(feedUrl,payload.toString(),value);
-            }catch(Exception e){
-                Diagnostics.log("qishui-account","personal sign fail "+PublicHttps.message(e,""));
-                throw e;
-            }
-            Diagnostics.log("qishui-account","personal signed="+signed.keySet());
-            try{
+                java.util.Map<String,String> signed=signLuna(feedUrl,payload.toString(),value);
+                Diagnostics.log("qishui-account","personal signed="+signed.keySet());
                 reply=PlatformCatalog.postWithHeaders(PlatformCatalog.QS,
-                    feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.5.2(432650163)",signed);
+                    feedUrl.substring(feedUrl.indexOf("/luna/")),value,payload.toString(),2*1024*1024,"LunaPC/3.5.2(432650163)",signed,sameAccount);
             }catch(Exception e){
-                Diagnostics.log("qishui-account","personal post fail "+PublicHttps.message(e,""));
-                throw e;
+                // The signer is an external service; if it stalls, the account-derived list still needs no signature.
+                Diagnostics.log("qishui-account","personal signer fallback "+PublicHttps.message(e,""));
+                if(!sameAccount.getAsBoolean())throw new SessionGone("汽水账号已变更。");
+                java.util.List<Library.Track> fallback=localTaste(value,limit,accountKey(platform,profile));
+                if(!sameAccount.getAsBoolean())throw new SessionGone("汽水账号已变更。");
+                if(!fallback.isEmpty())return new PersonalFeed(new AudiusCatalog.Result("汽水 · 账号汇总",fallback,0),false);
+                throw QishuiCar.recommendationFailure("读取汽水账号推荐",e);
             }
-        }else{
-            // 没有签名器：官方算法流要不到，就用账号数据 + 平台的相关推荐拼一条。
-            return new AudiusCatalog.Result("汽水 · 按我的口味",localTaste(value,limit),0);
+        }else if(reply==null){
+            // No first-party feed result; keep the established no-history fallback.
+            java.util.List<Library.Track> fallback=localTaste(value,limit,accountKey(platform,profile));
+            if(!sameAccount.getAsBoolean())throw new SessionGone("汽水账号已变更。");
+            return new PersonalFeed(new AudiusCatalog.Result("汽水 · 账号汇总",fallback,0),false);
         }
         Diagnostics.log("qishui-account","personal status="+reply.optString("status_code")+" keys="+reply.names());
-        JSONObject data=reply.optJSONObject("data");
-        JSONArray rows=(data==null?reply:data).optJSONArray("items");
-        if(rows==null&&data!=null)rows=data.optJSONArray("media");
+        JSONArray rows=qishuiFeedRows(reply);
         if(rows==null)Diagnostics.log("qishui-account","personal body="+shape(reply,2));
         else if(rows.length()>0)Diagnostics.log("qishui-account","personal row0="+shape(rows.opt(0),3));
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
@@ -769,17 +1098,19 @@ final class PlatformAccounts {
             Library.Track track=sodaTrack(rows.optJSONObject(i));
             if(track!=null)out.putIfAbsent(track.source,track);
         }
-        return new AudiusCatalog.Result("汽水 · 按我的口味",new java.util.ArrayList<>(out.values()),0);
+        if(!sameAccount.getAsBoolean())throw new SessionGone("汽水账号已变更。");
+        if(reply.optInt("status_code",0)!=0)throw new IOException("汽水暂未返回账号推荐。");
+        return new PersonalFeed(new AudiusCatalog.Result("汽水 · 按我的口味",new java.util.ArrayList<>(out.values()),0),true);
     }
     /**
      * 不用签名的口味流：最近播放当种子去问「相关推荐」，再混进我喜欢的与个人歌单。
      * 相关推荐（/luna/playlist/related_media）只要求登录会话，不要求应用签名。
      */
-    private java.util.List<Library.Track> localTaste(String value,int limit){
+    private java.util.List<Library.Track> localTaste(String value,int limit,String owner){
         LinkedHashMap<String,Library.Track> out=new LinkedHashMap<>();
         String seed="";
         try{
-            for(Library.Track track:accountTracks(PlatformCatalog.QS,"recent",8).tracks){
+            for(Library.Track track:accountTracks(PlatformCatalog.QS,"recent",8,owner).tracks){
                 out.putIfAbsent(track.source,track);
                 if(seed.isEmpty())seed=track.source;
             }
@@ -799,7 +1130,7 @@ final class PlatformAccounts {
             }catch(Exception e){Diagnostics.log("qishui-account","taste related fail "+PublicHttps.message(e,""));}
         }
         try{
-            for(Library.Track track:accountTracks(PlatformCatalog.QS,"liked",Math.max(10,limit)).tracks){
+            for(Library.Track track:accountTracks(PlatformCatalog.QS,"liked",Math.max(10,limit),owner).tracks){
                 if(out.size()>=limit)break;
                 out.putIfAbsent(track.source,track);
             }
@@ -819,10 +1150,23 @@ final class PlatformAccounts {
         }catch(Exception e){Diagnostics.log("qishui-account","taste playlists fail "+PublicHttps.message(e,""));}
         return new java.util.ArrayList<>(out.values());
     }
-    AudiusCatalog.Result detail(String platform,String id,int limit)throws Exception{
-        String value=session(platform);JSONObject profile=validate(platform,value);verifiedNow(platform,profile);
-        if(PlatformCatalog.QQ.equals(platform))return QqMusic.detail(id,value,profile.optString("encryptedId"),limit);
-        if(PlatformCatalog.QS.equals(platform))return qishuiDetail(id,value,limit);
-        return PlatformCatalog.detail(platform,id,value,limit);
+    private void verifyRequestedAccount(String platform,JSONObject profile,String owner)throws IOException{
+        verifiedNow(platform,profile);
+        if(owner==null||owner.isEmpty()||!owner.equals(accountKey(platform,profile)))throw new IOException("平台账号已变更，请返回重新同步。");
+    }
+    AudiusCatalog.Result detail(String platform,String id,int limit,String owner)throws Exception{
+        AccountPlaylists.Scope scope=playlistScope(platform);
+        if(scope==null||!scope.owner.equals(owner))throw new IOException("平台账号已变化，请返回重新同步。");
+        return detail(scope,id,limit);
+    }
+    AudiusCatalog.Result detail(AccountPlaylists.Scope scope,String id,int limit)throws Exception{
+        requirePlaylistScope(scope);if(!PlatformCatalog.songId(id))throw new IOException("个人歌单标识无效。");
+        String platform=scope.platform;
+        try{
+            String value=session(platform);JSONObject profile=playlistProfile(scope,value);
+            AudiusCatalog.Result result=PlatformCatalog.QQ.equals(platform)?QqMusic.detail(id,value,profile.optString("encryptedId"),limit)
+                :PlatformCatalog.QS.equals(platform)?qishuiDetail(id,value,limit):PlatformCatalog.detail(platform,id,value,limit);
+            requirePlaylistScope(scope);return result;
+        }catch(Exception failed){if(current(scope)&&sessionGone(failed))invalidate(platform,true);throw failed;}
     }
 }

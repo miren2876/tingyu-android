@@ -147,12 +147,15 @@ final class PublicHttps {
         return post(address, allow, headers, body, max, accept, false);
     }
     static Data post(String address, Set<String> allow, java.util.Map<String,String> headers, String body, int max, String accept, boolean lenient) throws IOException {
+        return post(address,allow,headers,body,max,accept,lenient,6000,8000);
+    }
+    static Data post(String address,Set<String> allow,java.util.Map<String,String> headers,String body,int max,String accept,boolean lenient,int connect,int read) throws IOException {
         if (body != null && body.length() > 65536) throw new IOException("音源请求体过大。");
         URI uri = checked(address, allow);
         HttpURLConnection conn = (HttpURLConnection)uri.toURL().openConnection();
         if(lenient&&conn instanceof javax.net.ssl.HttpsURLConnection)relaxTls((javax.net.ssl.HttpsURLConnection)conn);
         conn.setUseCaches(false); conn.setInstanceFollowRedirects(false);
-        conn.setConnectTimeout(6000); conn.setReadTimeout(8000);
+        conn.setConnectTimeout(connect); conn.setReadTimeout(read);
         conn.setRequestMethod("POST"); conn.setDoOutput(true);
         conn.setRequestProperty("Accept", accept);
         for (java.util.Map.Entry<String,String> h : headers.entrySet()) conn.setRequestProperty(h.getKey(), h.getValue());
@@ -167,11 +170,24 @@ final class PublicHttps {
             }
         } finally { conn.disconnect(); }
     }
+    static URI httpsAddress(String value)throws IOException{
+        URI uri=parse(value,null);if(!"https".equalsIgnoreCase(uri.getScheme()))throw new IOException("此导入只接受 HTTPS，包括跳转地址。");return uri;
+    }
+    static Data getHttps(String address,int max,String accept)throws IOException{
+        return get(address,null,null,max,accept,false,9000,12000,-1,true);
+    }
     static Data get(String address, Set<String> allow, int max, String accept) throws IOException {
         return get(address, allow, null, max, accept);
     }
     static Data get(String address, Set<String> allow, java.util.Map<String,String> headers, int max, String accept) throws IOException {
         return get(address, allow, headers, max, accept, false);
+    }
+    /** 插件链路：失败要快，避免一个死接口卡住整首取链。 */
+    static Data getFast(String address,Set<String> allow,java.util.Map<String,String> headers,int max,String accept)throws IOException{
+        return get(address,allow,headers,max,accept,true,2200,3200,0);
+    }
+    static Data postFast(String address,Set<String> allow,java.util.Map<String,String> headers,String body,int max,String accept)throws IOException{
+        return post(address,allow,headers,body,max,accept,true,2200,3200);
     }
     static Data get(String address, Set<String> allow, java.util.Map<String,String> headers, int max, String accept, boolean lenient) throws IOException {
         return get(address,allow,headers,max,accept,lenient,9000,12000,-1);
@@ -179,13 +195,38 @@ final class PublicHttps {
     static Data quickGet(String address,java.util.Map<String,String> headers,int max)throws IOException{
         return get(address,null,headers,max,"application/json, text/plain, */*",false,2400,3000,-1);
     }
+    /** Header-only probe: LX plugins check media URLs with HEAD, which must not download the whole track. */
+    static Data head(String address,Set<String> allow,java.util.Map<String,String> headers,boolean lenient)throws IOException{
+        for(int hop=0;hop<3;hop++){
+            URI uri=checked(address,allow);
+            HttpURLConnection conn=(HttpURLConnection)uri.toURL().openConnection();
+            if(lenient&&conn instanceof javax.net.ssl.HttpsURLConnection)relaxTls((javax.net.ssl.HttpsURLConnection)conn);
+            conn.setUseCaches(false);conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(6000);conn.setReadTimeout(8000);
+            conn.setRequestMethod("HEAD");
+            if(headers!=null)for(java.util.Map.Entry<String,String> entry:headers.entrySet()){
+                String value=entry.getValue();
+                if(value!=null&&!value.isEmpty()&&value.length()<=512&&value.indexOf('\r')<0&&value.indexOf('\n')<0)conn.setRequestProperty(entry.getKey(),value);
+            }
+            try{
+                int status=conn.getResponseCode();
+                if(status>=300&&status<400){String next=conn.getHeaderField("Location");if(next==null)throw new IOException("链接跳转无效。");address=uri.resolve(next).toString();continue;}
+                if(status<200||status>=300)throw new IOException("服务器返回 HTTP "+status+"。");
+                return new Data(uri,conn.getContentType(),status,new byte[0]);
+            }finally{conn.disconnect();}
+        }
+        throw new IOException("链接跳转次数过多。");
+    }
     static Data mediaPrefix(String address,java.util.Map<String,String> headers,int offset,int max)throws IOException{
         return get(address,null,headers,max,"audio/*, */*",false,2200,2600,offset);
     }
     private static Data get(String address,Set<String> allow,java.util.Map<String,String> headers,int max,String accept,boolean lenient,int connect,int read,int offset)throws IOException{
+        return get(address,allow,headers,max,accept,lenient,connect,read,offset,false);
+    }
+    private static Data get(String address,Set<String> allow,java.util.Map<String,String> headers,int max,String accept,boolean lenient,int connect,int read,int offset,boolean httpsOnly)throws IOException{
         boolean prefix=offset>=0;
         for (int hop=0;hop<3;hop++) {
-            URI uri = checked(address,allow);
+            URI uri=checked(httpsOnly?httpsAddress(address).toString():address,allow);
             HttpURLConnection conn = (HttpURLConnection)uri.toURL().openConnection();
             if(lenient&&conn instanceof javax.net.ssl.HttpsURLConnection)relaxTls((javax.net.ssl.HttpsURLConnection)conn);
             conn.setUseCaches(false); conn.setInstanceFollowRedirects(false);

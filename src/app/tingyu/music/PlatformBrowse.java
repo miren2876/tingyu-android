@@ -27,8 +27,8 @@ final class PlatformBrowse {
         if(PlatformCatalog.KW.equals(kind))return "kw";if(PlatformCatalog.KG.equals(kind))return "kg";
         if(PlatformCatalog.MG.equals(kind))return "mg";return PlatformCatalog.QS.equals(kind)?"qs":"";
     }
-    static boolean hasSongs(String code){return "wy".equals(code)||"tx".equals(code)||"kw".equals(code)||"kg".equals(code)||"mg".equals(code);}
-    static boolean hasDiscovery(String kind){return PlatformCatalog.QQ.equals(kind)||PlatformCatalog.KW.equals(kind)||PlatformCatalog.KG.equals(kind)||PlatformCatalog.QS.equals(kind);}
+    static boolean hasSongs(String code){return "wy".equals(code)||"tx".equals(code)||"kw".equals(code)||"kg".equals(code)||"mg".equals(code)||"qs".equals(code);}
+    static boolean hasDiscovery(String kind){return PlatformCatalog.WY.equals(kind)||PlatformCatalog.QQ.equals(kind)||PlatformCatalog.KW.equals(kind)||PlatformCatalog.KG.equals(kind)||PlatformCatalog.QS.equals(kind);}
     static final class Hit {
         final Library.Track track;final String mediaMid;
         Hit(Library.Track track,String mediaMid){this.track=track;this.mediaMid=mediaMid;}
@@ -91,6 +91,15 @@ final class PlatformBrowse {
                 if(!PlatformCatalog.songId(id)||title.isEmpty())continue;
                 entities.put(entity(id,title,true,PlatformCatalog.MG,miguImage(row),"咪咕 · "+row.optInt("followNums",0)+" 关注"));
             }
+        }else if("qs".equals(code)){
+            JSONObject data=QishuiCar.search(query,artists?"artist":"playlist",String.valueOf((page-1)*ENTITY),ENTITY);
+            JSONArray rows=data.optJSONArray("rows");
+            for(int i=0;count(rows)>0&&i<rows.length();i++){
+                JSONObject row=rows.optJSONObject(i);
+                JSONObject entity=artists?QishuiCar.searchArtist(row):QishuiCar.searchPlaylist(row);
+                if(entity!=null)entities.put(entity);
+            }
+            more=data.optBoolean("more");
         }else if("tx".equals(code)&&artists){
             entities=QqSignedSearch.artists(query,ENTITY);
         }else if("tx".equals(code)&&!artists){
@@ -166,6 +175,30 @@ final class PlatformBrowse {
     }
     static Page songPage(String code,String query,int page,int limit)throws IOException,JSONException{
         String q=PlatformCatalog.enc(query);limit=Math.min(PAGE,Math.max(1,limit));
+        if("qs".equals(code)){
+            JSONObject data=QishuiCar.search(query,"track",String.valueOf((page-1)*limit),limit);
+            JSONArray rows=data.optJSONArray("rows");
+            LinkedHashMap<String,Hit> found=new LinkedHashMap<>();
+            for(int i=0;rows!=null&&i<rows.length();i++){
+                Library.Track track=QishuiCar.searchTrack(rows.optJSONObject(i));
+                if(track!=null)found.putIfAbsent(track.source,new Hit(track,track.source));
+            }
+            return new Page(new ArrayList<>(found.values()),data.optBoolean("more")&&!found.isEmpty()?page+1:0);
+        }
+        if("tx".equals(code)){
+            try{
+                JSONObject signed=QqSignedSearch.songs(query,page,limit);
+                JSONArray signedRows=signed.optJSONArray("rows");int total=signed.optInt("total",-1);
+                LinkedHashMap<String,Hit> found=new LinkedHashMap<>();
+                for(int i=0;signedRows!=null&&i<signedRows.length()&&i<limit;i++){
+                    Hit hit=searchHit("tx",signedRows.optJSONObject(i));
+                    if(hit!=null)found.putIfAbsent(hit.track.source,hit);
+                }
+                if(!found.isEmpty())return new Page(new ArrayList<>(found.values()),total<0?(found.size()>=limit&&page<30?page+1:0):(total>page*limit?page+1:0));
+            }catch(Exception signedFailure){
+                Diagnostics.log("search","QQ signed search fallback "+PublicHttps.message(signedFailure,""));
+            }
+        }
         if("kw".equals(code)){
             String text=get("https://search.kuwo.cn/r.s?all="+q+"&ft=music&itemset=web_2013&client=kt&pn="+(page-1)+"&rn="+limit+"&rformat=json&encoding=utf8",null,1024*1024);
             if(!text.contains("'abslist'"))throw new IOException("酷我没有返回可识别的搜索结果。");
@@ -250,7 +283,7 @@ final class PlatformBrowse {
     static AudiusCatalog.Result kuwoPlaylist(String id,int limit)throws IOException,JSONException{
         if(!PlatformCatalog.songId(id))throw new IOException("无效的酷我歌单 ID。");
         LinkedHashMap<String,Library.Track> tracks=new LinkedHashMap<>();int total=0,omitted=0;String title="酷我歌单",cover="";
-        for(int page=0;page<20&&tracks.size()<limit;page++){
+        for(int page=0;page<PlatformCatalog.playlistPages(limit,50)&&tracks.size()<limit;page++){
             JSONObject body;
             try{
                 body=new JSONObject(get("https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid="+id+"&pn="+page+"&rn=50&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1",null,2*1024*1024));
@@ -284,7 +317,7 @@ final class PlatformBrowse {
                 total=data.optInt("musicNum",0);
             }
         }catch(IOException|JSONException ignored){}
-        for(int page=1;page<=30&&out.size()<limit;page++){
+        for(int page=1;page<=PlatformCatalog.playlistPages(limit,30)&&out.size()<limit;page++){
             JSONObject body=new JSONObject(get("https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo="+page
                 +"&pageSize=30&playlistId="+id,"https://m.music.migu.cn/",2*1024*1024));
             JSONObject data=body.optJSONObject("data");JSONArray rows=data==null?null:data.optJSONArray("songList");
@@ -302,7 +335,14 @@ final class PlatformBrowse {
     }
     static AudiusCatalog.Result recommend(String kind)throws IOException,JSONException{
         LinkedHashMap<String,JSONObject> lists=new LinkedHashMap<>();
-        if(PlatformCatalog.QQ.equals(kind)){
+        if(PlatformCatalog.WY.equals(kind)){
+            JSONObject root=PlatformCatalog.get(kind,"/api/toplist","",1024*1024);
+            JSONArray entries=root.optJSONArray("list");
+            if(root.optInt("code",-1)!=200||entries==null)throw new IOException("网易云未返回公开榜单。");
+            for(int i=0;i<Math.min(18,entries.length());i++){
+                JSONObject row=entries.optJSONObject(i);if(row!=null)playlist(lists,kind,row.optString("id"),row.optString("name"),row.optString("coverImgUrl"));
+            }
+        }else if(PlatformCatalog.QQ.equals(kind)){
             JSONObject request=new JSONObject().put("comm",new JSONObject().put("ct",24).put("cv",0))
                 .put("req",new JSONObject().put("module","playlist.PlayListPlazaServer").put("method","get_playlist_by_tag")
                     .put("param",new JSONObject().put("id",10000000).put("sin",0).put("size",10).put("order",5).put("cur_page",1)));
@@ -333,7 +373,9 @@ final class PlatformBrowse {
         }
         if(lists.isEmpty())throw new IOException(PlatformCatalog.name(kind)+"未返回可浏览的公开精选歌单。");
         JSONArray entries=new JSONArray(lists.values());int tries=0;
-        for(String id:lists.keySet()){
+        ArrayList<String> ordered=new ArrayList<>(lists.keySet());
+        if(PlatformCatalog.WY.equals(kind)&&ordered.remove("3778678"))ordered.add(0,"3778678");
+        for(String id:ordered){
             if(tries++==2)break;
             try{AudiusCatalog.Result d=PlatformCatalog.detail(kind,id,"",24);if(!d.tracks.isEmpty())return new AudiusCatalog.Result(d.title,d.tracks,d.skipped,entries).withCover(d.cover);}
             catch(IOException|JSONException ignored){}
@@ -343,7 +385,7 @@ final class PlatformBrowse {
     private static void playlist(Map<String,JSONObject> out,String kind,String id,String name,String art)throws JSONException{
         if(!PlatformCatalog.songId(id)||name.trim().isEmpty()||out.size()>=32)return;
         out.putIfAbsent(id,new JSONObject().put("id",id).put("title",label(name,"公开歌单",100)).put("platform",kind).put("kind","playlist")
-            .put("subtitle",PlatformCatalog.name(kind)+" · 公开精选").put("artwork",PlatformCatalog.artUrl(art)));
+            .put("subtitle",PlatformCatalog.name(kind)+" · 公开精选").put("artwork",PlatformCatalog.templateArt(art,240)));
     }
     private static Map<String,String> headers(String referer){
         Map<String,String> h=new LinkedHashMap<>();h.put("User-Agent",QqMusic.BROWSER_UA);if(referer!=null)h.put("Referer",referer);return h;

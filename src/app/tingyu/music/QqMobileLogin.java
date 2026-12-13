@@ -40,12 +40,12 @@ final class QqMobileLogin {
     private final LinearLayout body;
     private final TextView status;
     private final ImageView image;
-    private final AlertDialog dialog;
+    private final MiuixSheet dialog;
     private WebView transport;
     private volatile int generation;
     private long deadline;
 
-    static AlertDialog show(Activity activity,Verify verify){return new QqMobileLogin(activity,verify).dialog;}
+    static MiuixSheet show(Activity activity,Verify verify){return new QqMobileLogin(activity,verify).dialog;}
     private QqMobileLogin(Activity activity,Verify verify){
         this.activity=activity;this.verify=verify;
         body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);
@@ -55,7 +55,7 @@ final class QqMobileLogin {
         image=new ImageView(activity);image.setContentDescription("QQ 音乐手机客户端扫码授权二维码");image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         body.addView(image,new LinearLayout.LayoutParams(-1,(int)(220*density)));
         status=new TextView(activity);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status);
-        dialog=new AlertDialog.Builder(activity).setTitle("QQ 音乐 · 手机扫码登录").setView(body)
+        dialog=new MiuixSheet.Builder(activity).setTitle("QQ 音乐 · 手机扫码登录").setView(body)
             .setPositiveButton("刷新二维码",null).setNegativeButton("关闭",null).create();
         dialog.setOnDismissListener(d->{generation++;main.removeCallbacksAndMessages(null);destroyTransport();});
         dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

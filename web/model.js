@@ -13,7 +13,7 @@
     return rows;
   }
   function tracksById(catalog, ids) {
-    const byId = new Map(catalog.map(t => [t.id, t]));
+    const byId = catalog instanceof Map ? catalog : new Map(catalog.map(t => [t.id, t]));
     return uniq(ids).map(id => byId.get(id)).filter(Boolean);
   }
   function ordered(tracks, ids = []) {
@@ -54,21 +54,29 @@
     if (value.translations && typeof value.translations === 'object') result.translations = bounded(value.translations, LYRIC_TRACKS, LYRIC_CHARS, keep);
     return result;
   }
+  const discoverSources=Object.freeze(['netease','qq','kuwo','kugou','qishui']);
+  const roamSources=value=>uniq(list(value).filter(source=>discoverSources.includes(source)));
+  const accountPlatforms=Object.freeze(['netease','qq','qishui']);
+  const accountKey=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)?value:'';
   function state(raw, keep) {
     try {
       const data = JSON.parse(raw || '{}') || {};
       const playlists = list(data.playlists).filter(item => item && validId(item.id) && text(item.title, 32)).slice(0, 150);
       const lyrics = Object.create(null), translations = Object.create(null), manual = Object.create(null);
       for (const [id,value] of Object.entries(data.translations||{}))if(validId(id)&&typeof value==='string')translations[id]=value.slice(0,90000);
-      const source=(value,fallback)=>['local','netease','qq','kuwo','kugou','qishui','audius'].includes(value)?value:fallback;
+      const source=(value,fallback)=>value==='local'||discoverSources.includes(value)?value:fallback;
+      const roam=roamSources(data.roamSources);
       for (const [id, value] of Object.entries(data.lyrics || {})) if (validId(id) && typeof value === 'string') lyrics[id] = value.slice(0, 90000);
       for (const [id, ids] of Object.entries(data.manual || {}).slice(0, 160)) if (validId(id) && Array.isArray(ids)) manual[id] = uniq(ids.filter(validId)).slice(0, 2000);
       return compact({ liked: uniq(list(data.liked).filter(validId)), playlists: playlists.map(p => ({id:p.id,title:text(p.title,32),tracks:uniq(list(p.tracks).filter(validId))})),
         hiddenLocal: uniq(list(data.hiddenLocal).filter(validId)), saved: data.saved === true, wifiOnly: data.wifiOnly !== false,
-        lyrics, translations, showTranslation:data.showTranslation!==false, dailySource:source(data.dailySource,'local'), discoverSource:source(data.discoverSource,'audius'), manual, recent: uniq(list(data.recent).filter(validId)).slice(0, 60),
+        lyrics, translations, showTranslation:data.showTranslation!==false, dailySource:source(data.dailySource,'local'), discoverSource:source(data.discoverSource,'netease'), roamSources:roam.length>=2?roam:['netease','qishui','qq'], manual, recent: uniq(list(data.recent).filter(validId)).slice(0, 60),
         searchHistory:uniq(list(data.searchHistory).map(word=>text(word,100)).filter(Boolean)).slice(0,12), lyricAuto:data.lyricAuto===true,
-        qqPlaylistOwner:typeof data.qqPlaylistOwner==='string'&&/^[a-f0-9-]{36}$/.test(data.qqPlaylistOwner)?data.qqPlaylistOwner:'',
-         platformLists:Object.fromEntries(['netease','qq','qishui'].map(platform=>[platform,
+        localBackupMask:Number.isInteger(data.localBackupMask)&&data.localBackupMask>=1&&data.localBackupMask<=15?data.localBackupMask:1,
+         ...(Array.isArray(data.sourceGroups)?{sourceGroups:data.sourceGroups}:{}),
+         ...(Array.isArray(data.clearedDownloads)?{clearedDownloads:data.clearedDownloads}:{}),
+        platformPlaylistOwners:Object.fromEntries(accountPlatforms.map(platform=>[platform,accountKey(data.platformPlaylistOwners?.[platform]??(platform==='qq'?data.qqPlaylistOwner:''))])),
+         platformLists:Object.fromEntries(accountPlatforms.map(platform=>[platform,
           list(data.platformLists?.[platform]).filter(row=>row&&typeof row.id==='string'&&/^[0-9]{1,22}$/.test(row.id)).slice(0,200)
             .map(row=>({id:row.id,title:text(row.title,100)||'未命名歌单',count:Math.max(0,Number(row.count)||0),cover:typeof row.cover==='string'?row.cover.slice(0,300):'',stamp:typeof row.stamp==='string'?row.stamp.slice(0,40):''}))])) }, keep);
     } catch { return state('{}'); }
@@ -146,7 +154,7 @@
       if (/^#EXTINF:/i.test(line)) { const comma=line.indexOf(','); metadata = comma===-1 ? '' : text(line.slice(comma+1)); continue; }
       if (!line || line.startsWith('#')) continue;
       const display = metadata; metadata = '';
-      if (entries.length >= 100) { skipped++; continue; }
+      if (entries.length >= 2000) { skipped++; continue; }
       let filename = line.split(/[\\/]/).at(-1).split(/[?#]/)[0];
       try { filename = decodeURIComponent(filename); } catch {}
       filename = filename.replace(/\.[a-z\d]{2,7}$/i,'');
@@ -164,6 +172,17 @@
     }
     if (!entries.length) throw Error('歌单中没有可加入曲目。先导入本机对应歌曲，或使用有效的 HTTPS 音频直链。');
     return {title,entries,skipped};
+  }
+  function roamQueue(groups) {
+    const seen=new Set(), ids=new Set(), queue=[];
+    const length=Math.max(0,...groups.map(group=>group.length));
+    for(let i=0;i<length;i++)for(const group of groups){
+      const track=group[i];if(!validId(track?.id)||ids.has(track.id))continue;
+      const key=track.title&&track.artist?`${fold(track.title)}\n${fold(track.artist)}`:'';
+      if(key&&seen.has(key))continue;
+      ids.add(track.id);if(key)seen.add(key);queue.push(track);
+    }
+    return queue;
   }
   function daily(tracks, liked, recent, day) {
     const available=tracks.filter(t=>t.kind!=='demo'), pool=available.length ? available : tracks;
@@ -188,7 +207,7 @@
       return alt&&Math.abs(alt.time-row.time)<=450?{...row,translation:second[index++].text}:row;
     });
   }
-  const model = { state, compact, filter, tracksById, ordered, move, add, remove, exportLists, importLists, audioUrl, importSources, importSourceFeed, importM3u, daily, lrc, lyricLines };
+  const model = { state, compact, filter, tracksById, ordered, move, add, remove, exportLists, importLists, audioUrl, importSources, importSourceFeed, importM3u, daily, discoverSources, roamSources, roamQueue, accountPlatforms, accountKey, lrc, lyricLines };
   if (typeof module !== 'undefined') module.exports = model;
   else window.TingyuModel = model;
 })();

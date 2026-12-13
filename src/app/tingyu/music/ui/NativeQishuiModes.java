@@ -1,0 +1,76 @@
+package app.tingyu.music;
+
+import android.app.Activity;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
+import org.json.JSONArray;
+
+/** The classic mode tabs, bound to the existing scene directory. */
+final class NativeQishuiModes extends LinearLayout {
+    private final Activity activity;
+    private final Executor network;
+    private final BiConsumer<QishuiMode,Boolean> choose;
+    private final LinearLayout tabs;
+    private final TextView description,status;
+    private final Button open,play,retry;
+    private List<QishuiMode> modes=QishuiMode.modes(null);
+    private QishuiMode selected=QishuiMode.DEFAULT;
+    private boolean requested,loading;
+
+    NativeQishuiModes(Activity context,Executor network,BiConsumer<QishuiMode,Boolean> choose){
+        super(context);activity=context;this.network=network;this.choose=choose;setOrientation(VERTICAL);
+        TextView heading=text("汽水播放模式",20,NativeBackupLayout.TEXT);heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setAccessibilityHeading(true);addView(heading);
+        HorizontalScrollView scroll=new HorizontalScrollView(context);scroll.setHorizontalScrollBarEnabled(false);
+        tabs=new LinearLayout(context);scroll.addView(tabs,new android.widget.FrameLayout.LayoutParams(-2,-2));put(scroll,8);
+        description=text("",13,NativeBackupLayout.MUTED);put(description,8);
+        LinearLayout actions=new LinearLayout(context);actions.setGravity(Gravity.CENTER_VERTICAL);
+        open=button("",false,()->choose.accept(selected,false));open.setSingleLine(true);open.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        play=button("播放此模式",true,()->choose.accept(selected,true));
+        actions.addView(open,new LayoutParams(0,-2,1));LayoutParams playSize=new LayoutParams(-2,-2);playSize.setMarginStart(dp(8));actions.addView(play,playSize);put(actions,8);
+        status=text("",13,NativeBackupLayout.MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);status.setVisibility(GONE);put(status,8);
+        retry=button("重试读取场景",false,this::load);retry.setVisibility(GONE);put(retry,4);
+        populateTabs();showChoice();
+    }
+    void resume(){if(!requested&&isShown())load();}
+    private void load(){
+        if(loading)return;loading=true;requested=true;status.setText("正在读取汽水场景…");status.setVisibility(VISIBLE);retry.setVisibility(GONE);
+        network.execute(()->{
+            try{JSONArray results=QishuiCar.scenes();List<QishuiMode> updated=QishuiMode.modes(results);activity.runOnUiThread(()->{
+                if(activity.isFinishing()||activity.isDestroyed())return;
+                String key=selected.key();modes=updated;selected=QishuiMode.DEFAULT;
+                for(QishuiMode mode:modes)if(mode.key().equals(key)){selected=mode;break;}
+                loading=false;populateTabs();showChoice();status.setText(modes.size()==2?"平台暂未返回可选场景。":"");status.setVisibility(modes.size()==2?VISIBLE:GONE);retry.setVisibility(modes.size()==2?VISIBLE:GONE);
+            });}catch(Exception failure){String why=PublicHttps.message(failure,"暂时无法读取汽水场景。");activity.runOnUiThread(()->{
+                if(activity.isFinishing()||activity.isDestroyed())return;loading=false;status.setText(why);status.setVisibility(VISIBLE);retry.setVisibility(VISIBLE);
+            });}
+        });
+    }
+    private void populateTabs(){
+        tabs.removeAllViews();
+        for(QishuiMode mode:modes){
+            Button tab=button(mode.title,false,()->{selected=mode;showChoice();});
+            tab.setTag(mode);LayoutParams size=new LayoutParams(-2,dp(44));if(tabs.getChildCount()>0)size.setMarginStart(dp(8));tabs.addView(tab,size);
+        }
+    }
+    private void showChoice(){
+        open.setText("打开"+selected.title+"  ›");open.setContentDescription("打开"+selected.title+"歌单");
+        play.setContentDescription("播放"+selected.title);description.setText(selected.description);
+        for(int i=0;i<tabs.getChildCount();i++){
+            Button tab=(Button)tabs.getChildAt(i);boolean on=tab.getTag()==selected;
+            tab.setSelected(on);tab.setTextColor(on?NativeBackupLayout.PRIMARY:NativeBackupLayout.TEXT);
+            GradientDrawable bg=new GradientDrawable();bg.setColor(on?0xffdbe8ff:NativeBackupLayout.SURFACE);bg.setCornerRadius(dp(20));tab.setBackground(bg);
+        }
+    }
+    private void put(android.view.View view,int gap){LayoutParams p=new LayoutParams(-1,-2);p.topMargin=dp(gap);addView(view,p);}
+    private int dp(int value){return MiuixSheet.dp(this,value);}
+    private TextView text(String value,int size,int color){TextView t=new TextView(activity);t.setText(value);t.setTextColor(color);t.setTextSize(size);return t;}
+    private Button button(String title,boolean primary,Runnable work){Button b=new Button(activity);MiuixSheet.styleButton(b,primary);b.setText(title);b.setOnClickListener(v->work.run());return b;}
+}

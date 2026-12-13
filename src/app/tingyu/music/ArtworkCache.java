@@ -25,7 +25,48 @@ final class ArtworkCache {
     private static final java.util.concurrent.Semaphore GATE=new java.util.concurrent.Semaphore(6);
     private ArtworkCache(Context context) { this.context=context.getApplicationContext(); }
     static synchronized ArtworkCache get(Context context){if(shared==null)shared=new ArtworkCache(context);return shared;}
-    Bitmap thumbnail(Library.Track track){byte[] bytes=load(track);return bytes==null||bytes.length==0?null:BitmapFactory.decodeByteArray(bytes,0,bytes.length);}
+    private static Bitmap bitmap(byte[] bytes){return bytes==null||bytes.length==0?null:BitmapFactory.decodeByteArray(bytes,0,bytes.length);}
+    Bitmap thumbnail(Library.Track track){
+        if(track==null)return null;
+        Bitmap remembered=bitmap(readSourceImage(coverDir(),track.id));
+        return remembered!=null?remembered:bitmap(load(track));
+    }
+    Bitmap rememberSourceCover(Library.Track original,Library.Track candidate){
+        Bitmap existing=thumbnail(original);
+        if(existing!=null){existing.recycle();return null;}
+        byte[] jpeg=load(candidate);Bitmap answer=bitmap(jpeg);
+        if(answer==null)return null;
+        if(!saveSourceImage(coverDir(),original.id,jpeg)){answer.recycle();return null;}
+        return answer;
+    }
+    static String sourcePath(String id){return id!=null&&id.matches("[a-z0-9-]{1,48}")?"cover/"+id+"/source.jpg":"";}
+    private static java.io.File sourceFile(java.io.File dir,String id){return sourcePath(id).isEmpty()?null:new java.io.File(dir,"resolved-"+id+".img");}
+    private static boolean usableSource(java.io.File file){return file!=null&&file.isFile()&&file.length()>2&&file.length()<=3*1024*1024;}
+    static byte[] readSourceImage(java.io.File dir,String id){
+        java.io.File file=sourceFile(dir,id);if(!usableSource(file))return null;
+        try{return java.nio.file.Files.readAllBytes(file.toPath());}catch(IOException ignored){return null;}
+    }
+    static boolean saveSourceImage(java.io.File dir,String id,byte[] jpeg){
+        java.io.File file=sourceFile(dir,id);if(file==null||jpeg==null||jpeg.length<4||jpeg.length>3*1024*1024||(jpeg[0]&255)!=255||(jpeg[1]&255)!=216)return false;
+        java.nio.file.Path temp=null;
+        try{
+            java.nio.file.Files.createDirectories(dir.toPath());temp=java.nio.file.Files.createTempFile(dir.toPath(),"resolved-", ".tmp");
+            java.nio.file.Files.write(temp,jpeg);
+            java.nio.file.Files.move(temp,file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        }catch(IOException|RuntimeException ignored){return false;}
+        finally{if(temp!=null)try{java.nio.file.Files.deleteIfExists(temp);}catch(IOException ignored){}}
+    }
+    String storedSourcePath(String id){return usableSource(sourceFile(coverDir(),id))?sourcePath(id):"";}
+    String sourceIds(){
+        org.json.JSONArray out=new org.json.JSONArray();java.io.File[] files=coverDir().listFiles();
+        if(files!=null)for(java.io.File file:files){
+            String name=file.getName();if(!name.startsWith("resolved-")||!name.endsWith(".img")||!usableSource(file))continue;
+            String id=name.substring(9,name.length()-4);if(!sourcePath(id).isEmpty())out.put(id);
+        }
+        return out.toString();
+    }
+    WebResourceResponse responseSource(String id)throws IOException{return render(readSourceImage(coverDir(),id));}
     /** 封面按「曲目 + 封面地址」落盘，进程重启后第一帧就能显示，不必先看到占位图。 */
     private static final java.util.concurrent.Executor DISK=java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.io.File coverDir(){return new java.io.File(context.getFilesDir(),"covers");}
@@ -40,16 +81,9 @@ final class ArtworkCache {
     }
     /** 只按曲目 id 建键：封面地址不持久化，冷启动时为空，用「id+地址」在第二次启动必然对不上。 */
     private java.io.File diskFor(Library.Track t){ return diskForKey("t:"+t.id); }
-    long diskBytes(){
-        long total=0;
-        java.io.File[] files=coverDir().listFiles();
-        if(files!=null)for(java.io.File file:files)total+=file.length();
-        return total;
-    }
-    void clearDisk(){
-        java.io.File[] files=coverDir().listFiles();
-        if(files!=null)for(java.io.File file:files)file.delete();
-        cache.evictAll();
+    long diskBytes(){return CacheFiles.bytes(CacheFiles.entries(coverDir(),CacheFiles::cover));}
+    CacheFiles.Removal clearDisk(){
+        CacheFiles.Removal report=CacheFiles.remove(coverDir(),CacheFiles::cover,-1);cache.evictAll();return report;
     }
     private byte[] load(Library.Track track) {
         byte[] cover = null;
@@ -93,7 +127,7 @@ final class ArtworkCache {
     }
     WebResourceResponse response(Library.Track track)throws IOException{
         byte[] cover=load(track);
-        if (cover == null || cover.length == 0) return new WebResourceResponse("image/jpeg",null,200,"OK",Collections.singletonMap("Cache-Control","no-store"),context.getAssets().open("web/assets/ai-photo-scenery-01.jpg"));
+        if (cover == null || cover.length == 0) throw new IOException("No song artwork");
         return new WebResourceResponse("image/jpeg",null,200,"OK",Collections.singletonMap("Cache-Control","private, max-age=600"),new ByteArrayInputStream(cover));
     }
     private byte[] fromTrack(Library.Track t) throws Exception {
@@ -168,7 +202,7 @@ final class ArtworkCache {
         return render(bytes);
     }
     private WebResourceResponse render(byte[] bytes)throws IOException{
-        if(bytes==null||bytes.length==0)return new WebResourceResponse("image/jpeg",null,200,"OK",Collections.singletonMap("Cache-Control","no-store"),context.getAssets().open("web/assets/ai-photo-scenery-01.jpg"));
+        if(bytes==null||bytes.length==0)throw new IOException("No artwork image");
         return new WebResourceResponse("image/jpeg",null,200,"OK",Collections.singletonMap("Cache-Control","private, max-age=600"),new ByteArrayInputStream(bytes));
     }
     private static byte[] normalize(byte[] raw)throws IOException{

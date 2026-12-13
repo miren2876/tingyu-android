@@ -11,6 +11,8 @@ assert.deepEqual(model.filter(songs,' 海平面 潮声 ', 'title').map(t=>t.id),
 assert.deepEqual(model.filter(songs,'找不到'), []);
 assert.deepEqual(model.filter(songs,'','reverse').map(t=>t.id), ['a','c','b']);
 assert.equal(songs[0].id, 'b');
+const songIndex = new Map(songs.map(track => [track.id, track]));
+assert.deepEqual(model.tracksById(songIndex, ['c','missing','a','c']), [songs[1], songs[2]], 'catalog index preserves order, aliases and deduplication');
 assert.deepEqual(model.add(['b'],['c','c','b']), ['b','c']);
 assert.deepEqual(model.remove(['b','a','c'],['a']), ['b','c']);
 assert.equal(model.state('{').wifiOnly, true);
@@ -45,16 +47,32 @@ const m3u=model.importM3u('\uFEFF#EXTM3U\n#PLAYLIST:海边\n#EXTINF:10,海平面
 assert.deepEqual(m3u,{title:'海边',entries:[{id:'b',title:'潮声 10',artist:'海平面'},{title:'归途',artist:'远方',url:'https://media.example.com/a.mp3'}],skipped:2});
 assert.throws(()=>model.importM3u('#EXTM3U\n#EXT-X-TARGETDURATION:10\nhttps://example.com/segment.ts',songs),/HLS/);
 assert.throws(()=>model.importM3u('C:\\Private\\未导入.mp3',songs),/没有可加入/);
+const largeM3u=model.importM3u('#EXTM3U\n'+Array.from({length:713},(_,i)=>`https://media.example.com/song-${i}.mp3`).join('\n'),[]);
+assert.equal(largeM3u.entries.length,713,'a playlist file can preview more than 500 entries');
+assert.equal(largeM3u.skipped,0);
 const daily=model.daily([...songs,{id:'demo-1',kind:'demo',title:'测试',artist:'随包'}],['a'],[],'2026-12-06');
 assert.equal(daily[0].id,'a'); assert.equal(daily.length,3);
+assert.deepEqual(model.state('{"roamSources":["qq","local","qq","netease","unknown"]}').roamSources,['qq','netease']);
+assert.deepEqual(model.state('{"roamSources":["qq"]}').roamSources,['netease','qishui','qq']);
+assert.deepEqual(model.roamQueue([[songs[0],songs[1]],[songs[2],{...songs[0],id:'other-source'}]]).map(t=>t.id),['b','a','c']);
+assert.deepEqual(model.roamQueue([[],[songs[2]],[]]).map(t=>t.id),['a']);
 assert.deepEqual(model.state(JSON.stringify({searchHistory:['空','空','  ','新']})).searchHistory,['空','新']);
 assert.deepEqual(model.lrc('[offset:-100]\n[00:02.05][00:01.2]你好\n[00:00.01]开始'),[{time:0,text:'开始'},{time:1100,text:'你好'},{time:1950,text:'你好'}]);
 assert.deepEqual(model.lyricLines('[00:01]a\n[00:05]b','[00:01.19]译文 A\n[00:08]other'),[{time:1000,text:'a',translation:'译文 A'},{time:5000,text:'b'}]);
 assert.equal(model.state(JSON.stringify({dailySource:'netease',discoverSource:'qishui',showTranslation:false})).dailySource,'netease');
-assert.equal(model.state(JSON.stringify({discoverSource:'invalid'})).discoverSource,'audius');
+assert.equal(model.state(JSON.stringify({discoverSource:'invalid'})).discoverSource,'netease');
+assert.equal(model.state(JSON.stringify({discoverSource:'audius'})).discoverSource,'netease');
+assert.ok(!model.discoverSources.includes('audius'));
+const previousOwner='11111111-1111-3111-8111-111111111111';
+const previousState=model.state(JSON.stringify({qqPlaylistOwner:previousOwner,platformLists:{qq:[{id:'12',title:'原预览'}]},playlists:[{id:'local-list',title:'本地保留',tracks:[]}]}));
+assert.deepEqual(previousState.platformPlaylistOwners,{netease:'',qq:previousOwner,qishui:''});
+assert.equal(previousState.platformLists.qq[0].title,'原预览');
+assert.equal(previousState.playlists[0].title,'本地保留');
+assert.equal(model.accountKey('a'.repeat(36)),'');
+assert.equal(model.state(JSON.stringify({qqPlaylistOwner:previousOwner,platformPlaylistOwners:{qq:''}})).platformPlaylistOwners.qq,'');
 const web = path.join(__dirname, '../web');
 const svg = fs.readFileSync(path.join(web,'icons.svg'),'utf8');
-for (const file of ['app.js','source-manager.js']) {
+for (const file of ['app.js','source-manager.js','source-variables.js']) {
   const code = fs.readFileSync(path.join(web,file),'utf8');
   new (require('node:vm').Script)(code,{filename:file});
   for (const [,icon] of code.matchAll(/\bicon\('([a-z-]+)'/g)) assert.ok(svg.includes(`id="ic-tabler-${icon}-outline"`), `Missing symbol: ${icon}`);

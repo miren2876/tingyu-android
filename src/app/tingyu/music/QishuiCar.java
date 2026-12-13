@@ -178,20 +178,29 @@ final class QishuiCar {
         return "";
     }
 
+    static IOException recommendationFailure(String stage,Exception failure){
+        String reason=failure instanceof java.net.SocketTimeoutException?"超时。":
+            failure instanceof java.net.UnknownHostException?"失败：无法解析服务域名。":
+            failure instanceof javax.net.ssl.SSLException?"失败：未能建立安全连接。":
+            failure instanceof java.net.ConnectException?"失败：无法连接服务。":
+            failure instanceof JSONException?"失败：平台返回格式异常。":"失败：平台暂未返回可用结果。";
+        return new IOException(stage+reason,failure);
+    }
+
     private static JSONObject call(String path,String body)throws IOException,JSONException{
         Map<String,String> headers=new LinkedHashMap<>();
         headers.put("Content-Type","application/json");
         headers.put("Accept","application/json");
-        headers.put("access-token",token());
+        try{headers.put("access-token",token());}
+        catch(IOException|JSONException e){throw recommendationFailure("准备汽水推荐连接",e);}
+        String stage=path.equals("/feed/mode/")?"读取汽水场景":"读取汽水推荐曲目";
         String url=OPEN+PATH+path+"?"+params("");
-        String response=PublicHttps.post(url,java.util.Collections.singleton("open.douyin.com"),headers,body,4*1024*1024,"application/json").utf8();
-        JSONObject root=new JSONObject(response);
-        JSONObject data=root.optJSONObject("data");
-        if(data==null){
-            String message=root.optString("status_info");
-            throw new IOException("汽水默认模式暂不可用"+(message.isEmpty()?"":("："+Library.label(message,"",80))));
-        }
-        return data;
+        try{
+            JSONObject root=new JSONObject(PublicHttps.post(url,java.util.Collections.singleton("open.douyin.com"),headers,body,4*1024*1024,"application/json").utf8());
+            JSONObject data=root.optJSONObject("data");
+            if(data==null)throw new IOException("平台未提供推荐数据。");
+            return data;
+        }catch(IOException|JSONException e){throw recommendationFailure(stage,e);}
     }
 
     private static synchronized String token()throws IOException,JSONException{
@@ -226,6 +235,81 @@ final class QishuiCar {
         return out+(extra==null?"":extra);
     }
 
+    /** Anonymous open-platform track search; the same client token the car feed already uses. */
+    static JSONObject search(String query,String type,String cursor,int limit)throws IOException,JSONException{
+        String q=Library.label(query,"",100);
+        if(q.isEmpty())throw new IOException("搜索关键词为空。");
+        String token=token();
+        JSONObject body=new JSONObject().put("q",q).put("search_type",type)
+            .put("cursor",cursor==null||cursor.isEmpty()?"0":cursor).put("search_method","input").put("search_scene","main");
+        String url=OPEN+PATH+"/search/?"+params("&access_token="+PlatformCatalog.enc(token));
+        Map<String,String> headers=new LinkedHashMap<>();
+        headers.put("Content-Type","application/json");
+        headers.put("Accept","application/json");
+        headers.put("access-token",token);
+        JSONObject root=new JSONObject(PublicHttps.post(url,java.util.Collections.singleton("open.douyin.com"),headers,body.toString(),4*1024*1024,"application/json").utf8());
+        JSONObject data=root.optJSONObject("data");
+        if(data==null)throw new IOException("汽水搜索没有返回结果。");
+        JSONArray groups=data.optJSONArray("result_groups");
+        JSONArray rows=new JSONArray();boolean more=false;
+        for(int g=0;groups!=null&&g<groups.length();g++){
+            JSONObject group=groups.optJSONObject(g);if(group==null)continue;
+            JSONArray items=group.optJSONArray("data");
+            for(int i=0;items!=null&&i<items.length()&&rows.length()<limit;i++){
+                JSONObject item=items.optJSONObject(i);if(item!=null)rows.put(item);
+            }
+            more=more||group.optBoolean("has_more");
+        }
+        return new JSONObject().put("rows",rows).put("more",more);
+    }
+    static JSONObject searchArtist(JSONObject item){
+        try{
+            JSONObject entity=item==null?null:item.optJSONObject("entity");
+            JSONObject artist=entity==null?null:entity.optJSONObject("artist");
+            JSONObject base=artist==null?null:artist.optJSONObject("base_info");
+            if(base==null)return null;
+            String id=base.optString("id"),title=Library.label(base.optString("full_display_name",base.optString("name")),"",100);
+            if(!PlatformCatalog.songId(id)||title.isEmpty())return null;
+            return new JSONObject().put("id",id).put("title",title).put("platform",PlatformCatalog.QS).put("kind","artist")
+                .put("artwork",PlatformCatalog.qsImage(base.optJSONObject("url_avatar")))
+                .put("subtitle","汽水 · "+base.optInt("count_tracks",0)+" 首");
+        }catch(Exception e){return null;}
+    }
+    static JSONObject searchPlaylist(JSONObject item){
+        try{
+            JSONObject entity=item==null?null:item.optJSONObject("entity");
+            JSONObject list=entity==null?null:entity.optJSONObject("playlist");
+            JSONObject base=list==null?null:list.optJSONObject("base_info");
+            if(base==null)return null;
+            String id=base.optString("id"),title=Library.label(base.optString("title"),"",100);
+            if(!PlatformCatalog.songId(id)||title.isEmpty())return null;
+            return new JSONObject().put("id",id).put("title",title).put("platform",PlatformCatalog.QS).put("kind","playlist")
+                .put("artwork","").put("subtitle","汽水歌单");
+        }catch(Exception e){return null;}
+    }
+    static Library.Track searchTrack(JSONObject item){
+        try{
+            JSONObject entity=item==null?null:item.optJSONObject("entity");
+            JSONObject track=entity==null?null:entity.optJSONObject("track");
+            if(track==null)return null;
+            JSONObject base=track.optJSONObject("base_info");
+            String id=base==null?"":base.optString("id",entity.optString("id"));
+            String title=Library.label(base==null?"":base.optString("name"),"",160);
+            if(!PlatformCatalog.songId(id)||title.isEmpty())return null;
+            String artist="";
+            JSONObject related=track.optJSONObject("related_info");
+            JSONArray links=related==null?null:related.optJSONArray("artist_links");
+            StringBuilder names=new StringBuilder();
+            for(int i=0;links!=null&&i<links.length();i++){
+                String name=Library.label(links.optJSONObject(i)==null?"":links.optJSONObject(i).optString("name"),"",40);
+                if(name.isEmpty())continue;
+                if(names.length()>0)names.append(" / ");
+                names.append(name);
+            }
+            artist=names.length()==0?"未知歌手":names.toString();
+            return Library.networkTrack(PlatformCatalog.QS,id,title,artist,base==null?0:base.optInt("duration_ms",0));
+        }catch(Exception e){return null;}
+    }
     private static String deviceId(){
         StringBuilder id=new StringBuilder().append(9);
         while(id.length()<19)id.append(RANDOM.nextInt(10));

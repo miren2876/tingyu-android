@@ -9,7 +9,7 @@ import java.util.Locale;
 /** The preference is only a starting tier; all fallback state belongs to one playback request. */
 enum StreamQuality {
     FLAC("flac","无损",999,"flac","flac24bit","24bit","hires","lossless","master"),
-    HIGH("320k","320k",320,"320k"), MEDIUM("192k","192k",192,"192k","256k"),
+    HIGH("320k","320k",320,"320k"), AAC256("256k","256k",256,"256k","aac256"), MEDIUM("192k","192k",192,"192k"),
     STANDARD("128k","128k",128,"128k"), LOW("low","低于 128k",64,"96k","64k"), UNKNOWN("unknown","未识别",0);
 
     static final String DEFAULT_PRIORITY="origin,kg,kw,tx,wy,mg,qs";
@@ -20,6 +20,7 @@ enum StreamQuality {
         this.key=key;this.label=label;this.kbps=kbps;this.scriptTypes=scriptTypes;
     }
     static boolean validMode(String value){return "auto".equals(value)||"flac".equals(value)||"high".equals(value)||"medium".equals(value)||"standard".equals(value);}
+    static String preferenceMode(String value){return "lossless".equals(value)?"flac":validMode(value)?value:"auto";}
     static StreamQuality target(String mode){
         if("high".equals(mode))return HIGH;
         if("medium".equals(mode))return MEDIUM;
@@ -29,7 +30,7 @@ enum StreamQuality {
     static StreamQuality fromKey(String key){for(StreamQuality t:values())if(t.key.equals(key))return t;return UNKNOWN;}
     static StreamQuality fromBitrate(int value){
         int kb=value>1000?value/1000:value;
-        return kb>=320?HIGH:kb>=192?MEDIUM:kb>=128?STANDARD:kb>0?LOW:UNKNOWN;
+        return kb>=320?HIGH:kb>=256?AAC256:kb>=192?MEDIUM:kb>=128?STANDARD:kb>0?LOW:UNKNOWN;
     }
     static List<StreamQuality> tiers(String mode){return Arrays.asList(values()).subList(target(mode).ordinal(),UNKNOWN.ordinal());}
     static String normalizePriority(String value){
@@ -91,6 +92,7 @@ enum StreamQuality {
     static StreamQuality inspect(byte[] data,int start){
         if(start<0||start+4>data.length)return UNKNOWN;
         if(data[start]=='f'&&data[start+1]=='L'&&data[start+2]=='a'&&data[start+3]=='C')return FLAC;
+        if(start+12<=data.length&&"ftyp".equals(fourcc(data,start+4)))return mp4(data,start,data.length,0,false);
         int max=Math.min(data.length-4,start+256);
         for(int i=start;i<=max;i++){
             int kb=mp3Rate(data,i);if(kb==0)continue;
@@ -102,6 +104,37 @@ enum StreamQuality {
             if(second==kb)return fromBitrate(kb);
         }
         return UNKNOWN;
+    }
+    private static String fourcc(byte[] b,int at){return new String(b,at,4,java.nio.charset.StandardCharsets.US_ASCII);}
+    private static long u32(byte[] b,int at){return ((long)(b[at]&255)<<24)|((long)(b[at+1]&255)<<16)|((long)(b[at+2]&255)<<8)|(b[at+3]&255);}
+    /** 只读有边界的音轨 box；请求的档位和 URL 扩展名不作为真实音质证据。 */
+    private static StreamQuality mp4(byte[] b,int begin,int end,int depth,boolean audio){
+        if(depth>10)return UNKNOWN;
+        StreamQuality result=UNKNOWN;
+        for(int at=begin;at+8<=end;){
+            long size=u32(b,at);if(size==0)size=end-at;
+            if(size<8||size>Integer.MAX_VALUE)return result;
+            int stop=(int)Math.min((long)end,at+size),payload=at+8;String type=fourcc(b,at+4);
+            StreamQuality found=UNKNOWN;
+            if(type.matches("moov|trak|mdia|minf|stbl"))found=mp4(b,payload,stop,depth+1,false);
+            else if("stsd".equals(type)&&payload+8<=stop)found=mp4(b,payload+8,stop,depth+1,false);
+            else if(type.matches("mp4a|enca|fLaC|alac")&&payload+28<=stop){
+                found="fLaC".equals(type)||"alac".equals(type)?FLAC:mp4(b,payload+28,stop,depth+1,true);
+            }else if(audio&&"dfLa".equals(type))found=FLAC;
+            else if(audio&&"btrt".equals(type)&&payload+12<=stop)found=fromBitrate((int)Math.min(Integer.MAX_VALUE,u32(b,payload+8)));
+            else if(audio&&"esds".equals(type)){
+                // MPEG-4 DecoderConfigDescriptor：tag + 1–4 字节长度 + 13 字节固定字段。
+                for(int p=payload+4;p+2<stop;p++)if(b[p]==4){
+                    int q=p+1,length=0,count=0,v;
+                    do{if(q>=stop||++count>4){count=5;break;}v=b[q++]&255;length=(length<<7)|(v&127);if((v&128)==0)break;}while(true);
+                    if(count<=4&&length>=13&&length<=stop-q&&(b[q]&255)==0x40&&(b[q+1]&0xfc)==0x14){found=fromBitrate((int)Math.min(Integer.MAX_VALUE,u32(b,q+9)));break;}
+                }
+            }
+            if(found.ordinal()<result.ordinal())result=found;
+            if(at+size>end)break;
+            at+=(int)size;
+        }
+        return result;
     }
     private static final int[] MPEG1={0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0};
     private static final int[] MPEG2={0,8,16,24,32,40,48,56,64,80,96,112,128,144,160,0};

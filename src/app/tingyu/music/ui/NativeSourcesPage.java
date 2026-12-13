@@ -1,0 +1,303 @@
+package app.tingyu.music;
+
+import android.app.Activity;
+import android.content.DialogInterface;
+import android.graphics.Typeface;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Reads the actual source order and script state; the sandbox and its persisted data remain in SourcePlugins. */
+final class NativeSourcesPage extends NativeBackupLayout {
+    private final Activity activity;
+    private final NativePageHost host;
+    private final SourcePlugins sources;
+    private final NativeSourceTools tools;
+    private final NativeSourceFeeds feeds;
+    private final Executor files;
+    private final BiConsumer<NativeSourcesPage,SourcePlugins.EditTarget> pick;
+    private final Consumer<Boolean> chrome;
+    private final TextView title,tip,status;
+    private final LinearLayout content;
+    private String group="";
+    private JSONArray channels=new JSONArray(),scripts=new JSONArray();
+    private boolean originalFirst,cross,fuzzy,loaded,reading,installing;
+    private int revision,importRead;
+    private SourcePlugins.ImportReview review;
+    private MiuixSheet reviewSheet,actionSheet;
+    private SourcePlugins.EditTarget fileTarget;
+
+    NativeSourcesPage(Activity activity,NativePageHost host,SourcePlugins sources,Executor files,BiConsumer<NativeSourcesPage,SourcePlugins.EditTarget> pick,Consumer<Boolean> chrome){
+        super(activity,"设置",host::nativeBack);this.activity=activity;this.host=host;this.sources=sources;this.files=files;this.pick=pick;this.chrome=chrome;
+        tools=new NativeSourceTools(activity,this,sources);feeds=new NativeSourceFeeds(activity,this,sources.subscriptions,files);
+        title=heading("音乐源");title.setTextSize(32);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);append(body,title,0);
+        tip=text("启用哪些来源、按什么顺序取流",14,MUTED);append(body,tip,10);
+        status=note("正在读取音乐源…");status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);append(body,status,8);
+        content=column();append(body,content,6);
+    }
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();reload();}
+    @Override protected void onDetachedFromWindow(){revision++;importRead++;fileTarget=null;cancelReview();closeAction();super.onDetachedFromWindow();}
+    boolean back(){
+        if(group.isEmpty())return false;showGroup("");return true;
+    }
+    private void showGroup(String value){
+        importRead++;fileTarget=null;cancelReview();closeAction();if(!installing)message("");
+        group=value;utilityTitle(group.isEmpty()?"设置":"音乐源");
+        body.setPadding(dp(16),dp(8),dp(16),dp(value.isEmpty()?64:148));chrome.accept(!value.isEmpty());render();
+    }
+    void message(String value){status.setText(value);status.setVisibility(value.isEmpty()?GONE:VISIBLE);}
+    void changed(String value,boolean error){if(isAttachedToWindow()){message(error?"操作未完成，现有配置保持不变。":value);reload();}}
+    void reload(){
+        int ticket=++revision;reading=true;
+        files.execute(()->{
+            try{
+                JSONObject snapshot=new JSONObject(sources.playbackSources());JSONArray order=snapshot.getJSONArray("rows"),catalog=new JSONArray(sources.catalog());
+                boolean original=snapshot.optBoolean("originalFirst"),across=sources.crossSource(),match=sources.fuzzyMatch();
+                activity.runOnUiThread(()->{
+                    if(!isAttachedToWindow()||ticket!=revision)return;
+                    reading=false;channels=order;scripts=catalog;originalFirst=original;cross=across;fuzzy=match;
+                    if(!loaded&&"正在读取音乐源…".contentEquals(status.getText()))message("");loaded=true;render();
+                });
+            }catch(Exception failed){activity.runOnUiThread(()->{
+                if(isAttachedToWindow()&&ticket==revision){reading=false;message("未能读取当前音源，原有配置未改动。");render();}
+            });}
+        });
+    }
+    private void render(){
+        content.removeAllViews();boolean custom=!group.isEmpty();
+        title.setText(custom?"自定义音源":"音乐源");tip.setText(custom?"导入、启用和排列 "+name(group)+" 脚本":"启用哪些来源、按什么顺序取流");
+        if(!loaded){append(content,button("重新读取",0,false,this::reload),12);return;}
+        if(custom)renderScripts();else renderOverview();
+        if(custom)append(content,button("订阅与清单",0,false,feeds::manage),20);
+    }
+    private void renderOverview(){
+        List<JSONObject> on=new ArrayList<>(),off=new ArrayList<>();
+        for(int i=0;i<channels.length();i++){
+            JSONObject row=channels.optJSONObject(i);if(row==null||!PlaybackOrder.SOURCES.contains(row.optString("id")))continue;
+            (row.optBoolean("on")&&row.optInt("ready")>0?on:off).add(row);
+        }
+        append(content,heading("已启用 · "+on.size()+" 个"),18);
+        if(on.isEmpty())append(content,note("没有可用的联网来源。"),8);else addChannels(on,true);
+        append(content,heading("已关闭 · "+off.size()+" 个"),18);
+        if(off.isEmpty())append(content,note("所有可用来源均已启用。"),8);else addChannels(off,false);
+        append(content,note(originalFirst?"旧配置在官方组内优先歌曲原平台。调整顺序后，同一音质按列表顺序尝试。":"同一音质按列表顺序尝试，全部失败才降档。"),10);
+        append(content,heading("播放与换源"),18);
+        LinearLayout preferences=card();addToggle(preferences,"允许跨平台换源",cross,sources::setCrossSource);divider(preferences);
+        addToggle(preferences,"模糊匹配（视频源）",fuzzy,sources::setFuzzyMatch);append(content,preferences,8);
+        append(content,note("关闭跨平台换源时仅尝试歌曲原平台及匹配该平台的脚本。模糊匹配可能选中不同录音。"),10);
+    }
+    private void addChannels(List<JSONObject> rows,boolean enabled){
+        LinearLayout box=card();box.setPadding(dp(12),0,dp(12),0);
+        for(int i=0;i<rows.size();i++){
+            if(i>0)divider(box);JSONObject row=rows.get(i);String id=row.optString("id"),label=name(id);int ready=row.optInt("ready");boolean custom=custom(id);
+            LinearLayout line=row();line.setMinimumHeight(dp(72));line.setPadding(0,dp(8),0,dp(8));
+            LinearLayout copy=copy(line,(enabled?(i+1)+"  ":"")+label,custom?ready+" 个可用脚本 · 管理 ›":"官方");
+            if(custom){copy.setFocusable(true);copy.setOnClickListener(v->showGroup(id));}
+            Switch control=toggle(label,enabled,ready>0,enabledValue->sources.enableSource(id,enabledValue));line.addView(control);
+            if(enabled)addOrder(line,label,i,rows.size(),offset->sources.moveSource(id,offset));
+            else if(custom&&ready==0)control.setContentDescription(label+"暂无可用脚本");
+            box.addView(line,new LayoutParams(-1,-2));
+        }append(content,box,8);
+    }
+    private void renderScripts(){
+        List<JSONObject> rows=new ArrayList<>();int enabled=0;String mode=PlaybackOrder.MF.equals(group)?"musicfree":"lx";
+        for(int i=0;i<scripts.length();i++){
+            JSONObject row=scripts.optJSONObject(i);if(row!=null&&mode.equals(row.optString("mode"))&&SourcePlugins.scriptId(row.optString("id"))){rows.add(row);if(row.optBoolean("active"))enabled++;}
+        }
+        LinearLayout add=row();add.setBackground(shape(0xffdbe8ff,20));add.setMinimumHeight(dp(72));add.setPadding(dp(12),dp(10),dp(12),dp(10));
+        sourceBadge(add,"+",SURFACE);copy(add,"添加自定义音源","在线地址或本地文件 · 已添加 "+rows.size()+" 个");
+        add.addView(icon(R.drawable.ic_chevron,MUTED),new LayoutParams(dp(20),dp(20)));add.setFocusable(true);add.setOnClickListener(v->importMenu());add.setEnabled(!installing);
+        append(content,add,15);
+        LinearLayout head=row();head.addView(heading("我的音源"),new LayoutParams(0,-2,1));head.addView(note(enabled+" / "+rows.size()+" 已启用"));append(content,head,20);
+        if(rows.isEmpty()){append(content,note("这里还没有脚本。可先选择一个信任的 JS 脚本预览。"),10);return;}
+        LinearLayout box=card();box.setPadding(dp(12),0,dp(12),0);
+        for(int i=0;i<rows.size();i++){
+            if(i>0)divider(box);JSONObject script=rows.get(i);String id=script.optString("id"),label=script.optString("name","JS 音源");boolean on=script.optBoolean("active");
+            LinearLayout line=row();line.setPadding(0,dp(10),0,dp(10));line.setMinimumHeight(dp(72));
+            sourceBadge(line,"</>",0xffdbe8ff);
+            LinearLayout copy=copy(line,label,scriptMeta(script));copy.setFocusable(true);copy.setOnClickListener(v->details(id));
+            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));box.addView(line,new LayoutParams(-1,-2));
+        }append(content,box,10);
+        append(content,note("点开脚本可调整本组顺序。关闭时保留脚本与配置。"),12);
+        for(int i=0;i<channels.length();i++){JSONObject row=channels.optJSONObject(i);if(row!=null&&group.equals(row.optString("id"))&&!row.optBoolean("on")){
+            append(content,note("此来源组已关闭；脚本设置保留，暂不参与自动取流。"),8);break;
+        }}
+    }
+    private String scriptMeta(JSONObject script){
+        List<String> parts=new ArrayList<>();for(String key:new String[]{"version","author","platform"}){
+            String text=Library.label(script.optString(key),"",80);if(!text.isEmpty())parts.add(text);
+        }
+        parts.add(script.optBoolean("local")?"本地脚本":"已导入脚本");
+        JSONArray providers=script.optJSONArray("providers");
+        for(int i=0;providers!=null&&i<providers.length();i++){JSONObject provider=providers.optJSONObject(i);
+            if(provider==null)continue;String kind=PlatformBrowse.kind(provider.optString("key"));
+            if(!kind.isEmpty()&&PlatformCatalog.valid(kind))parts.add(PlatformCatalog.name(kind));
+        }return String.join(" · ",parts);
+    }
+    private void sourceBadge(LinearLayout target,String value,int color){
+        TextView glyph=text(value,17,PRIMARY);glyph.setGravity(Gravity.CENTER);glyph.setBackground(shape(color,12));glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LayoutParams position=new LayoutParams(dp(40),dp(40));position.setMarginEnd(dp(10));target.addView(glyph,position);
+    }
+    void details(String id){
+        if(installing||!isAttachedToWindow())return;
+        cancelReview();int ticket=++importRead;message("正在读取脚本详情…");
+        sources.readEditTarget(id,(target,error)->activity.runOnUiThread(()->{
+            if(!isAttachedToWindow()||ticket!=importRead||activity.isDestroyed())return;
+            if(target==null){message(error);return;}message("");showDetails(target);
+        }));
+    }
+    private void showDetails(SourcePlugins.EditTarget target){
+        JSONObject script=target.view;LinearLayout box=column();box.addView(note(scriptMeta(script)));
+        String description=Library.label(script.optString("description"),"",300);if(!description.isEmpty())append(box,note(description),8);
+        JSONArray hosts=script.optJSONArray("hosts");List<String> names=new ArrayList<>();for(int i=0;hosts!=null&&i<hosts.length();i++)names.add(hosts.optString(i));
+        String scope=names.isEmpty()?"无":String.join("、",names);
+        append(box,note(script.optBoolean("allowDomains")?"按现有沙箱规则校验的域名范围："+scope:
+            "此脚本沿用原有规则；可收紧至已列域名："+scope+"。"),10);
+        String name=script.optString("name","JS 音源"),updateHost=script.optString("updateHost");int rank=script.optInt("playOrder",-1);
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle(name).setView(box).setNegativeButton("关闭",null).create();
+        LinearLayout order=row();copy(order,"调整顺序",rank<0?"启用后可调整":"第 "+(rank+1)+" 位 · 共 "+target.activeCount+" 个启用");
+        addOrder(order,name,rank,target.activeCount,delta->{sheet.dismiss();sources.moveScript(target.id,delta);});append(box,order,12);
+        append(box,button("测试取流",0,false,()->tools.test(target)),8);
+        if(!script.optString("homepage").isEmpty())append(box,button("脚本主页 · "+script.optString("homepage"),0,false,()->openHomepage(target)),8);
+        if(!script.optBoolean("allowDomains"))append(box,button("限制到已列域名…",0,false,()->confirmDomainLimit(target)),8);
+        if("musicfree".equals(script.optString("mode")))append(box,button("插件变量",0,false,()->tools.variables(target)),8);
+        if(!updateHost.isEmpty()){
+            append(box,note("更新来源："+updateHost+" · 检查时只读取版本，不运行脚本。"),10);
+            append(box,button("检查更新",0,false,()->{sheet.dismiss();beginRead(done->sources.prepareUpdate(target,done));}),8);
+        }
+        append(box,button(updateHost.isEmpty()?"设置更新链接":"修改更新链接",0,false,()->{sheet.dismiss();editUpdateLink(target);}),8);
+        append(box,button("选择本地文件替换",0,false,()->{sheet.dismiss();pick.accept(this,target);}),8);
+        Button remove=button("移除音源…",0,false,()->{sheet.dismiss();confirmRemove(target);});remove.setTextColor(0xffa92327);append(box,remove,12);
+        showAction(sheet);
+    }
+    private void openHomepage(SourcePlugins.EditTarget target){
+        String url=sources.homepage(target);if(url.isEmpty()){message("主页不可用或脚本已变化。");return;}
+        try{activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));}
+        catch(RuntimeException failure){message("设备没有可打开网页的应用。");}
+    }
+    private void confirmDomainLimit(SourcePlugins.EditTarget target){
+        TextView warning=note("仅保留此脚本现有域名范围，不添加任何域名。限制后，未声明的站点可能无法播放。" );
+        showAction(new MiuixSheet.Builder(activity).setTitle("限制脚本访问范围？").setView(warning).setNegativeButton("取消",null)
+            .setPositiveButton("确认限制",(d,w)->mutate("正在保存域名限制…",done->sources.restrictDomains(target,done))).create());
+    }
+    private void editUpdateLink(SourcePlugins.EditTarget target){
+        EditText input=new EditText(activity);input.setHint("发布者的公开 HTTPS 文件地址");input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("设置更新链接").setView(input)
+            .setNegativeButton("取消",null).setPositiveButton("保存链接",null).create();
+        sheet.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(installing||!isAttachedToWindow())return;String url=input.getText().toString().trim();
+            try{SourceVersions.url(url);}catch(Exception invalid){input.setError("只接受无账号、无参数的公开 HTTPS 文件地址。");return;}
+            sheet.dismiss();mutate("正在保存更新链接…",done->sources.setUpdateUrl(target,url,done));
+        });showAction(sheet);
+    }
+    private void confirmRemove(SourcePlugins.EditTarget target){
+        String name=target.view.optString("name","JS 音源"),version=target.view.optString("version");
+        TextView warning=note(name+(version.isEmpty()?"":" · "+version)+"\n仅移除这个本机脚本及其本机变量和顺序记录。已导入的歌单、下载和原音频会保留。");
+        showAction(new MiuixSheet.Builder(activity).setTitle("移除此音源？").setView(warning).setNegativeButton("取消",null)
+            .setPositiveButton("确认移除",(d,w)->mutate("正在移除脚本…",done->sources.remove(target,done))).create());
+    }
+    private void mutate(String label,Consumer<BiConsumer<Boolean,String>> task){
+        if(installing||!isAttachedToWindow())return;
+        installing=true;message(label);task.accept((ok,result)->activity.runOnUiThread(()->{
+            installing=false;if(isAttachedToWindow()){message(result);reload();}
+        }));
+    }
+    boolean actionCurrent(MiuixSheet sheet){return isAttachedToWindow()&&actionSheet==sheet&&sheet.isShowing()&&!activity.isDestroyed();}
+    void showAction(MiuixSheet sheet){showAction(sheet,()->{});}
+    void showAction(MiuixSheet sheet,Runnable dismissed){
+        closeAction();actionSheet=sheet;sheet.setOnDismissListener(d->{if(actionSheet==sheet)actionSheet=null;dismissed.run();});sheet.show();
+    }
+    private void closeAction(){MiuixSheet shown=actionSheet;actionSheet=null;if(shown!=null)shown.dismiss();}
+    private void addToggle(LinearLayout target,String label,boolean state,Consumer<Boolean> set){
+        LinearLayout row=row();row.setMinimumHeight(dp(48));row.addView(text(label,14,TEXT),new LayoutParams(0,-2,1));row.addView(toggle(label,state,true,set));target.addView(row);
+    }
+    private Switch toggle(String label,boolean on,boolean enabled,Consumer<Boolean> change){
+        Switch control=new Switch(activity);control.setChecked(on);control.setShowText(false);control.setMinHeight(dp(48));control.setContentDescription(label);
+        control.setEnabled(enabled&&!reading);control.setOnCheckedChangeListener((button,value)->{
+            if(!isAttachedToWindow())return;
+            button.setOnCheckedChangeListener(null);button.setChecked(on);button.setEnabled(false);message("正在保存…");change.accept(value);
+        });return control;
+    }
+    private LinearLayout copy(LinearLayout row,String title,String value){
+        LinearLayout view=column();view.setPadding(0,0,dp(6),0);view.addView(heading(title));append(view,note(value),4);row.addView(view,new LayoutParams(0,-2,1));return view;
+    }
+    private void addOrder(LinearLayout row,String name,int at,int count,Consumer<Integer> move){
+        LinearLayout actions=column();
+        for(int delta:new int[]{-1,1}){
+            Button button=button(delta<0?"↑":"↓",0,false,()->{if(isAttachedToWindow()){message("正在保存顺序…");move.accept(delta);}});
+            button.setPadding(0,0,0,0);button.setMinWidth(0);button.setMinimumWidth(0);button.setMinHeight(0);button.setMinimumHeight(0);
+            button.setContentDescription((delta<0?"上移 ":"下移 ")+name);button.setEnabled(!reading&&at>=0&&at+delta>=0&&at+delta<count);
+            actions.addView(button,new LayoutParams(dp(42),dp(44)));
+        }row.addView(actions);
+    }
+    private void importMenu(){
+        if(installing)return;LinearLayout options=column();
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("添加自定义音源").setView(options).setNegativeButton("取消",null).create();
+        append(options,button("公开 HTTPS 脚本链接",0,false,()->{sheet.dismiss();askLink();}),0);
+        append(options,button("选择本地 JS 或 JSON",0,false,()->{sheet.dismiss();pick.accept(this,null);}),8);
+        append(options,button("在线订阅或音源清单",0,false,feeds::online),8);showAction(sheet);
+    }
+    private void askLink(){
+        EditText address=new EditText(activity);address.setHint("HTTPS 脚本直链");address.setSingleLine(true);
+        address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("在线添加 JS 音源").setView(address).setNegativeButton("取消",null).setPositiveButton("读取预览",null).create();
+        sheet.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            String link=address.getText().toString().trim();if(!link.startsWith("https://")){address.setError("请输入公开 HTTPS 脚本直链。");return;}
+            sheet.dismiss();beginRead(done->sources.prepareLink(link,done));
+        });sheet.show();
+    }
+    int beginFilePick(SourcePlugins.EditTarget target){
+        if(installing||group.isEmpty()||!isAttachedToWindow())return 0;
+        cancelReview();fileTarget=target;message(target==null?"等待选择本地脚本…":"等待选择替换文件…");return ++importRead;
+    }
+    boolean acceptsFile(int ticket){return ticket>0&&ticket==importRead&&!installing&&isAttachedToWindow();}
+    void previewFile(int ticket,String text){if(acceptsFile(ticket)){
+        SourcePlugins.EditTarget target=fileTarget;fileTarget=null;String clean=text.trim();
+        if(target==null&&(clean.startsWith("{")||clean.startsWith("["))){importRead++;cancelReview();feeds.file(text);}
+        else beginRead(done->sources.prepareFile(text,target,done));
+    }}
+    private void beginRead(Consumer<BiConsumer<SourcePlugins.ImportReview,String>> read){
+        if(installing||group.isEmpty()||!isAttachedToWindow())return;cancelReview();int ticket=++importRead;message("正在读取并生成预览，不运行脚本。" );
+        read.accept((draft,error)->activity.runOnUiThread(()->{
+            if(!isAttachedToWindow()||ticket!=importRead||activity.isDestroyed()){if(draft!=null)draft.cancel();return;}
+            if(draft==null){message(error);return;}showReview(draft);
+        }));
+    }
+    private void showReview(SourcePlugins.ImportReview draft){
+        review=draft;LinearLayout box=column();String operation=draft.update?"更新":draft.replacing?"替换":"导入";
+        box.addView(heading(draft.replacing?draft.name:name(PlaybackOrder.LX.equals(draft.mode)?PlaybackOrder.LX:PlaybackOrder.MF)+" · "+draft.origin));
+        if(draft.replacing)append(box,note("当前："+(draft.from.isEmpty()?"无版本声明":draft.from)+" · 新脚本："+(draft.version.isEmpty()?"无版本声明":draft.version)),8);
+        append(box,note("校验使用的域名范围："+(draft.hosts.isEmpty()?"无需联网":String.join("、",draft.hosts))+"（沿用现有沙箱的域名匹配规则）"),8);
+        append(box,note("SHA-256："+draft.hash),8);
+        append(box,note(draft.replacing?"确认后才隔离校验，失败保留旧脚本。开关、顺序及域名配置不变。\n"+
+            (draft.update?"仅保留同一更新来源下兼容的变量。":"替换后的代码若有变化，原有本机变量可能需要重新设置。"):
+            "确认后才由隔离环境校验。新脚本导入后保持关闭；启用前请核对来源。"),12);
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("确认"+operation+" JS 音源").setView(box).setNegativeButton("取消",null)
+            .setPositiveButton("确认"+operation,null).create();reviewSheet=sheet;message("预览完成，尚未运行脚本。");
+        sheet.setOnDismissListener(d->{draft.cancel();if(review==draft){review=null;reviewSheet=null;if(!installing&&isAttachedToWindow())message(draft.replacing?"已取消，原脚本未改动。":"未导入脚本。");}});
+        sheet.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(review!=draft||installing||!isAttachedToWindow())return;v.setEnabled(false);
+            mutate("正在隔离校验…",done->sources.install(draft,done));sheet.dismiss();
+        });sheet.show();
+    }
+    private void cancelReview(){if(review!=null)review.cancel();if(reviewSheet!=null)reviewSheet.dismiss();review=null;reviewSheet=null;}
+    private static boolean custom(String id){return PlaybackOrder.LX.equals(id)||PlaybackOrder.MF.equals(id);}
+    private static String name(String id){
+        if(PlaybackOrder.LX.equals(id))return "洛雪";if(PlaybackOrder.MF.equals(id))return "MusicFree";
+        return PlatformCatalog.name(PlatformBrowse.kind(id));
+    }
+}

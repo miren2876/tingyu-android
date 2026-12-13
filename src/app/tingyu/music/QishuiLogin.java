@@ -38,21 +38,31 @@ final class QishuiLogin {
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
     private static final String SITE=PlatformCatalog.QS_SITE;
     private static final SecureRandom RANDOM=new SecureRandom();
+    static SharedPreferences devicePreferences(Context context){
+        return context.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE);
+    }
+    static synchronized String installNumber(SharedPreferences prefs,String key,int length){
+        String value=prefs.getString(key,"");
+        if(value.matches("[1-9][0-9]{"+(length-1)+"}"))return value;
+        StringBuilder id=new StringBuilder().append(1+RANDOM.nextInt(9));
+        while(id.length()<length)id.append(RANDOM.nextInt(10));
+        value=id.toString();prefs.edit().putString(key,value).apply();return value;
+    }
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Activity activity;
     private final SharedPreferences device;
     private final BiConsumer<String,Consumer<Boolean>> validate;
-    private final AlertDialog dialog;
+    private final MiuixSheet dialog;
     private final TextView status;
     private final ImageView image;
     private int generation;
     private long expireAt;
 
-    static AlertDialog show(Activity activity,BiConsumer<String,Consumer<Boolean>> validate,Runnable fallback){
+    static MiuixSheet show(Activity activity,BiConsumer<String,Consumer<Boolean>> validate,Runnable fallback){
         return new QishuiLogin(activity,validate,fallback).dialog;
     }
     private QishuiLogin(Activity activity,BiConsumer<String,Consumer<Boolean>> validate,Runnable fallback){
-        this.validate=validate;this.activity=activity;device=activity.getSharedPreferences("qishui_login_device",Context.MODE_PRIVATE);
+        this.validate=validate;this.activity=activity;device=devicePreferences(activity);
         LinearLayout body=new LinearLayout(activity);body.setOrientation(LinearLayout.VERTICAL);
         float density=activity.getResources().getDisplayMetrics().density;
         int pad=(int)(16*density);body.setPadding(pad,pad,pad,pad);
@@ -60,8 +70,8 @@ final class QishuiLogin {
         image=new ImageView(activity);image.setContentDescription("汽水音乐授权二维码");image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         status=new TextView(activity);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         body.addView(image,new LinearLayout.LayoutParams(-1,(int)(224*density)));body.addView(status);
-        dialog=new AlertDialog.Builder(activity).setTitle("汽水音乐扫码登录").setView(body).setNegativeButton("关闭",null)
-            .setPositiveButton("刷新二维码",null).setNeutralButton("已有会话",null).create();
+        dialog=new MiuixSheet.Builder(activity).setTitle("汽水音乐扫码登录").setView(body).setNegativeButton("关闭",null)
+            .setPositiveButton("刷新二维码",null).setNeutralButton("Cookie 登录",null).create();
         dialog.setOnDismissListener(d->{generation++;main.removeCallbacksAndMessages(null);});
         dialog.show();dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{dialog.dismiss();fallback.run();});
@@ -174,12 +184,12 @@ final class QishuiLogin {
                 params.topMargin=(int)(10*density);
                 body.addView(page,params);
             }
-            new AlertDialog.Builder(activity)
+            new MiuixSheet.Builder(activity)
                 .setTitle("需要二次验证")
                 .setView(body)
                 .setPositiveButton("已完成，重新检查",(d,w)->retry.run())
                 .setNegativeButton("关闭",null)
-                .show();
+                .create().show();
         });
     }
     private static JSONObject findObject(JSONObject data,String... keys){
@@ -254,13 +264,6 @@ final class QishuiLogin {
             device.edit().putString("msToken",saved).apply();
         }
         correlator=saved;
-        }
-        private static String installNumber(SharedPreferences prefs,String key,int length){
-            String value=prefs.getString(key,"");
-            if(value.matches("[1-9][0-9]{"+(length-1)+"}"))return value;
-            StringBuilder id=new StringBuilder().append(1+RANDOM.nextInt(9));
-            while(id.length()<length)id.append(RANDOM.nextInt(10));
-            value=id.toString();prefs.edit().putString(key,value).apply();return value;
         }
         JSONObject create()throws Exception{
             JSONObject reply=call("/passport/web/get_qrcode/","&next="+PlatformCatalog.enc(SITE)+"&need_logo=false&need_short_url=false",null);

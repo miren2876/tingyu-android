@@ -19,7 +19,8 @@ import org.json.JSONObject;
 /** First-party read-only metadata endpoints. No playback keys or access-control fallback. */
 final class PlatformCatalog {
     static final String WY="netease", QQ="qq", QS="qishui", KW="kuwo", KG="kugou", MG="migu", WY_SITE="https://music.163.com", QS_SITE="https://api.qishui.com";
-    static final int MAX_TRACKS=500, MAX_BROWSE_TRACKS=1000;
+    static final int MAX_TRACKS=Library.TRACK_LIMIT, MAX_BROWSE_TRACKS=1000;
+    static int playlistPages(int limit,int pageSize){return (Math.min(MAX_TRACKS,Math.max(1,limit))+pageSize-1)/pageSize+2;}
     private static final Pattern LINK=Pattern.compile("https?://[^\\s，。！）】<>\"']{1,560}",Pattern.CASE_INSENSITIVE);
     private static final Pattern PLAYLIST_ID=Pattern.compile("(?:[?&](?:id|playlist_id|disstid)=|/(?:playlist|playsquare)/(?:detail/)?)([0-9]{1,22})(?=[^0-9]|$)",Pattern.CASE_INSENSITIVE);
     private PlatformCatalog(){}
@@ -102,7 +103,7 @@ final class PlatformCatalog {
     static AudiusCatalog.Result detail(String platform,String id,String session)throws IOException,JSONException{return detail(platform,id,session,MAX_TRACKS);}
     static AudiusCatalog.Result detail(String platform,String id,String session,int requested)throws IOException,JSONException{
         if(!valid(platform)||!songId(id))throw new IOException("歌单 ID 无效。");
-        int limit=Math.max(1,Math.min(requested,MAX_BROWSE_TRACKS));
+        int limit=Math.max(1,Math.min(requested,MAX_TRACKS));
         if(WY.equals(platform))return wyPlaylist(id,session,limit);
         if(QQ.equals(platform))return QqMusic.detail(id,session,"",limit);
         if(KW.equals(platform))return PlatformBrowse.kuwoPlaylist(id,limit);
@@ -111,7 +112,7 @@ final class PlatformCatalog {
         if(!QS.equals(platform))throw new IOException("这个平台暂无可读取的公开歌单。");
         LinkedHashMap<String,Library.Track> rows=new LinkedHashMap<>();
         String cursor="", title="汽水歌单", cover="", sid=String.valueOf(System.currentTimeMillis());int total=0, omitted=0;
-        for(int page=0;page<30&&rows.size()<limit;page++){
+        for(int page=0;page<playlistPages(limit,20)&&rows.size()<limit;page++){
             String path="/luna/pc/playlist/detail?playlist_id="+id+"&count=20&session_id="+sid+(cursor.isEmpty()?"":"&cursor="+enc(cursor));
             JSONObject r;
             try{r=get(platform,path,session,2*1024*1024);}catch(IOException|JSONException e){if(rows.isEmpty())throw e;omitted=1;break;}
@@ -227,9 +228,8 @@ final class PlatformCatalog {
     }
     private static final java.util.concurrent.ExecutorService DETAIL_POOL=java.util.concurrent.Executors.newFixedThreadPool(3);
     static AudiusCatalog.Result recommended(String platform,boolean daily)throws IOException,JSONException{
-        if(WY.equals(platform))return detail(WY,daily?"3779629":"3778678","",30);
+        if(WY.equals(platform)&&daily)return detail(WY,"3779629","",30);
         if(PlatformBrowse.hasDiscovery(platform))return PlatformBrowse.recommend(platform);
-        if("audius".equals(platform))return AudiusCatalog.fetch("trending","");
         throw new IOException("不是在线推荐来源。");
     }
     static String findArtwork(String id)throws IOException,JSONException{
@@ -369,14 +369,15 @@ final class PlatformCatalog {
         List<Media> choices=new ArrayList<>();
         double clip=model.optDouble("video_duration",0);
         boolean partial=clip>0&&track.duration>0&&clip*1000<track.duration-2000;
-        String note=partial?"该曲仅提供约 "+Math.round(clip)+" 秒试听，完整版需要平台会员。":"";
+        // A preview clip is never a substitute for the full song; skip it rather than quietly playing 试听.
+        if(partial)throw new IOException("汽水只提供约 "+Math.round(clip)+" 秒试听，已跳过。");
         for(int i=0;i<list.length();i++){
             JSONObject row=list.optJSONObject(i);if(row==null)continue;
             JSONObject meta=obj(row,"video_meta");
             String codec=meta==null?"":meta.optString("format",meta.optString("codec"));
             int bitrate=meta==null?0:meta.optInt("bitrate",0);
             String candidate=row.optString("main_url","");
-            if(publicMedia(candidate))choices.add(new Media(candidate,MEDIA_HEADERS_QS,note,
+            if(publicMedia(candidate))choices.add(new Media(candidate,MEDIA_HEADERS_QS,"",
                 "flac".equalsIgnoreCase(codec)?StreamQuality.FLAC:StreamQuality.fromBitrate(bitrate)));
         }
         if(choices.isEmpty())throw new IOException("汽水音频地址不在允许的公网范围。");
@@ -408,16 +409,42 @@ final class PlatformCatalog {
         }
         return result.toString().trim();
     }
+    /** 汽水曲目常把合作歌手放在 related_info.artist_links，base_info 里没有 singer_list。 */
+    static String qsArtists(JSONObject row){
+        String direct=TrackCredits.names(row,"singer_list","singers","singer","artists","ar","artist");
+        if(!direct.isEmpty())return direct;
+        JSONObject related=obj(row,"related_info");
+        JSONArray links=related==null?null:related.optJSONArray("artist_links");
+        StringBuilder out=new StringBuilder();
+        for(int i=0;links!=null&&i<links.length()&&out.length()<100;i++){
+            JSONObject item=links.optJSONObject(i);if(item==null)continue;
+            String name=Library.label(item.optString("name",item.optString("simple_display_name")),"",40);
+            if(name.isEmpty())continue;
+            if(out.length()>0)out.append(" / ");
+            out.append(name);
+        }
+        return out.toString();
+    }
+    /** 汽水歌单封面可能在 display_info.cover_url、专辑 url_cover 或 related_info.album_link。 */
+    static String qsCover(JSONObject row){
+        if(row==null)return "";
+        JSONObject display=obj(row,"display_info");if(display==null)display=obj(row,"displayInfo");
+        JSONObject cover=display==null?null:obj(display,"cover_url");
+        if(cover==null)cover=obj(row,"url_cover");
+        if(cover==null){JSONObject album=obj(row,"album");if(album!=null)cover=obj(album,"url_cover");}
+        if(cover==null){JSONObject related=obj(row,"related_info");JSONObject album=related==null?null:obj(related,"album_link");if(album!=null)cover=obj(album,"url_cover");}
+        return qsImage(cover);
+    }
     static JSONObject obj(JSONObject object,String key){return object==null?null:object.optJSONObject(key);}
     static Library.Track track(String platform,JSONObject row){
         if(row==null||!songId(row.optString("id")))return null;
         String title=Library.label(row.optString("name"),"",160);
         if(title.isEmpty())return null;
-        String artist=TrackCredits.names(row,"ar","artists","artist");
+        String artist=QS.equals(platform)?qsArtists(row):TrackCredits.names(row,"ar","artists","artist");
         int duration=Math.max(0,row.optInt("duration",row.optInt("dt",0)));
         JSONObject album=obj(row,"album");if(album==null)album=obj(row,"al");
-        String art="";
-        if(album!=null){
+        String art=QS.equals(platform)?qsCover(row):"";
+        if(art.isEmpty()&&album!=null){
             if(WY.equals(platform))art=album.optString("picUrl","").replaceFirst("^http://","https://");
             else{
                 JSONObject cover=obj(album,"url_cover");
@@ -433,7 +460,11 @@ final class PlatformCatalog {
     static final class Rejected extends IOException{Rejected(String message){super(message);}}
     static String enc(String text)throws IOException{return URLEncoder.encode(text,"UTF-8");}
     static JSONObject postWithHeaders(String platform,String route,String session,String body,int max,String userAgent,java.util.Map<String,String> headers)throws IOException,JSONException{
+        return postWithHeaders(platform,route,session,body,max,userAgent,headers,()->true);
+    }
+    static JSONObject postWithHeaders(String platform,String route,String session,String body,int max,String userAgent,java.util.Map<String,String> headers,java.util.function.BooleanSupplier permitted)throws IOException,JSONException{
         if(!accountPlatform(platform)||route==null||!route.startsWith("/luna/"))throw new IOException("平台请求类型无效。");
+        if(!permitted.getAsBoolean())throw new IOException("请求授权已变更。");
         HttpsURLConnection c=connection(URI.create(site(platform)+route),"application/json",session,userAgent);
         if(headers!=null)for(java.util.Map.Entry<String,String> e:headers.entrySet()){
             if(e.getKey()!=null&&e.getValue()!=null&&!e.getValue().isEmpty())c.setRequestProperty(e.getKey(),e.getValue());
@@ -444,7 +475,11 @@ final class PlatformCatalog {
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             byte[] payload=body.getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(payload.length);
-            try(java.io.OutputStream out=c.getOutputStream()){out.write(payload);}
+            if(!permitted.getAsBoolean())throw new IOException("请求授权已变更。");
+            try(java.io.OutputStream out=c.getOutputStream()){
+                if(!permitted.getAsBoolean())throw new IOException("请求授权已变更。");
+                out.write(payload);
+            }
             int code=c.getResponseCode();
             if(code==401||code==403)throw new Rejected("平台拒绝访问，可能需要重新登录或该资源不可读取。");
             if(code!=200)throw new IOException("平台接口返回 HTTP "+code+"。");

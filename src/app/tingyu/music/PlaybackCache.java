@@ -5,8 +5,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
-import java.util.Arrays;
-import java.util.Comparator;
 
 /** 播放过的音频在本地留一份；下次同一首直接用文件，不再走网络。 */
 final class PlaybackCache {
@@ -29,11 +27,13 @@ final class PlaybackCache {
     }
 
     int limitMb() {
-        return context.getSharedPreferences("playback", Context.MODE_PRIVATE).getInt("cache-limit", DEFAULT_LIMIT_MB);
+        return Math.max(0,context.getSharedPreferences("playback", Context.MODE_PRIVATE).getInt("cache-limit", DEFAULT_LIMIT_MB));
     }
-    void setLimitMb(int mb) {
-        context.getSharedPreferences("playback", Context.MODE_PRIVATE).edit().putInt("cache-limit", Math.max(0, mb)).apply();
-        trim();
+    synchronized boolean setLimitMb(int mb) {
+        int before=limitMb();if(mb<0||mb>Math.max(4096,before))return false;
+        android.content.SharedPreferences prefs=context.getSharedPreferences("playback",Context.MODE_PRIVATE);
+        if(!prefs.edit().putInt("cache-limit",mb).commit()){prefs.edit().putInt("cache-limit",before).apply();return false;}
+        trim();return true;
     }
     private File dir() { return new File(context.getFilesDir(), "cache-audio"); }
 
@@ -67,27 +67,24 @@ final class PlaybackCache {
         try (java.io.FileInputStream in = new java.io.FileInputStream(saved)) { input.bind(in.getFD()); }
     }
 
-    long bytes() {
-        long total = 0;
-        File[] files = dir().listFiles();
-        if (files != null) for (File file : files) total += file.length();
-        return total;
-    }
-
-    int count() {
-        File[] files = dir().listFiles();
-        return files == null ? 0 : files.length;
-    }
+    File[] committed(){return CacheFiles.entries(dir(),CacheFiles::audio);}
+    long bytes(){return CacheFiles.bytes(committed());}
+    int count(){return committed().length;}
 
     /** 缓存文件坏了或地址失效时删掉它，让下次重新联网取。 */
     synchronized void remove(String id) {
         if(id!=null&&id.matches("[a-z0-9-]{1,48}")&&file(id).delete())qualityIndex.edit().remove(id).apply();
     }
 
-    synchronized void clear() {
-        File[] files = dir().listFiles();
-        if (files != null) for (File file : files) file.delete();
-        qualityIndex.edit().clear().apply();
+    synchronized CacheFiles.Removal clear(){return clearTo(-1);}
+    private CacheFiles.Removal clearTo(long limit){
+        CacheFiles.Removal removed=CacheFiles.remove(dir(),CacheFiles::audio,limit);
+        if(!removed.names.isEmpty()){
+            android.content.SharedPreferences.Editor changes=qualityIndex.edit();
+            for(String name:removed.names)changes.remove(name.substring(0,name.length()-6));
+            changes.apply();
+        }
+        return removed;
     }
 
     /** 边播边存：先写临时文件，完成后再改名，避免半截文件被当成可用缓存。 */
@@ -148,7 +145,7 @@ final class PlaybackCache {
     }
 
     /** 加密流（.mflac/.mgg 等）下载完就地解密；没有 ekey 就放弃，别留下不能播的文件。 */
-    private boolean decryptIfNeeded(File tmp, String url) {
+    static boolean decryptIfNeeded(File tmp, String url) {
         try {
             byte[] qsKey=QishuiPlayback.keyFor(url);
             if(qsKey!=null){
@@ -193,19 +190,5 @@ final class PlaybackCache {
         }
     }
 
-    private void trim() {
-        int mb = limitMb();
-        if (mb <= 0) return;
-        long limit = (long) mb * 1024 * 1024;
-        long total = bytes();
-        if (total <= limit) return;
-        File[] files = dir().listFiles();
-        if (files == null) return;
-        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
-        for (File file : files) {
-            if (total <= limit) break;
-            long size = file.length();
-            if (file.delete()) total -= size;
-        }
-    }
+    private synchronized void trim(){int mb=limitMb();if(mb>0)clearTo(mb*1048576L);}
 }

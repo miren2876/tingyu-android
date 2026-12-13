@@ -26,19 +26,34 @@ final class SourceSandbox {
     static final String ORIGIN="https://tingyu-source.invalid";
     /** Job tags: stopping playback must never kill the search the user is waiting for. */
     static final String PLAY="play", LYRIC="lyric", SEARCH="search", INSPECT="inspect";
-    private static final ExecutorService WEB=Executors.newFixedThreadPool(2);
-    /** 脚本会用自己的文案盖住底层失败；这里留一份真实原因供上层附带。 */
-    static volatile String lastFailure="";
+    private static final ExecutorService WEB=Executors.newFixedThreadPool(6);
     private final Context context;
     private final Handler main=new Handler(Looper.getMainLooper());
     private Job active;
+    private LxPlaybackClient quick;
+    private String quickTag;
     SourceSandbox(Context context) { this.context=context.getApplicationContext(); }
     void run(String tag,JSONObject input,Set<String> allow,Consumer<JSONObject> done) {
+        final Set<String> approved=PluginHttp.scope(allow);
         final String jobTag=tag==null?"":tag;
+        String mode=input.optString("mode"),op=input.optString("op");
+        if("lx".equals(mode)&&("play".equals(op)||"inspect".equals(op)||"lyric".equals(op))){
+            String code=input.optString("code");JSONObject args=input.optJSONObject("args");
+            main.post(()->{
+                if(active!=null||quick!=null){done.accept(error("音源脚本正在处理上一个操作。"));return;}
+                quickTag=jobTag;quick=new LxPlaybackClient(context,op,code,args,approved,result->{
+                    quick=null;quickTag=null;done.accept(result);
+                });quick.start();
+            });return;
+        }
+        final boolean musicFree="musicfree".equals(input.optString("mode"));
+        JSONObject args=input.optJSONObject("args");
+        final int budget=PLAY.equals(jobTag)&&args!=null&&args.optBoolean("exact")?9000
+            :musicFree&&"search".equals(input.optString("op"))?12000:30000;
         main.post(()->{
-            if(active!=null) { done.accept(error("音源脚本正在处理上一个操作。")); return; }
-            JSONObject args=input.optJSONObject("args");
-            Job job=new Job(jobTag,input.toString(),allow,done,PLAY.equals(jobTag)&&args!=null&&args.optBoolean("exact"));
+            if(active!=null||quick!=null) { done.accept(error("音源脚本正在处理上一个操作。")); return; }
+            JSONObject vars=input.optJSONObject("vars");
+            Job job=new Job(jobTag,input.toString(),approved,done,musicFree,budget,musicFree&&vars!=null&&vars.length()>0);
             active=job;
             try { job.open(); } catch(RuntimeException e) { job.finish(error("无法启动音源隔离环境。")); }
         });
@@ -51,19 +66,31 @@ final class SourceSandbox {
      */
     void cancel(String tag){
         main.post(()->{
+            if(quick!=null&&cancels(quickTag,tag)){quick.cancel();return;}
             Job job=active;
             if(job==null||!cancels(job.tag,tag))return;
             job.finish(cancelled());
         });
     }
+    /** 媒体直链只做 HEAD 探测，避免插件把整首歌下载进隔离环境。 */
+    private static boolean looksLikeMedia(String url){
+        if(url==null)return false;
+        String lower=url.toLowerCase(java.util.Locale.ROOT);
+        String path=lower;
+        int q=lower.indexOf('?');if(q>=0)path=lower.substring(0,q);
+        return path.endsWith(".mp3")||path.endsWith(".flac")||path.endsWith(".mflac")||path.endsWith(".mgg")||path.endsWith(".m4a")||path.endsWith(".aac")
+            ||path.endsWith(".ogg")||path.endsWith(".wav")||lower.contains("stream.qqmusic")||lower.contains("aqqmusic.tc.qq.com")
+            ||lower.contains("/trackmedia/")||lower.contains("music.126.net")||lower.contains("douyinvod.com");
+    }
     static JSONObject error(String error) { JSONObject row=new JSONObject();try{row.put("error",error);}catch(org.json.JSONException impossible){}return row; }
     static JSONObject cancelled() { JSONObject row=new JSONObject();try{row.put("cancelled",true).put("error","已取消这个音源操作。");}catch(org.json.JSONException impossible){}return row; }
     private final class Job {
         final String tag,input; final Set<String> allowed; final Consumer<JSONObject> done;
-        final boolean strictPlayback;
+        final boolean musicFree,privateVariables;final int budget;
         final Runnable timeout=()->finish(error("音源脚本超时，请检查网络或脚本兼容性。"));
+        final java.util.List<java.util.concurrent.Future<?>> calls=new java.util.ArrayList<>();
         WebView web; WebMessagePort port; int requests;
-        Job(String tag,String input,Set<String> allowed,Consumer<JSONObject> done,boolean strictPlayback) { this.tag=tag;this.input=input; this.allowed=allowed; this.done=done;this.strictPlayback=strictPlayback; }
+        Job(String tag,String input,Set<String> allowed,Consumer<JSONObject> done,boolean musicFree,int budget,boolean privateVariables) { this.tag=tag;this.input=input;this.allowed=allowed;this.done=done;this.musicFree=musicFree;this.budget=budget;this.privateVariables=privateVariables; }
         void open() {
             web=new WebView(context);
             WebSettings settings=web.getSettings();
@@ -76,11 +103,14 @@ final class SourceSandbox {
                 @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
                     Uri url=request.getUrl(); String path=url.getPath();
                     if(!"GET".equals(request.getMethod()) || !"https".equals(url.getScheme()) || !"tingyu-source.invalid".equals(url.getHost())
-                        || url.getPort()!=-1 || url.getUserInfo()!=null || url.getQuery()!=null || path==null || !path.matches("/(index\\.html|runner\\.js|worker\\.js|crypto-js\\.js|he\\.js)"))return denied();
+                        || url.getPort()!=-1 || url.getUserInfo()!=null || url.getQuery()!=null || path==null || !path.matches("/(index\\.html|runner\\.js|worker\\.js|crypto-js\\.js|he\\.js|mf-libs\\.js)"))return denied();
                     Map<String,String> headers=new HashMap<>(); headers.put("X-Content-Type-Options","nosniff");
                     if(path.equals("/worker.js"))headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'; worker-src 'none'; child-src 'none'");
                     try {return new WebResourceResponse(path.endsWith(".html")?"text/html":"application/javascript","UTF-8",200,"OK",headers,context.getAssets().open("web/sandbox"+path));}
                     catch(IOException e){return denied();}
+                }
+                @Override public boolean onRenderProcessGone(WebView view,android.webkit.RenderProcessGoneDetail detail){
+                    finish(error("音源隔离环境已退出，请重试。"));return true;
                 }
                 @Override public void onPageFinished(WebView view,String url){
                     if(active!=Job.this||port!=null||!(ORIGIN+"/index.html").equals(url))return;
@@ -93,46 +123,44 @@ final class SourceSandbox {
                     }catch(RuntimeException e){finish(error("无法连接音源隔离环境。"));}
                 }
             });
-            main.postDelayed(timeout,strictPlayback?9000:30000);
+            main.postDelayed(timeout,budget);
             web.loadUrl(ORIGIN+"/index.html");
         }
         void receive(String data){
             if(active!=this)return;
-            if(data==null||data.length()>300000){finish(error("脚本返回内容过大。"));return;}
+            if(data==null||data.length()>2*1024*1024){finish(error("脚本返回内容过大。"));return;}
             try{
                 JSONObject row=new JSONObject(data);
                 if("console".equals(row.optString("type"))){
                     String text=row.optString("text");
-                    if(!text.isEmpty())Diagnostics.log("script",text.length()>300?text.substring(0,300)+"…":text);
+                    if(!privateVariables&&!text.isEmpty())Diagnostics.log("script",text.length()>300?text.substring(0,300)+"…":text);
                     return;
                 }
                 if(!"http".equals(row.optString("type"))){finish(row);return;}
                 int key=row.optInt("key",-1);
                 if(++requests>120||key<1||key>120){finish(error("脚本含启动探测在内最多可请求 120 次。"));return;}
                 String url=row.optString("url"),method=row.optString("method","GET"),body=row.optString("body","");
-                java.util.Map<String,String> headers=new java.util.HashMap<>();
-                JSONObject sent=row.optJSONObject("headers");
-                if(sent!=null)for(java.util.Iterator<String> keys=sent.keys();keys.hasNext();){
-                    String name=keys.next().toLowerCase(java.util.Locale.ROOT),value=sent.optString(name,"");
-                    boolean plain=name.matches("user-agent|referer|origin|accept|accept-language|content-type");
-                    // 脚本自己的鉴权头必须透传，否则取链一定被服务端拒绝。
-                    boolean scriptAuth=name.matches("x-(?:token|client|license|device-id)");
-                    boolean custom=name.startsWith("x-")&&!name.matches("^(?:x-)?(?:cookie|authorization|session|password|secret)$");
-                    if((plain||custom)&&!value.isEmpty()&&value.length()<=512&&value.indexOf('\r')<0&&value.indexOf('\n')<0)headers.put(name,value);
-                }
-                WEB.execute(()->{
+                Map<String,String> headers=PluginHttp.scriptHeaders(row.optJSONObject("headers"));
+                calls.add(WEB.submit(()->{
                     JSONObject response=new JSONObject();
                     final long startedAt=System.currentTimeMillis();
-                    Diagnostics.log("http", method+" "+Diagnostics.safeUrl(url));
-                    if(body!=null&&!body.isEmpty())Diagnostics.log("http","  body "+(body.length()>220?body.substring(0,220)+"…":body).replace('\n',' '));
                     try{
                         response.put("type","http-result").put("key",key);
-                        PublicHttps.Data got="POST".equals(method)
-                            ? PublicHttps.post(url,allowed,headers,body,384*1024,"application/json, text/plain, */*",true)
-                            : PublicHttps.get(url,allowed,headers,384*1024,"application/json, text/plain, */*",true);
-                        response.put("body",got.utf8()).put("status",got.status).put("contentType",got.type).put("bytes",got.bytes==null?0:got.bytes.length);
-                        Diagnostics.log("http","→ "+got.status+" "+(got.bytes==null?0:got.bytes.length)+"B "+(System.currentTimeMillis()-startedAt)+"ms");
-                        String peekBody=got.utf8();
+                        if(musicFree){
+                            PluginHttp.Reply got=PluginHttp.request(url,method,headers,body,allowed,row.optInt("timeout",20000),4*1024*1024);
+                            response.put("status",got.status).put("headers",new JSONObject(got.headers)).put("url",got.url).put("bytes",got.bytes.length);
+                            if(row.optBoolean("binary"))response.put("bodyBase64",android.util.Base64.encodeToString(got.bytes,android.util.Base64.NO_WRAP));
+                            else response.put("body",new String(got.bytes,java.nio.charset.StandardCharsets.UTF_8));
+                            Diagnostics.log("http","→ "+got.status+" "+got.bytes.length+"B "+(System.currentTimeMillis()-startedAt)+"ms");
+                        }else{
+                        int max=looksLikeMedia(url)?1024*1024:384*1024;
+                        PluginHttp.Reply got="GET".equals(method)?PluginHttp.prefix(url,headers,allowed,3200,max)
+                            :PluginHttp.request(url,method,headers,body,allowed,"HEAD".equals(method)?8000:3200,max);
+                        if(got.status<200||got.status>=300||"POST".equals(method)&&got.status!=200)
+                            throw new IOException("音源接口返回 HTTP "+got.status+"。");
+                        String peekBody=new String(got.bytes,java.nio.charset.StandardCharsets.UTF_8);
+                        response.put("body",peekBody).put("status",got.status).put("contentType",got.headers.get("content-type")).put("bytes",got.bytes.length);
+                        Diagnostics.log("http","→ "+got.status+" "+got.bytes.length+"B "+(System.currentTimeMillis()-startedAt)+"ms");
                         if(peekBody.contains("ekey")){
                             try{
                                 org.json.JSONObject keyed=new org.json.JSONObject(peekBody);
@@ -141,43 +169,25 @@ final class SourceSandbox {
                                 if(!ekey.isEmpty()&&!link.isEmpty())Qmc2.rememberEkey(link,ekey);
                             }catch(Exception ignored){}
                         }
-                        // 解密方案取决于响应里有没有 ekey，这类关键响应完整记一笔。
-                        if(url.contains("qmc")||peekBody.contains("ekey"))
-                            Diagnostics.log("http","← 关键响应 "+(peekBody.length()>600?peekBody.substring(0,600)+"…":peekBody).replace('\n',' '));
-                        if(got.status<200||got.status>=300||peekBody.length()<200)
-                            Diagnostics.log("http","← "+(peekBody.length()>160?peekBody.substring(0,160)+"…":peekBody).replace('\n',' '));
-                    }catch(Exception e){
-                        // 脚本的接口域名常常是运行时解码出来的（例如 _u() 这类混淆），静态扫描拿不到。
-                        // 第一次被拦就自动放行该域名并重试一次，而不是让用户去手填。
-                        String text=PublicHttps.message(e,"无法读取音源域名，请检查网络。");
-                        java.util.regex.Matcher blocked=java.util.regex.Pattern.compile("未允许域名「([^」]+)」").matcher(text);
-                        if(blocked.find()){
-                            String host=blocked.group(1).toLowerCase(java.util.Locale.ROOT);
-                            java.util.Set<String> retry=allowed==null?null:new java.util.LinkedHashSet<>(allowed);
-                            if(retry!=null){retry.add(host);try{allowed.add(host);}catch(RuntimeException ignored){}}
-                            try{
-                                PublicHttps.Data got="POST".equals(method)
-                                    ? PublicHttps.post(url,retry,headers,body,384*1024,"application/json, text/plain, */*",true)
-                                    : PublicHttps.get(url,retry,null,384*1024,"application/json, text/plain, */*",true);
-                                response.put("body",got.utf8()).put("status",got.status).put("contentType",got.type).put("bytes",got.bytes==null?0:got.bytes.length);
-                                text="";
-                            }catch(Exception again){text=PublicHttps.message(again,"无法读取音源域名，请检查网络。");}
                         }
-                        // 脚本会把底层失败包装成自己的文案（例如「获取服务器令牌失败」），
-                        // 这里留一份真实原因，供上层在报错时附上，否则无从定位。
-                        lastFailure=text;
-                        Diagnostics.log("http","× "+text);
-                        if(!text.isEmpty())try{response.put("error",lastFailure);}catch(org.json.JSONException ignored){}
+                    }catch(Exception e){
+                        if(Thread.currentThread().isInterrupted())return;
+                        String message=privateVariables?"插件请求失败。":PublicHttps.message(e,"无法读取音源地址，请检查网络或允许域名。");
+                        Diagnostics.log("http","request_failed="+e.getClass().getSimpleName());
+                        try{response.put("error",message);}catch(org.json.JSONException ignored){}
                     }
                     main.post(()->{if(active==this&&port!=null)try{port.postMessage(new WebMessage(response.toString()));}catch(RuntimeException ignored){}});
-                });
+                }));
             }catch(org.json.JSONException e){finish(error("音源返回格式不正确。"));}
         }
         void finish(JSONObject result){
             if(active!=this)return;
             active=null;main.removeCallbacks(timeout);
+            for(java.util.concurrent.Future<?> call:calls)call.cancel(true);
             if(port!=null)try{port.close();}catch(RuntimeException ignored){}
-            if(web!=null){web.stopLoading();web.destroy();}
+            if(web!=null){try{web.destroy();}catch(RuntimeException ignored){}web=null;}
+            if(privateVariables&&result!=null&&result.has("error")&&!result.optBoolean("cancelled"))
+                result=error("插件执行未完成，请检查变量和网络。");
             if(result!=null)done.accept(result);
         }
     }

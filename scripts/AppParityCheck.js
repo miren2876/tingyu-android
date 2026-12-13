@@ -20,7 +20,7 @@ async (page, origin='http://127.0.0.1:8932') => {
       window.playerFrame={status:'paused',id,position:82000,duration:228000,queue:[id,second]};
       window.TingyuNative={catalog:()=>JSON.stringify(sampleTracks),player:()=>JSON.stringify(playerFrame),accountState:()=> '{}',theme(){},
         publicCatalog:(kind,value,request)=>calls.push({kind,value,request}),control:(...args)=>commands.push(args),play:(...args)=>{commands.push(['play',...args]);return true;},
-        queueEdit:(op,a,b)=>{commands.push(['queueEdit',op,a,b]);if(op==='clear')playerFrame.queue=[playerFrame.id];}};
+        queueEdit:(op,id,target)=>{commands.push(['queueEdit',op,id,target]);if(op==='clear'&&id===playerFrame.id)playerFrame.queue=[id];}};
       window.deliver=(request,extra)=>tingyuEvent('public-catalog',JSON.stringify({request,...extra}));
     },origin);
     const go=hash=>p.goto(`${origin}/index.html#${hash}`);
@@ -89,8 +89,8 @@ async (page, origin='http://127.0.0.1:8932') => {
     assert(await p.evaluate(()=>commands.length)===1,'Stale confirmation applied to a different song');
     await clear.click();
     await p.evaluate(()=>{document.querySelector('#panel [data-value="clear"]').click();document.querySelector('#panel [data-op="close-panel"]').click();});
-    // Outlast the scheduled queue refresh to verify it cannot reopen a dismissed sheet.
-    await p.evaluate(()=>new Promise(resolve=>setTimeout(resolve,240)));
+    // A late native update must not reopen a dismissed queue.
+    await p.evaluate(()=>tingyuEvent('player','{}'));
     assert(await p.locator('#panel[open]').count()===0,'Dismissed queue reopened');
     assert(await p.evaluate(()=>playerFrame.queue.length===1&&playerFrame.queue[0]===playerFrame.id&&playerFrame.position===82000&&playerFrame.status==='paused'),'Clear did not keep the current position and track');
     await p.evaluate(()=>{playerFrame.id=sampleTracks[0].id;playerFrame.queue=sampleTracks.map(track=>track.id);tingyuEvent('player','{}');});

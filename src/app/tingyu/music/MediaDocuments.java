@@ -47,6 +47,34 @@ final class MediaDocuments {
         String raw = prefs.getString("saved:" + id, null);
         return raw == null ? null : Uri.parse(raw);
     }
+    Uri readableDownload(String id){
+        Uri doc=saved(id);if(doc==null)return null;
+        try(android.content.res.AssetFileDescriptor handle=resolver.openAssetFileDescriptor(doc,"r")){
+            return handle!=null&&handle.getLength()!=0?doc:null;
+        }catch(IOException|RuntimeException ignored){return null;}
+    }
+    long[] details(Uri doc){
+        long[] result={-1,-1};
+        try(Cursor cursor=resolver.query(doc,new String[]{OpenableColumns.SIZE,DocumentsContract.Document.COLUMN_LAST_MODIFIED},null,null,null)){
+            if(cursor!=null&&cursor.moveToFirst()){
+                int size=cursor.getColumnIndex(OpenableColumns.SIZE),modified=cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED);
+                if(size>=0&&!cursor.isNull(size))result[0]=cursor.getLong(size);
+                if(modified>=0&&!cursor.isNull(modified))result[1]=cursor.getLong(modified);
+            }
+        }catch(RuntimeException ignored){}
+        return result;
+    }
+    boolean isOriginalDownloadTarget(Library.Track track,Uri doc){
+        if(!track.kind.matches("file|media"))return false;
+        Uri original=Uri.parse(track.source);if(doc.equals(original))return true;
+        if(!java.util.Objects.equals(doc.getAuthority(),original.getAuthority()))return false;
+        try{return DocumentsContract.getDocumentId(doc).equals(DocumentsContract.getDocumentId(original));}
+        catch(IllegalArgumentException notDocument){return false;}
+    }
+    String savedLabel(String id,Uri doc){
+        String recorded=prefs.getString("savedLabel:"+id,"");
+        return recorded.isEmpty()?"所选文件夹 / "+nameOf(doc):recorded;
+    }
     private String nameOf(Uri uri) {
         try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) return cursor.getString(0);
@@ -73,6 +101,7 @@ final class MediaDocuments {
         if (title.isEmpty()) title = "听屿音频";
         Uri doc = DocumentsContract.createDocument(resolver, folder, type, title.substring(0, Math.min(100, title.length())) + "." + ext);
         if (doc == null) throw new IOException("无法写入所选下载目录，请重新选择文件夹。");
+        if (isOriginalDownloadTarget(track,doc)) throw new IOException("下载目标指向原音频，未修改文件。");
         boolean indexed = false;
         try {
             try (InputStream in = new FileInputStream(contents); OutputStream out = resolver.openOutputStream(doc, "w")) {
@@ -80,7 +109,7 @@ final class MediaDocuments {
                 byte[] buffer = new byte[32768]; int n;
                 while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
             }
-            if (!prefs.edit().putString("saved:" + track.id, doc.toString()).commit()) throw new IOException("保存下载记录失败。");
+            if (!prefs.edit().putString("saved:" + track.id, doc.toString()).putString("savedLabel:"+track.id,nameOf(folder)+" / "+nameOf(doc)).commit()) throw new IOException("保存下载记录失败。");
             indexed = true;
         } finally {
             if (!indexed) try { DocumentsContract.deleteDocument(resolver, doc); } catch (RuntimeException | FileNotFoundException ignored) {}
@@ -92,10 +121,29 @@ final class MediaDocuments {
         try {
             if (!DocumentsContract.deleteDocument(resolver, doc)) throw new IOException("无法删除所选目录里的听屿副本。");
         } catch (FileNotFoundException ignored) { /* The user already removed the generated copy. */ }
-        if (!prefs.edit().remove("saved:" + id).commit()) throw new IOException("无法更新下载记录。");
+        if (!prefs.edit().remove("saved:" + id).remove("savedLabel:"+id).commit()) throw new IOException("无法更新下载记录。");
         return true;
     }
 
+    java.util.List<Uri> audioFolder(Uri tree,int flags,int limit)throws IOException{
+        if(tree==null||!"content".equals(tree.getScheme())||!DocumentsContract.isTreeUri(tree)||(flags&Intent.FLAG_GRANT_READ_URI_PERMISSION)==0)throw new IOException("请选择可读取的音乐文件夹。");
+        resolver.takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ArrayDeque<String> folders=new ArrayDeque<>();folders.add(DocumentsContract.getTreeDocumentId(tree));
+        java.util.List<Uri> rows=new java.util.ArrayList<>();java.util.Set<String> seen=new java.util.HashSet<>();int examined=0;
+        String[] columns={Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE};
+        while(!folders.isEmpty()&&seen.size()<256&&examined<10000&&rows.size()<limit){
+            String id=folders.removeFirst();if(!seen.add(id))continue;
+            Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
+            try(Cursor cursor=resolver.query(children,columns,null,null,null)){
+                while(cursor!=null&&cursor.moveToNext()&&rows.size()<limit&&examined++<10000){
+                    String child=cursor.getString(0),name=cursor.getString(1),type=cursor.getString(2);if(child==null)continue;
+                    if(Document.MIME_TYPE_DIR.equals(type)){if(folders.size()<256)folders.addLast(child);}
+                    else if(type!=null&&type.startsWith("audio/")||name!=null&&name.toLowerCase(Locale.ROOT).matches(".*\\.(mp3|m4a|aac|flac|wav|ogg|opus|amr|mp4|wma|aiff)$"))rows.add(DocumentsContract.buildDocumentUriUsingTree(tree,child));
+                }
+            }
+        }
+        return rows;
+    }
     String matchLocal(Library.Track track) throws IOException {
         String raw = prefs.getString("lyrics", null);
         if (raw == null) throw new IOException("还没有选择歌词文件夹。");

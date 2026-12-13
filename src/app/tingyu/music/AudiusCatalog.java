@@ -68,7 +68,7 @@ final class AudiusCatalog {
         if ("artist-tracks".equals(kind)||"playlist-id".equals(kind)) {
             if(!validId(value))throw new IOException("曲库标识无效。");
             boolean artist="artist-tracks".equals(kind);
-            return tracks(artist?"歌手作品":"Audius 歌单",get((artist?"users/":"playlists/")+value+"/tracks?limit="+(artist?40:100)+"&"+APP).getJSONArray("data"),artist?40:100);
+            return artist?tracks("歌手作品",get("users/"+value+"/tracks?limit=40&"+APP).getJSONArray("data"),40):playlistTracks("Audius 歌单",value,0);
         }
         if (!"playlist".equals(kind)) throw new IOException("不支持的公开曲库操作。");
         JSONObject resolved = get("resolve?url=" + URLEncoder.encode(shareLink(value), "UTF-8") + "&" + APP);
@@ -77,9 +77,22 @@ final class AudiusCatalog {
         if (list == null || !list.has("playlist_name") || list.optBoolean("is_private") || list.optBoolean("is_stream_gated")
             || list.optBoolean("is_delete") || !validId(list.optString("id"))) throw new IOException("未找到可公开导入的 Audius 歌单。");
         String title = Library.label(list.optString("playlist_name"), "Audius 公开歌单", 32);
-        JSONArray rows = get("playlists/" + list.optString("id") + "/tracks?limit=100&" + APP).getJSONArray("data");
-        Result result = tracks(title, rows, 100);
-        return new Result(title, result.tracks, Math.max(result.skipped, list.optInt("track_count", rows.length()) - result.tracks.size()));
+        return playlistTracks(title,list.optString("id"),list.optInt("track_count",0)).withCover(artwork(list));
+    }
+    private static Result playlistTracks(String title,String id,int total)throws IOException,JSONException{
+        java.util.LinkedHashMap<String,Library.Track> found=new java.util.LinkedHashMap<>();
+        int offset=0,omitted=0;
+        for(int page=0;page<PlatformCatalog.playlistPages(PlatformCatalog.MAX_TRACKS,100)&&found.size()<PlatformCatalog.MAX_TRACKS;page++){
+            JSONArray rows;
+            try{rows=get("playlists/"+id+"/tracks?limit=100&offset="+offset+"&"+APP).getJSONArray("data");}
+            catch(IOException|JSONException e){if(found.isEmpty())throw e;omitted++;break;}
+            if(rows.length()==0)break;
+            Result result=tracks(title,rows,100);int before=found.size();
+            for(Library.Track row:result.tracks){if(found.size()>=PlatformCatalog.MAX_TRACKS)break;found.putIfAbsent(row.source,row);}
+            omitted+=result.skipped;offset+=rows.length();
+            if((total>0&&offset>=total)||rows.length()<100||found.size()==before)break;
+        }
+        return new Result(title,new ArrayList<>(found.values()),Math.max(omitted,total-found.size()));
     }
     static boolean publicTrack(JSONObject row) {
         if (row == null || !validId(row.optString("id")) || row.optBoolean("is_stream_gated") || row.optBoolean("is_unlisted")

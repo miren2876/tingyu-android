@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class StreamQualityCheck {
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         List<String> declared=Arrays.asList("kw","tx","bad");
         String saved="tx,kw,origin,tx,bad";
         check(StreamQuality.availablePriority(saved,declared).equals(Arrays.asList("tx","kw","origin")),"only show recognized platforms of the active source");
@@ -51,6 +51,9 @@ public final class StreamQualityCheck {
         check(StreamQuality.inspect(mp3(192,11),0)==StreamQuality.MEDIUM,"detect 192k");
         check(StreamQuality.inspect(mp3(320,14),0)==StreamQuality.HIGH,"detect 320k");
         check(StreamQuality.inspect(new byte[100],0)==StreamQuality.UNKNOWN,"unknown data is not an advertised tier");
+        check(StreamQuality.inspect(mp4("mp4a",box("btrt",ints(0,270000,256025))),0)==StreamQuality.AAC256,"MP4 AAC bitrate is read from the sample entry");
+        check(StreamQuality.inspect(mp4("enca",box("dfLa",new byte[16])),0)==StreamQuality.FLAC,"CENC FLAC preserves actual lossless quality");
+        check(StreamQuality.inspect(mp4("avc1",box("btrt",ints(0,270000,256025))),0)==StreamQuality.UNKNOWN,"video bitrate is not used as audio");
         check(TrackMatcher.score("阿牛 (Live)","陈奕迅",240,"阿牛（现场）","陈奕迅",239)>0,"equivalent live labels match");
         check(TrackMatcher.score("阿牛", "陈奕迅",240,"阿牛 (Live)","陈奕迅",240)<0,"studio does not match live");
         check(TrackMatcher.score("海屿你", "马也_Crabbit / Big Cole",214,"海屿你（伴奏）","马也_Crabbit",214)<0,"reject instrumental versions");
@@ -58,6 +61,11 @@ public final class StreamQualityCheck {
         check(TrackMatcher.score("同名", "华晨宇",212,"同名","华晨",212)<0,"no substring artist substitution");
         System.out.println("PASS: per-track tiers, platform priority, lower response rejection, cache identity, media signatures and recording versions");
     }
+    private static byte[] mp4(String entry,byte[] metadata)throws Exception{
+        return QishuiAudioCheck.join(box("ftyp",ints(0)),box("moov",box("trak",box("mdia",box("minf",box("stbl",box("stsd",ints(0,1),box(entry,new byte[28],metadata))))))));
+    }
+    private static byte[] box(String type,byte[]... data)throws Exception{return QishuiAudioCheck.box(type,data);}
+    private static byte[] ints(int... values){return QishuiAudioCheck.ints(values);}
     private static byte[] mp3(int kbps,int index){
         byte[] data=new byte[2000];int length=144000*kbps/44100;
         for(int at:new int[]{0,length}){data[at]=(byte)255;data[at+1]=(byte)0xfb;data[at+2]=(byte)(index<<4);}

@@ -56,7 +56,8 @@ final class SourceVersions {
         return Integer.compare(x.length,y.length);
     }
     static String download(URI address)throws IOException{
-        HttpsURLConnection c=(HttpsURLConnection)url(address.toASCIIString()).toURL().openConnection();
+        URI verified=PublicHttps.checked(url(address.toASCIIString()).toASCIIString(),null);
+        HttpsURLConnection c=(HttpsURLConnection)verified.toURL().openConnection();
         c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(3000);c.setReadTimeout(4500);
         c.setRequestProperty("Accept","application/javascript, text/plain, */*");
         try{

@@ -43,6 +43,16 @@ final class QqSignedSearch {
         return out.toString();
     }
 
+    /** Song search over the same signed desktop endpoint; the legacy c.y.qq.com page is often blocked now. */
+    static JSONObject songs(String query,int page,int limit)throws IOException,JSONException{
+        return parseSongs(request(0,query,limit,page));
+    }
+    static JSONObject parseSongs(JSONObject body)throws IOException,JSONException{
+        JSONObject song=body==null?null:body.optJSONObject("song");
+        if(song==null)throw new IOException("QQ 音乐没有返回歌曲结果。");
+        return new JSONObject().put("rows",song.optJSONArray("list")==null?new JSONArray():song.optJSONArray("list"))
+            .put("total",song.optInt("totalnum",-1));
+    }
     static JSONArray artists(String query,int limit)throws IOException,JSONException{
         JSONObject body=request(SINGERS,query,limit,1);
         JSONObject group=body.optJSONObject("singer");

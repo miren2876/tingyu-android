@@ -12,6 +12,10 @@ import javax.crypto.spec.SecretKeySpec;
 /** CENC non-fragmented audio. Keep box sizes/offsets intact; unsupported layouts fail closed. */
 final class QishuiAudio {
     private QishuiAudio(){}
+    static byte[] cek(String hex)throws IOException{
+        if(hex==null||!hex.matches("[a-fA-F0-9]{32}"))throw new IOException("插件播放密钥无效。");
+        byte[] key=new byte[16];for(int i=0;i<16;i++)key[i]=(byte)Integer.parseInt(hex.substring(i*2,i*2+2),16);return key;
+    }
     static byte[] key(String spade)throws IOException{
         try{
             byte[] input=java.util.Base64.getDecoder().decode(spade);
@@ -54,8 +58,12 @@ final class QishuiAudio {
     private static void type(byte[] data,Box b,String name){System.arraycopy(name.getBytes(StandardCharsets.US_ASCII),0,data,b.at+4,4);}
     private static void require(Box b,int at,long length)throws IOException{if(at<b.data()||length<0||at>b.end-length)throw new IOException("音频样本表已截断。");}
     static byte[] decrypt(byte[] input,byte[] key)throws IOException{
-        if(input==null||input.length<16||input.length>120*1024*1024||key==null||key.length!=16)throw new IOException("音频或密钥无效。");
-        byte[] data=input.clone();Box moov=null;List<Box> mdats=new ArrayList<>();
+        if(input==null||input.length>120*1024*1024)throw new IOException("音频无效。");
+        return decryptInPlace(input.clone(),key);
+    }
+    static byte[] decryptInPlace(byte[] data,byte[] key)throws IOException{
+        if(data==null||data.length<16||data.length>120*1024*1024||key==null||key.length!=16)throw new IOException("音频或密钥无效。");
+        Box moov=null;List<Box> mdats=new ArrayList<>();
         for(Box b:boxes(data,0,data.length)){if("moov".equals(b.type))moov=b;if("mdat".equals(b.type))mdats.add(b);if("moof".equals(b.type))throw new IOException("暂不支持分片加密音频。");}
         if(moov==null||mdats.isEmpty())throw new IOException("不是完整的 MP4 音频。");
         int tracks=0;

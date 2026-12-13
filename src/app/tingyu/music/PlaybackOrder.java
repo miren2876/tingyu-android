@@ -11,12 +11,14 @@ import java.util.function.Predicate;
 
 /** The enabled order displayed in Music Sources is also the recipe for each quality tier. */
 final class PlaybackOrder {
-    static final String LX="lx", MF="mf";
-    static final List<String> GROUPS=Collections.unmodifiableList(Arrays.asList("wy","tx","qs",LX,MF));
+    static final String OFFICIAL="official", LX="lx", MF="mf";
+    static final List<String> OFFICIAL_PROVIDERS=Collections.unmodifiableList(Arrays.asList("wy","tx","qs"));
+    static final List<String> GROUPS=Collections.unmodifiableList(Arrays.asList(OFFICIAL,LX,MF));
+    static final List<String> SOURCES=Collections.unmodifiableList(Arrays.asList("wy","tx","qs",LX,MF));
     private PlaybackOrder(){}
 
-    static List<String> groups(String saved,String legacy,boolean officialFirst){
-        if(saved!=null&&!saved.isEmpty())return ordered(saved,GROUPS);
+    static List<String> legacySources(String saved,String legacy,boolean officialFirst){
+        if(saved!=null&&!saved.isEmpty())return ordered(saved,SOURCES);
         List<String> initial=new ArrayList<>();
         if(officialFirst)initial.add("qs");
         initial.add(LX);
@@ -24,6 +26,33 @@ final class PlaybackOrder {
         initial.add(MF);
         if(!officialFirst)initial.add("qs");
         return initial;
+    }
+    static List<String> migrateGroups(List<String> sources,Predicate<String> enabled){
+        String first=sources.stream().filter(OFFICIAL_PROVIDERS::contains).filter(enabled).findFirst().orElse(null);
+        LinkedHashSet<String> order=new LinkedHashSet<>();
+        for(String source:sources){
+            if(!OFFICIAL_PROVIDERS.contains(source))order.add(source);
+            else if(first==null||first.equals(source))order.add(OFFICIAL);
+        }
+        order.addAll(GROUPS);
+        return new ArrayList<>(order);
+    }
+    static List<String> rankedSources(String saved,String grouped,List<String> legacy,Predicate<String> legacyOn){
+        if(saved!=null&&!saved.isEmpty())return ordered(saved,SOURCES);
+        return grouped==null||grouped.isEmpty()?migrateGroups(legacy,legacyOn):ordered(grouped,GROUPS);
+    }
+    static boolean sourceEnabled(String key,Boolean saved,Predicate<String> legacyOn){
+        return saved!=null?saved:legacyOn.test(key)&&(!OFFICIAL_PROVIDERS.contains(key)||legacyOn.test(OFFICIAL));
+    }
+    static List<String> activeSources(List<String> ranked,List<String> legacy,Predicate<String> enabled,String origin){
+        List<String> result=new ArrayList<>();
+        for(String source:ranked){
+            if(!OFFICIAL.equals(source)){if(enabled.test(source))result.add(source);continue;}
+            // Only the legacy group marker retains its original-platform preference.
+            if(OFFICIAL_PROVIDERS.contains(origin)&&enabled.test(origin))result.add(origin);
+            for(String provider:legacy)if(OFFICIAL_PROVIDERS.contains(provider)&&!provider.equals(origin)&&enabled.test(provider))result.add(provider);
+        }
+        return result;
     }
     static List<String> ordered(String saved,Collection<String> installed){
         LinkedHashSet<String> out=new LinkedHashSet<>();
@@ -47,6 +76,14 @@ final class PlaybackOrder {
         }
         String source(){return LX.equals(group)?LX+":"+plugin+":"+provider:MF.equals(group)?MF+":"+plugin:"native:"+provider;}
         String key(StreamQuality grade){return source()+":"+grade.key;}
+        String choice(){return LX.equals(group)?LX:source();}
+        boolean offered(){return !LX.equals(group)||!type.isEmpty();}
+    }
+    static List<Step> prefer(List<Step> original,String choice){
+        List<Step> first=new ArrayList<>(),rest=new ArrayList<>();
+        for(Step step:original)(step.offered()&&step.choice().equals(choice)?first:rest).add(step);
+        if(first.isEmpty())return original;
+        first.addAll(rest);return first;
     }
     static List<Step> plan(String mode,String origin,boolean cross,List<String> groups,String legacy,
             Map<String,Map<String,List<String>>> lx,Map<String,String> mf){
@@ -65,8 +102,11 @@ final class PlaybackOrder {
                     }
                 }
             }else if(MF.equals(group)){
+                // 严格按用户启用的音源顺序；不再插入同平台优先、QQ 兜底或其它重排。
+                // 保留所有真实档位的顺序位置；解析器按 canonical 参数去重插件调用。
                 String type=MusicFreeMatch.quality(tier);
-                for(Map.Entry<String,String> script:mf.entrySet())if(!type.isEmpty()&&(cross||!origin.isEmpty()&&origin.equals(script.getValue())))
+                if(type.isEmpty())continue;
+                for(Map.Entry<String,String> script:mf.entrySet())if(cross||(!origin.isEmpty()&&origin.equals(script.getValue())))
                     rows.add(new Step(group,script.getKey(),script.getValue(),tier,type));
             }else if((cross||group.equals(origin))&&("wy".equals(group)||"qs".equals(group)||"tx".equals(group)&&tier==StreamQuality.STANDARD)){
                 rows.add(new Step(group,"",group,tier,""));

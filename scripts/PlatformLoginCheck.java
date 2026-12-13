@@ -11,9 +11,16 @@ public final class PlatformLoginCheck {
     public static void main(String[] args)throws Exception {
         JSONObject account=new JSONObject().put("code",0).put("data",new JSONObject().put("creator",new JSONObject()
             .put("nick","Fixture").put("uin","123").put("encrypt_uin","fixtureSecureId")));
-        check("Fixture".equals(QqMusic.ownProfile(account,"123").getString("nickname")),"own profile parsing");
+        JSONObject profile=QqMusic.ownProfile(account,"123");
+        check("Fixture".equals(profile.getString("nickname")),"own profile parsing");
+        String qqKey=PlatformAccounts.accountKey(PlatformCatalog.QQ,profile);
+        check(qqKey.equals(java.util.UUID.nameUUIDFromBytes((PlatformCatalog.QQ+":"+profile.getString("id")).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString()),"preserve the legacy QQ playlist owner");
+        check(!qqKey.equals(PlatformAccounts.accountKey(PlatformCatalog.WY,profile))&&!qqKey.equals(PlatformAccounts.accountKey(PlatformCatalog.QQ,new JSONObject().put("id","456"))),"bind cache identity to account and platform");
+        check(PlatformAccounts.accountKey(PlatformCatalog.QS,null).isEmpty(),"no synthetic owner without verified profile");
         refused(()->QqMusic.ownProfile(account,"456"));
         refused(()->QqMusic.ownProfile(new JSONObject().put("code",1000),"123"));
+        check(!PlatformAccounts.sessionGone(new java.net.SocketTimeoutException("test timeout")),"transport timeout is not an expired session");
+        check(PlatformAccounts.sessionGone(new PlatformCatalog.Rejected("test denial")),"platform rejection requires account recovery");
         LinkedHashMap<String,JSONObject> lists=new LinkedHashMap<>();
         JSONArray own=new JSONArray().put(new JSONObject().put("tid",11).put("dirId",201).put("dirName","Likes")).put(new JSONObject().put("tid",12).put("dirName","Created"));
         QqMusic.appendLists(lists,own,true);

@@ -242,17 +242,17 @@ let serial=0, started=false;
 const bounded=(s,n)=>typeof s==='string'?s.trim().slice(0,n):'';
 const errorText=e=>bounded(e?.message||String(e),220)||'音源脚本执行失败。';
 // Only transport headers a music API needs; credential headers are dropped, never forwarded.
-const SAFE_HEADERS=['user-agent','referer','origin','accept','accept-language','content-type'];
+const SAFE_HEADERS=['user-agent','referer','origin','accept','accept-language','content-type','range','accept-encoding'];
 const safeHeaders=input=>{
   const out={};
   for(const [key,value] of Object.entries(input||{})){
     const name=String(key).toLowerCase();
-    if(typeof value!=='string'||!value||value.length>512||/[\r\n]/.test(value))continue;
+    if(typeof value!=='string'||!value||value.length>8192||/[\r\n]/.test(value))continue;
     // Music APIs often send a custom client header; anything credential-shaped is dropped.
     // 脚本用 X-Token / X-Client 做自己的鉴权，必须透传；cookie 与 authorization 仍然丢弃。
     // 脚本自己的 x-* 鉴权头必须透传（x-request-key 之类），只拦真正的账号凭据。
     const credential=/^(?:cookie|authorization|proxy-authorization)$/.test(name)||/(?:^|-)(?:cookie|session|password|secret)$/.test(name);
-    const allowed=!credential&&(SAFE_HEADERS.includes(name)||name.startsWith('x-'));
+    const allowed=(name==='cookie')||(!credential&&(SAFE_HEADERS.includes(name)||name.startsWith('x-')));
     if(!allowed)continue;
     out[name]=value;
   }
@@ -260,7 +260,7 @@ const safeHeaders=input=>{
 };
 function http(address,options={}) {
   const method=String(options.method||'GET').toUpperCase();
-  if(method!=='GET'&&method!=='POST')return Promise.reject(Error('音源脚本只支持 GET 或 POST。'));
+  if(method!=='GET'&&method!=='POST'&&method!=='HEAD')return Promise.reject(Error('音源脚本只支持 GET、POST 或 HEAD。'));
   if(options.auth||options.authToken)return Promise.reject(Error('音源脚本不能携带账号凭据。'));
   const url=new URL(address);
   if(options.params) for(const [key,value] of Object.entries(options.params)) if(value!=null) url.searchParams.append(key,String(value));
@@ -277,10 +277,11 @@ function http(address,options={}) {
   }
   const key=++serial;
   return new Promise((resolve,reject)=>{
-    pending.set(key,{resolve,reject});
+    const timer=typeof setTimeout==='function'&&options.timeout>0?setTimeout(()=>{pending.delete(key);reject(Object.assign(Error('音源请求超时。'),{code:'ECONNABORTED'}));},options.timeout):null;
+    pending.set(key,{resolve,reject,timer});
     let msg;
     try{
-      msg=pack({type:'http',url:url.href,key,method,headers:safeHeaders(options.headers),body});
+      msg=pack({type:'http',url:url.href,key,method,headers:safeHeaders(options.headers),body,timeout:options.timeout||20000,binary:!!options.binary});
     }catch(e){
       // 这里抛错会被 lx.request 的 cb(e) 吞掉，脚本只会静默等超时，必须留痕。
       try{relay('log')('http build fail '+key+': '+(e&&e.message));}catch{}
@@ -295,40 +296,68 @@ function http(address,options={}) {
     }
   });
 }
-const axios=(url,config)=>typeof url==='string'?http(url,config):http(url?.url,url);
-axios.get=(url,config)=>http(url,config);
-axios.post=(url,data,config)=>http(url,{...(config||{}),method:'POST',body:data});
-axios.request=config=>http(config?.url,config);
-axios.create=config=>Object.assign(options=>axios({...config,...options}),{get:(url,options)=>http(url,{...config,...options})});
-axios.default=axios;
+function realAxios(base){
+  if(!base||typeof base.create!=='function')throw Error('MusicFree axios 未加载。');
+  const adapter=async config=>{
+    const url=base.getUri(config);
+    const rawHeaders=config.headers?.toJSON?config.headers.toJSON(true):config.headers;
+    const binary=config.responseType==='arraybuffer'||config.responseType==='blob';
+    const r=await http(url,{method:config.method||'GET',headers:rawHeaders,body:config.data,timeout:config.timeout,binary});
+    let data=r.text;
+    if(config.responseType==='arraybuffer')data=r.buffer;
+    else if(config.responseType==='blob')data=new Blob([r.buffer],{type:r.contentType});
+    const response={data,status:r.status,statusText:r.statusText||'',headers:r.headers,config,request:{responseURL:r.url||url}};
+    if(!config.validateStatus||config.validateStatus(r.status))return response;
+    throw new base.AxiosError('Request failed with status code '+r.status,r.status>=500?'ERR_BAD_RESPONSE':'ERR_BAD_REQUEST',config,response.request,response);
+  };
+  const instance=base.create({timeout:2000,adapter});
+  for(const key of Object.keys(base))if(!(key in instance))instance[key]=base[key];
+  instance.default=instance;
+  return instance;
+}
 const qs={stringify:obj=>new URLSearchParams(obj).toString(),parse:value=>Object.fromEntries(new URLSearchParams(value))};
 qs.default=qs;
 const requireModule=name=>{
-  if(name==='axios')return axios;if(name==='qs')return qs;
-  if(name==='crypto-js'||name==='he'){
-    const key=name==='he'?'he':'CryptoJS';
-    if(!globalThis[key]&&typeof importScripts==='function')importScripts(name+'.js');
-    if(globalThis[key])return globalThis[key];
-  }
+  if(!globalThis.MFLibs&&typeof importScripts==='function')importScripts('mf-libs.js');
+  const libs=globalThis.MFLibs||{};
+  if(name==='axios'){if(!globalThis.MFAxios)globalThis.MFAxios=realAxios(libs.axios);return globalThis.MFAxios;}
+  if(name==='@react-native-cookies/cookies')return {get:()=>undefined,set:()=>undefined,flush:()=>undefined};
+  if(name==='qs')return libs.qs||qs;
+  if(name==='crypto-js'){if(libs.CryptoJS)return libs.CryptoJS;if(!globalThis.CryptoJS&&typeof importScripts==='function')importScripts('crypto-js.js');return globalThis.CryptoJS;}
+  if(name==='he'){if(libs.he)return libs.he;if(!globalThis.he&&typeof importScripts==='function')importScripts('he.js');return globalThis.he;}
+  if(name==='dayjs')return libs.dayjs;
+  if(name==='big-integer')return libs.bigInt;
+  if(name==='cheerio')return libs.cheerio;
   throw Error(`暂不支持脚本依赖 ${bounded(name,48)}。`);
 };
+function pluginRows(rows,platform,max){
+  let size=0;const out=[];
+  for(const row of Array.isArray(rows)?rows:[]){
+    if(!row||typeof row!=='object'||Array.isArray(row)||!bounded(row.title||row.name,160))continue;
+    if(!(typeof row.id==='string'&&row.id.trim())&&!Number.isFinite(row.id))continue;
+    const item={...row,id:String(row.id),platform};
+    const length=pack(item).length;
+    if(size+length>1700000)throw Error('插件结果超过读取上限。');
+    size+=length;out.push(item);
+    if(out.length>=max)break;
+  }
+  return out;
+}
 function audio(result) {
   if(typeof result==='string')return {url:result,headers:{}};
   if(result && typeof result.url==='string') {
-    const extra=safeHeaders({...result.headers,'user-agent':result.userAgent||result.headers?.['User-Agent']||''});
-    return {url:result.url,headers:extra};
+    const headers=safeHeaders(result.headers);
+    if(result.userAgent)Object.assign(headers,safeHeaders({'user-agent':result.userAgent}));
+    const source={url:result.url,headers};
+    if(typeof result.cek==='string'&&result.cek.length<=32)source.cek=result.cek;
+    return source;
   }
   throw Error('音源没有返回可播放链接。');
 }
 const lyric=x=>({text:bounded(typeof x==='string'?x:x?.rawLrc||x?.lyric||x?.lrc,90000),translation:bounded(x?.translation||x?.tlyric,90000)});
 async function execute(job) {
+  if(job.mode!=='lx'&&job.mode!=='musicfree')throw Error('此执行环境只支持已确认的音源插件。');
   const args=job.args||{}, module={exports:{}};
-  if(job.mode==='json') {
-    const code=job.code.replace(/^\uFEFF/,'').trim();
-    const json=JSON.parse(code.replace(/^module\.exports\s*=\s*|^export\s+default\s+/,'').replace(/;\s*$/,''));
-    if(json?.format!=='tingyu-sources-v1'||!Array.isArray(json.tracks)||json.tracks.length<1||json.tracks.length>100)throw Error('不是听屿音源清单。');
-    return {title:'听屿 JS 清单',tracks:json.tracks};
-  }
   // lx-music-desktop 的 lx.utils.crypto.md5；带签名校验的音源离开它就直接抛错。
   function md5(input){
     const s=[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
@@ -408,7 +437,17 @@ async function execute(job) {
         throw Error('解压失败');
       });
   };
-  const env=Object.freeze({getUserVariables:()=>Object.freeze({}),capabilities:Object.freeze({})});
+  const userVars=Object.freeze(Object.assign({},(job&&job.vars)||{}));
+  // Only MusicFree plugins look for a Node-style `global`; exposing it to LX scripts makes them take Node paths and fail.
+  if(job&&job.mode==='musicfree'){
+    try{
+      if(typeof globalThis.global==='undefined')globalThis.global={getUserVariables:()=>userVars,userVariables:userVars};else if(!globalThis.global.userVariables)try{globalThis.global.userVariables=userVars;}catch{}
+      globalThis.getUserVariables=()=>userVars;
+      globalThis.userVariables=userVars;
+    }catch{}
+  }
+  const env=Object.freeze({getUserVariables:()=>userVars,userVariables:userVars,appVersion:'0.2.5',os:'android',lang:'zh-CN',capabilities:Object.freeze({})});
+  const mfProcess=Object.freeze({platform:'android',version:'0.2.5',env});
   let lx, lxHandler, lxInit, initialized = Promise.resolve(null);
   if(job.mode==='lx') initialized=new Promise(resolve=>{lxInit=resolve;});
   // 不论判定成哪种格式都构造并挂载 lx：脚本自己会检查，缺了只会得到「环境未就绪」。
@@ -503,21 +542,34 @@ async function execute(job) {
     try{send(pack({type:'console',level,text:args.map(a=>{try{return typeof a==='string'?a:JSON.stringify(a);}catch{return String(a);}}).join(' ')}));}catch{}
   };
   globalThis.console={log:relay('log'),info:relay('info'),warn:relay('warn'),error:relay('error'),debug:relay('log')};
-  new Function('module','exports','require','env','lx',`'use strict';\nreturn function(){\n${job.code}\n};`)(module,module.exports,requireModule,env,lx)();
+  new Function('module','exports','require','env','lx','URL','process','__musicfree_require',`'use strict';\nreturn function(){\n${job.code}\n};`)(module,module.exports,requireModule,env,lx,URL,mfProcess,requireModule)();
   if(job.mode==='musicfree') {
     const plugin=module.exports?.default||module.exports;
     if(!bounded(plugin?.platform,80) || typeof plugin?.search!=='function')throw Error('此 MusicFree 脚本没有可用的单曲搜索接口。');
-    if(job.op==='inspect')return {name:bounded(plugin.name||plugin.platform,80),platform:bounded(plugin.platform,80),version:bounded(plugin.version,32),lyric:typeof plugin.getLyric==='function',author:bounded(plugin.author,100),description:bounded(plugin.description,300),homepage:bounded(plugin.homepage,300)};
+    if(job.op==='inspect')return {name:bounded(plugin.name||plugin.platform,80),platform:bounded(plugin.platform,80),version:bounded(plugin.version,32),lyric:typeof plugin.getLyric==='function',author:bounded(plugin.author,100),description:bounded(plugin.description,300),homepage:bounded(plugin.homepage,300),vars:plugin.userVariables||null};
     if(job.op==='search') {
-      const result=await plugin.search(args.query,1,'music');
+      const type=['music','artist','playlist','album','lyric'].includes(args.type)?args.type:'music';
+      // 旧插件把歌单叫 sheet；官方 normalizer 会按 supportedSearchType 把 playlist 换发 sheet。
+      const declared=Array.isArray(plugin.supportedSearchType)?plugin.supportedSearchType:[];
+      const wireType=type==='playlist'&&declared.includes('sheet')?'sheet':type;
+      const result=await plugin.search(args.query,Math.max(1,Number(args.page)||1),wireType);
       if(!Array.isArray(result?.data))throw Error('MusicFree 搜索结果未返回 data 数组。');
-      return {rows:result.data.slice(0,25).flatMap(row=>{
-        if(!row||typeof row!=='object'||!bounded(row.title,160))return [];
-        const raw=pack(row);
-        return raw.length>8500?[]:[row];
-      })};
+      return {type,rows:pluginRows(result.data,plugin.platform,25)};
     }
     const item=args.item;
+    if(job.op==='entity'){
+      let value=null;
+      if(args.type==='artist'){
+        if(typeof plugin.getArtistWorks==='function')value=await plugin.getArtistWorks(item,1,'music');
+      }else{
+        if(typeof plugin.getPlaylistInfo==='function')value=await plugin.getPlaylistInfo(item,1);
+        else if(typeof plugin.getMusicSheetInfo==='function')value=await plugin.getMusicSheetInfo(item,1);
+        else value={musicList:Array.isArray(item.musicList)?item.musicList:[],playlistItem:item};
+      }
+      const rows=Array.isArray(value?.musicList)?value.musicList:Array.isArray(value?.data)?value.data:[];
+      const meta=value?.playlistItem||value?.sheetItem||value?.artistItem||item;
+      return {rows:pluginRows(rows,plugin.platform,200),title:bounded(meta?.title||meta?.name||'',160),cover:bounded(meta?.artwork||meta?.coverImg||meta?.avatar||'',4096)};
+    }
     if(job.op==='lyric')return lyric(typeof plugin.getLyric==='function'?await plugin.getLyric(item):'');
     if(job.op==='play'){
       const quality=['low','standard','high','super'].includes(args.quality)?args.quality:'standard';
@@ -567,11 +619,16 @@ self.onmessage=({data})=>{
   try { job=JSON.parse(data); } catch { return; }
   if(job.type==='http-result') {
     const waiting=pending.get(job.key); if(!waiting)return;
-    pending.delete(job.key);
+    pending.delete(job.key);if(waiting.timer)clearTimeout(waiting.timer);
     if(job.error)waiting.reject(Error(job.error)); else {
-      let body=job.body;
-      try { body=JSON.parse(job.body); } catch {}
-      waiting.resolve({data:body,status:job.status,bytes:job.bytes,headers:{'content-type':job.contentType||''}});
+      const headers={};for(const [key,value] of Object.entries(job.headers||{}))headers[key.toLowerCase()]=value;
+      const contentType=job.contentType||headers['content-type']||'';headers['content-type']=contentType;
+      try{
+        const buffer=typeof job.bodyBase64==='string'?Uint8Array.from(atob(job.bodyBase64),c=>c.charCodeAt(0)).buffer:null;
+        const text=typeof job.body==='string'?job.body:'';
+        let body=text;try{body=JSON.parse(text);}catch{}
+        waiting.resolve({data:body,text,buffer,status:job.status,bytes:job.bytes??buffer?.byteLength??0,contentType,headers,url:job.url||'',statusText:job.statusText||''});
+      }catch(error){waiting.reject(error);}
     }
     return;
   }

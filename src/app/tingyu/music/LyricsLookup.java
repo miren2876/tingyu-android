@@ -46,15 +46,23 @@ final class LyricsLookup {
         }
         return out.toByteArray();
     }
-    static String decode(byte[] bytes) {
+    static String decode(byte[] bytes) {return decodedText(bytes).trim();}
+    private static String decodedText(byte[] bytes) {
         if (bytes.length >= 2 && ((bytes[0] == (byte)0xff && bytes[1] == (byte)0xfe) || (bytes[0] == (byte)0xfe && bytes[1] == (byte)0xff))) {
-            return new String(bytes, StandardCharsets.UTF_16).trim();
+            return new String(bytes, StandardCharsets.UTF_16);
         }
         try {
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().replaceFirst("^\uFEFF", "").trim();
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().replaceFirst("^\uFEFF", "");
         } catch (CharacterCodingException ignored) {
-            return new String(bytes, Charset.forName("GB18030")).trim();
+            return new String(bytes, Charset.forName("GB18030"));
         }
+    }
+
+    static String imported(InputStream in,int max) throws IOException {
+        String raw=decodedText(readBounded(in,max)),text=raw.trim();
+        if(text.isEmpty()||raw.codePoints().anyMatch(c->Character.isISOControl(c)&&c!='\n'&&c!='\r'&&c!='\t'))
+            throw new IOException("所选文件不是可读的文本歌词。");
+        return text;
     }
 
     static final class Hit {
@@ -69,6 +77,30 @@ final class LyricsLookup {
             return new JSONObject().put("key",index).put("title",title).put("artist",artist).put("album",album).put("seconds",seconds).put("synced",synced);
         }
     }
+    static final class Match {
+        final String text,translation,source;
+        final java.util.List<Hit> hits;
+        Match(String text,String translation,String source){this.text=text;this.translation=translation;this.source=source;hits=java.util.Collections.emptyList();}
+        Match(java.util.List<Hit> hits){text="";translation="";source="";this.hits=hits;}
+    }
+    static PlatformCatalog.LyricText platform(android.content.Context context,Library.Track track)throws IOException,JSONException{
+        String session=PlatformAccounts.availableSession(context,track.kind);
+        if(PlatformCatalog.QS.equals(track.kind)&&QishuiPlayback.configured(context))try{return QishuiPlayback.lyrics(context,track,session);}
+        catch(Exception unavailable){Diagnostics.log("qishui-play","官方歌词读取失败，尝试原有歌词接口。");}
+        return PlatformCatalog.lyrics(track,session);
+    }
+    static Match match(android.content.Context context,Library library,Library.Track track,boolean online,String title,String artist,int duration)throws IOException,JSONException{
+        if(!online)return new Match(library.documents.matchLocal(track),"","同名 LRC");
+        if(title==null&&PlatformCatalog.isReference(track))try{
+            PlatformCatalog.LyricText exact=platform(context,track);
+            if(!exact.original.isEmpty())return new Match(exact.original,exact.translation,PlatformCatalog.name(track.kind));
+        }catch(IOException|JSONException unavailable){}
+        String song=title==null?track.title:Library.label(title,"",160),performer=title==null?track.artist:Library.label(artist,"",160);
+        java.util.List<Hit> hits=online(song,performer,duration>0?duration:track.duration);
+        int exact=0;for(Hit hit:hits)if(hit.exact)exact++;
+        return exact==1&&hits.get(0).exact?new Match(hits.get(0).text,"","LRCLIB"):new Match(hits);
+    }
+
     static String baseTitle(String text) {
         String value=normalized(text).replaceFirst("\\.(mp3|m4a|flac|wav|ogg)$", "");
         return value.replaceFirst("\\s*[\\[(【][^\\])】]{1,60}[\\])】]$", "").trim();
