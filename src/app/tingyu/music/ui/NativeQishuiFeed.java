@@ -76,7 +76,7 @@ final class NativeQishuiFeed {
         return true;
     }
     void close(){if(active!=null){active.continuation.close();active.tracks=Collections.emptyList();}active=null;}
-    private boolean valid(Session state){return !state.mode.personal||accounts.qishuiScopeCurrent(state.scope);}
+    private boolean valid(Session state){return state.scope==null||accounts.qishuiScopeCurrent(state.scope);}
 
     private void load(Session state){
         if(state.load!=null){state.page.loading();return;}
@@ -123,7 +123,7 @@ final class NativeQishuiFeed {
     private void fetch(Session state,ReplyHandler done){
         network.execute(()->{
             CatalogRequests.Reply value=null;String failure="";
-            try{value=state.mode.personal?CatalogRequests.qishuiPrivate(accounts,state.scope):CatalogRequests.qishuiPublic(state.mode.scene);}
+            try{value=state.mode.personal?(state.mode.scene.isEmpty()?CatalogRequests.qishuiPrivate(accounts,state.scope):CatalogRequests.qishuiPersonal(accounts,state.scope,state.mode.scene)):CatalogRequests.qishuiPublic(state.mode.scene);}
             catch(Exception e){failure=PublicHttps.message(e,"暂未能读取该汽水模式。");}
             CatalogRequests.Reply reply=value;String error=failure;
             host.runOnUiThread(()->{

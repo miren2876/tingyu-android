@@ -13,7 +13,8 @@ final class QishuiMode {
     final String title,description,scene;
     final boolean personal;
     private QishuiMode(String title,String description,String scene,boolean personal){this.title=title;this.description=description;this.scene=scene;this.personal=personal;}
-    String key(){return personal?"personal":scene.isEmpty()?"default":"scene-"+scene;}
+    String key(){return personal?(scene.isEmpty()?"personal":"scene-"+scene):scene.isEmpty()?"default":"scene-"+scene;}
+    QishuiMode forAccount(){return new QishuiMode(title,"汽水账号 · 个性化推荐",scene,true);}
     static boolean validScene(String scene){return scene!=null&&scene.matches("[0-9]{0,10}")&&(scene.isEmpty()||Long.parseLong(scene)<=Integer.MAX_VALUE);}
     static List<QishuiMode> modes(JSONArray rows){
         Map<String,QishuiMode> unique=new LinkedHashMap<>();

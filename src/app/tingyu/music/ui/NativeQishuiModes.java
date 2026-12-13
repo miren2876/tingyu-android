@@ -25,12 +25,13 @@ final class NativeQishuiModes extends LinearLayout {
     private final TextView note,openTitle,openNote,status;
     private final Button play,retry;
     private final Runnable openSigner;
-    private List<QishuiMode> modes=QishuiMode.modes(null);
-    private QishuiMode selected=QishuiMode.DEFAULT;
+    private final boolean personalReady;
+    private List<QishuiMode> modes;
+    private QishuiMode selected;
     private boolean requested,loading;
 
-    NativeQishuiModes(Activity context,Executor network,BiConsumer<QishuiMode,Boolean> choose,Runnable openSigner,boolean qishuiConnected){
-        super(context);activity=context;this.network=network;this.choose=choose;this.openSigner=openSigner;setOrientation(VERTICAL);
+    NativeQishuiModes(Activity context,Executor network,BiConsumer<QishuiMode,Boolean> choose,Runnable openSigner,boolean personalReady){
+        super(context);activity=context;this.network=network;this.choose=choose;this.openSigner=openSigner;this.personalReady=personalReady;modes=accountModes(QishuiMode.modes(null));selected=personalReady?QishuiMode.PERSONAL:QishuiMode.DEFAULT;setOrientation(VERTICAL);
         LinearLayout head=new LinearLayout(context);head.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading=text("汽水播放模式",20,NativeBackupLayout.TEXT);heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setAccessibilityHeading(true);
         head.addView(heading,new LayoutParams(0,-2,1));note=text("",12,NativeBackupLayout.MUTED);head.addView(note);addView(head);
@@ -60,13 +61,16 @@ final class NativeQishuiModes extends LinearLayout {
         network.execute(()->{
             try{JSONArray results=QishuiCar.scenes();List<QishuiMode> updated=QishuiMode.modes(results);activity.runOnUiThread(()->{
                 if(activity.isFinishing()||activity.isDestroyed())return;
-                String key=selected.key();modes=updated;selected=QishuiMode.DEFAULT;
+                String key=selected.key();modes=personalReady?accountModes(updated):updated;selected=personalReady?QishuiMode.PERSONAL:QishuiMode.DEFAULT;
                 for(QishuiMode mode:modes)if(mode.key().equals(key)){selected=mode;break;}
                 loading=false;populateTabs();showChoice();status.setText(modes.size()==2?"平台暂未返回可选场景。":"");status.setVisibility(modes.size()==2?VISIBLE:GONE);retry.setVisibility(modes.size()==2?VISIBLE:GONE);
             });}catch(Exception failure){String why=PublicHttps.message(failure,"暂时无法读取汽水场景。");activity.runOnUiThread(()->{
                 if(activity.isFinishing()||activity.isDestroyed())return;loading=false;status.setText(why);status.setVisibility(VISIBLE);retry.setVisibility(VISIBLE);
             });}
         });
+    }
+    private List<QishuiMode> accountModes(List<QishuiMode> source){
+        if(!personalReady)return source;List<QishuiMode> out=new java.util.ArrayList<>();for(QishuiMode mode:source){if("default".equals(mode.key()))continue;out.add("personal".equals(mode.key())?mode:mode.forAccount());}return out;
     }
     private void populateTabs(){
         tabs.removeAllViews();

@@ -117,7 +117,7 @@ final class NativePlaylistPage extends LinearLayout {
         LinearLayout tools=row(),section=column();section.addView(text(artist?"代表作品":daily?"推荐曲目":"歌曲",16,TEXT,true));
         count=text("",12,MUTED,false);section.addView(count);tools.addView(section,new LayoutParams(0,WRAP_CONTENT,1));
         sort=toolButton(R.drawable.ic_order,"排序",this::sortMenu);tools.addView(sort);all=toolButton(R.drawable.ic_check_white,"全选",this::toggleAll);tools.addView(all);
-        select=toolButton(R.drawable.ic_edit,"多选",()->setSelecting(!selecting));tools.addView(select);jumpCurrent=toolButton(R.drawable.ic_play,"回到当前播放",this::jumpToCurrent);tools.addView(jumpCurrent);put(header,tools,16);
+        select=toolButton(R.drawable.ic_edit,"多选",()->setSelecting(!selecting));tools.addView(select);put(header,tools,16);
         hint=text("长按歌曲上下拖动排序，轻点仍可勾选。",12,MUTED,false);put(header,hint,4);
         message=text("正在读取曲目…",14,MUTED,false);message.setGravity(Gravity.CENTER);message.setPadding(dp(12),dp(28),dp(12),dp(28));
         message.setBackground(bg(SURFACE,20));message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);put(header,message,12);
@@ -140,6 +140,7 @@ final class NativePlaylistPage extends LinearLayout {
         remove=new BatchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,removable,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
         FrameLayout content=new FrameLayout(activity);content.addView(list,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
         FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(40));content.addView(batch,batchParams);
+        jumpCurrent=iconButton(R.drawable.ic_play,"回到当前播放",this::jumpToCurrent);jumpCurrent.setBackground(bg(TINT,24));FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);jp.setMargins(dp(12),0,dp(12),dp(150));content.addView(jumpCurrent,jp);jumpCurrent.setVisibility(GONE);
         addView(content,new LayoutParams(MATCH_PARENT,0,1));
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int n,int after){}
@@ -199,7 +200,7 @@ final class NativePlaylistPage extends LinearLayout {
         String copy=!error.isEmpty()?error+" · 点此重试":!loaded||refreshing?"正在读取曲目…":!query.isEmpty()?"没有找到歌曲，换个歌名或歌手试试。":"歌单还是空的";
         message.setText(copy);message.setVisibility(shown.isEmpty()||!error.isEmpty()||refreshing?VISIBLE:GONE);
         message.setOnClickListener(!error.isEmpty()?v->action("reload"):null);
-        sort.setEnabled(source.size()>1);sort.setContentDescription("排序："+SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);MiuixSheet.playText(play,playLabel,playPrimary?0xffffffff:PRIMARY);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));MiuixSheet.playText(play,playLabel,0xff6b7280);}
+        sort.setVisibility(browsing?GONE:VISIBLE);sort.setEnabled(!browsing&&source.size()>1);sort.setContentDescription("排序："+SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);MiuixSheet.playText(play,playLabel,playPrimary?0xffffffff:PRIMARY);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));MiuixSheet.playText(play,playLabel,0xff6b7280);}
         if(importList!=null)importList.setEnabled(loaded&&!ordered.isEmpty());
         select.setVisibility(temporary||selecting?GONE:VISIBLE);select.setEnabled(!temporary&&!shown.isEmpty());select.setContentDescription("多选");
         refreshJump();
@@ -218,10 +219,16 @@ final class NativePlaylistPage extends LinearLayout {
     private void setSelecting(boolean on){selecting=on;selected.clear();render();action(on?"selection-on":"selection-off");}
     private List<String> playQueue(String first){return PlaylistOrder.queueRequest(PlaylistOrder.ids(ordered),first);}
     private void sortMenu(){
-        LinearLayout choices=column();MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("歌曲排序").setView(choices).setNegativeButton("取消",null).create();
+        LinearLayout choices=column();
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("歌曲排序").setView(choices).setNegativeButton("取消",null).create();
         for(int i=0;i<SORT.length;i++){
-            final int next=i;
-            choices.addView(button(SORT[i],i==sortMode,()->{sheet.dismiss();sortMode=next;render();}));
+            final int next=i;boolean on=i==sortMode;
+            LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(50));row.setPadding(dp(14),0,dp(14),0);
+            GradientDrawable bg=new GradientDrawable();bg.setColor(on?0xffdbe8ff:SURFACE);bg.setCornerRadius(dp(14));row.setBackground(bg);
+            TextView label=text(SORT[i],15,on?PRIMARY:TEXT,on);row.addView(label,new LayoutParams(0,WRAP_CONTENT,1));
+            ImageView check=icon(R.drawable.ic_check_white,PRIMARY);check.setVisibility(on?VISIBLE:INVISIBLE);row.addView(check,new LayoutParams(dp(18),dp(18)));
+            row.setContentDescription(SORT[i]);row.setOnClickListener(v->{sheet.dismiss();sortMode=next;render();});
+            LayoutParams rp=new LayoutParams(MATCH_PARENT,WRAP_CONTENT);rp.bottomMargin=dp(4);choices.addView(row,rp);
         }
         sheet.show();
     }
@@ -253,7 +260,7 @@ final class NativePlaylistPage extends LinearLayout {
     private void repaintDrop(){for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof TrackRow)((TrackRow)list.getChildAt(i)).paintDrop();}
     private String currentTrackId(){try{String raw=PlaybackService.stateText();return raw==null?"":new org.json.JSONObject(raw).optString("id");}catch(Exception ignored){return "";}}
     void playbackChanged(){refreshJump();}
-    private void refreshJump(){if(jumpCurrent==null)return;String current=currentTrackId();jumpCurrent.setVisibility(shown.isEmpty()?GONE:VISIBLE);jumpCurrent.setEnabled(true);}
+    private void refreshJump(){if(jumpCurrent==null)return;String current=currentTrackId();jumpCurrent.setVisibility(selecting||shown.isEmpty()?GONE:VISIBLE);jumpCurrent.setEnabled(true);}
     private void jumpToCurrent(){String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));}
     private void action(String name){action(name,Collections.emptyList());}
     private void action(String name,List<String> ids){actions.run(this,name,ids);}

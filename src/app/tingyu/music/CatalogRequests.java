@@ -44,6 +44,9 @@ final class CatalogRequests {
     static Reply qishuiPrivate(PlatformAccounts accounts,PlatformAccounts.QishuiScope scope)throws Exception{
         return qishuiAccountReply(accounts.personalFeed(scope,PlatformCatalog.MAX_BROWSE_TRACKS));
     }
+    static Reply qishuiPersonal(PlatformAccounts accounts,PlatformAccounts.QishuiScope scope,String scene)throws Exception{
+        return qishuiAccountReply(accounts.personalFeed(scope,PlatformCatalog.MAX_BROWSE_TRACKS,scene));
+    }
     static Reply qishuiAccountReply(PlatformAccounts.PersonalFeed feed){
         return new Reply(feed.result,feed.personalized?"来自已验证账号的汽水推荐":"来自此账号的曲库汇总，不是平台个性化推荐",feed.personalized);
     }

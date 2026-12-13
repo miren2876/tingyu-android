@@ -1043,6 +1043,10 @@ final class PlatformAccounts {
         if(!qishuiScopeCurrent(scope))throw new SessionGone("汽水账号已变更，请重新选择口味模式。");
         return personalFeed(limit,scope.owner,"",scope.binding,()->qishuiScopeCurrent(scope));
     }
+    PersonalFeed personalFeed(QishuiScope scope,int limit,String scene)throws Exception{
+        if(!qishuiScopeCurrent(scope))throw new SessionGone("汽水账号已变更，请重新选择模式。");
+        return personalFeed(limit,scope.owner,scene,scope.binding,()->qishuiScopeCurrent(scope));
+    }
     PersonalFeed personalFeed(String platform,int limit,String owner,String scene)throws Exception{
         if(!PlatformCatalog.QS.equals(platform))throw new IOException("该平台无此推荐入口。");
         String binding=qishuiAccountBinding(activity);

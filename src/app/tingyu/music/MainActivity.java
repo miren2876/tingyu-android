@@ -977,14 +977,14 @@ public final class MainActivity extends Activity implements NativePageHost {
         if(isFinishing())return;
         boolean reuse=discoverReturn!=null;
         NativeDiscoverView page=reuse?discoverReturn:new NativeDiscoverView(this,this,recommendations,
-            (tracks,id,origin)->playRecommendations(tracks,id,origin,true,false),this::openDiscoveryList,ONLINE,this::openQishuiMode,this::openQishuiSigner,accounts.connected(PlatformCatalog.QS));
+            (tracks,id,origin)->playRecommendations(tracks,id,origin,true,false),this::openDiscoveryList,ONLINE,this::openQishuiMode,this::openQishuiSigner,accounts.connected(PlatformCatalog.QS)&&accounts.hasSigner());
         discoverReturn=null;applyUiTheme(false);showNativePage(page,NativeHomePolicy.Route.DISCOVER,true);nativeDiscover=page;
         page.resumeFeeds();bindNativePlayback(PlaybackService.state(this));
     }
     private void openQishuiSigner(){new NativeBridge().askSigner();}
     private void openQishuiMode(QishuiMode mode,boolean playNow){
         if(nativeRoute()!=NativeHomePolicy.Route.DISCOVER)return;
-        PlatformAccounts.QishuiScope scope=mode.personal?accounts.qishuiScope():null;
+        PlatformAccounts.QishuiScope scope=accounts.connected(PlatformCatalog.QS)&&accounts.hasSigner()?accounts.qishuiScope():null;
         if(mode.personal&&scope==null){toast("请先验证汽水账号，再选择按口味推荐。");nativeNavigate(NativeHomePolicy.Route.ACCOUNTS);return;}
         discoverReturn=nativeDiscover;
         NativePlaylistPage page=new NativePlaylistPage(this,this,"qishui-feed","汽水推荐","汽水 · "+mode.title,mode.description,this::playlistAction);
