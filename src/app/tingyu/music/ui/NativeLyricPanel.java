@@ -24,16 +24,18 @@ final class NativeLyricPanel extends FrameLayout {
     private static final int TEXT=0xfff5f8f7,MUTED=0xffc0ccca,ACCENT=0xffc2d9d2,NIGHT=0xff132527;
     private final ListView list;
     private final ScrollView plainScroll;
-    private final TextView plain,status,cueTime,cueLabel;
-    private final LinearLayout empty,cue,side;
+    private final TextView plain,status,cueTime,cueText;
+    private final LinearLayout empty,side;
+    private final FrameLayout cue;
     private final FrameLayout cueAction;
+    private final View cueRule;
     private final Button match,choose;
     private final BaseAdapter adapter;
     private final BiConsumer<String,Integer> seek;
     private final Runnable resume=()->cancelPreview(true);
     private List<LyricTimeline.Line> rows=Collections.emptyList();
     private String id="",original="",translation="",previewId="";
-    private boolean translated=true,seekable,manual;
+    private boolean translated=true,seekable,manual,scrolling;
     private int playing=-1,preview=-1;
     private long position,max;
 
@@ -51,7 +53,7 @@ final class NativeLyricPanel extends FrameLayout {
         };list.setAdapter(adapter);
         list.setOnScrollListener(new AbsListView.OnScrollListener(){
             @Override public void onScrollStateChanged(AbsListView view,int value){
-                if(value==SCROLL_STATE_TOUCH_SCROLL)beginPreview();else if(manual&&value==SCROLL_STATE_IDLE)showCue();
+                scrolling=value!=SCROLL_STATE_IDLE;if(value==SCROLL_STATE_TOUCH_SCROLL)beginPreview();else if(manual&&value==SCROLL_STATE_IDLE){showCue();removeCallbacks(resume);postDelayed(resume,4200);}else if(manual)showCue();
             }
             @Override public void onScroll(AbsListView view,int first,int count,int total){if(manual)showCue();}
         });
@@ -67,12 +69,14 @@ final class NativeLyricPanel extends FrameLayout {
         TextView title=label("暂无歌词",18,TEXT);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);empty.addView(title);
         TextView hint=label("可匹配同名 LRC，或主动查找在线歌词。",13,MUTED);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(8),0,0);empty.addView(hint);
         match=action("匹配歌词",find);empty.addView(match);addView(empty,new FrameLayout.LayoutParams(-1,-1));
-        cue=new LinearLayout(context);cue.setGravity(Gravity.CENTER_VERTICAL);cue.setPadding(dp(12),0,dp(4),0);cue.setBackground(shape(0xdd293d3d,22));cue.setMinimumHeight(dp(40));
-        cueTime=label("",13,TEXT);cue.addView(cueTime);
-        cueLabel=label("跳到这句歌词",12,MUTED);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);cp.setMarginStart(dp(8));cue.addView(cueLabel,cp);
+        cue=new FrameLayout(context);cue.setMinimumHeight(dp(56));cue.setPadding(dp(12),0,dp(4),0);
+        cueRule=new View(context);cueRule.setBackgroundColor(0x66ffffff);cue.addView(cueRule,new FrameLayout.LayoutParams(-1,dp(1),Gravity.CENTER_VERTICAL));
+        LinearLayout cueRow=new LinearLayout(context);cueRow.setGravity(Gravity.CENTER_VERTICAL);
+        cueTime=label("",13,TEXT);cueRow.addView(cueTime);
+        cueText=label("",17,TEXT);cueText.setSingleLine(true);cueText.setGravity(Gravity.CENTER);cueText.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.setMarginStart(dp(12));cueRow.addView(cueText,tp);
         cueAction=new FrameLayout(context);cueAction.setFocusable(true);cueAction.setContentDescription("跳到这句歌词");
-        android.widget.ImageView play=icon(R.drawable.ic_play,ACCENT);cueAction.addView(play,new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.CENTER));cueAction.setOnClickListener(v->seekCue());cue.addView(cueAction,new LinearLayout.LayoutParams(dp(40),dp(40)));
-        FrameLayout.LayoutParams cueParams=new FrameLayout.LayoutParams(-2,dp(40),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);cueParams.setMargins(0,0,0,dp(14));addView(cue,cueParams);cue.setVisibility(GONE);
+        android.widget.ImageView play=icon(R.drawable.ic_play,ACCENT);cueAction.addView(play,new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.CENTER));cueAction.setOnClickListener(v->seekCue());cueRow.addView(cueAction,new LinearLayout.LayoutParams(dp(40),dp(40)));
+        cue.addView(cueRow,new FrameLayout.LayoutParams(-1,-1));FrameLayout.LayoutParams cueParams=new FrameLayout.LayoutParams(-1,dp(56),Gravity.TOP);addView(cue,cueParams);cue.setVisibility(GONE);
         side=column();side.setGravity(Gravity.END);side.setPadding(dp(8),dp(4),dp(8),dp(4));
         status=label("",12,MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);side.addView(status);
         choose=action("选择歌词版本",choices);choose.setVisibility(GONE);side.addView(choose);
@@ -109,7 +113,7 @@ final class NativeLyricPanel extends FrameLayout {
         list.setPadding(0,offset,0,offset);if(!manual)center(playing);
     }
     @Override protected void onDetachedFromWindow(){cancelPreview(false);super.onDetachedFromWindow();}
-    private void beginPreview(){if(rows.isEmpty()||!seekable)return;manual=true;previewId=id;showCue();}
+    private void beginPreview(){if(rows.isEmpty()||!seekable)return;removeCallbacks(resume);manual=true;scrolling=true;previewId=id;showCue();}
     private void showCue(){
         if(!manual||!seekable||!previewId.equals(id))return;
         int middle=list.getHeight()/2,best=-1;float distance=Float.MAX_VALUE;
@@ -119,8 +123,8 @@ final class NativeLyricPanel extends FrameLayout {
         }
         if(best<0||best>=rows.size())return;
         if(preview!=best){preview=best;paintVisible();}
-        String point=NativePlayerPage.clock(cuePosition());cueTime.setText(point);cueAction.setContentDescription("跳到 "+point+" 的歌词");cue.setVisibility(VISIBLE);
-        removeCallbacks(resume);postDelayed(resume,4200);
+        String point=NativePlayerPage.clock(cuePosition());cueTime.setText(point);cueText.setText(rows.get(preview).text);cueAction.setContentDescription("跳到 "+point+" 的歌词");cue.setBackground(scrolling?new android.graphics.drawable.ColorDrawable(0):shape(0xee2c4a4a,14));cueRule.setVisibility(scrolling?VISIBLE:GONE);cue.setVisibility(VISIBLE);
+        View row=list.getChildAt(best-list.getFirstVisiblePosition());if(row!=null){int top=Math.max(0,Math.min(getHeight()-cue.getHeight(),row.getTop()+(row.getBottom()-row.getTop())/2-cue.getHeight()/2));FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)cue.getLayoutParams();lp.topMargin=top;cue.setLayoutParams(lp);}
     }
     private int cuePosition(){return (int)Math.min(max,rows.get(preview).time);}
     private void seekCue(){
@@ -129,7 +133,7 @@ final class NativeLyricPanel extends FrameLayout {
         }
     }
     private void cancelPreview(boolean follow){
-        boolean was=manual;removeCallbacks(resume);manual=false;preview=-1;previewId="";cue.setVisibility(GONE);
+        boolean was=manual;removeCallbacks(resume);manual=false;scrolling=false;preview=-1;previewId="";cue.setVisibility(GONE);
         if(was){paintVisible();if(follow)center(playing);}
     }
     private void center(int index){
@@ -149,7 +153,7 @@ final class NativeLyricPanel extends FrameLayout {
             text=label("",17,MUTED);translatedLine=label("",13,MUTED);translatedLine.setPadding(0,dp(4),0,0);addView(text);addView(translatedLine);}
         void bind(int index){LyricTimeline.Line line=rows.get(index);text.setText(line.text);translatedLine.setText(line.translation);
             translatedLine.setVisibility(translated&&!line.translation.isEmpty()?VISIBLE:GONE);highlight(index);}
-        void highlight(int index){boolean selected=index==playing,peek=index==preview;text.setTextColor(selected?TEXT:peek?ACCENT:MUTED);
+        void highlight(int index){boolean selected=index==playing,peek=index==preview;text.setTextColor(selected||peek?TEXT:MUTED);text.setAlpha(peek?0f:1f);translatedLine.setAlpha(peek?0f:1f);
             text.setTypeface(Typeface.DEFAULT,selected||peek?Typeface.BOLD:Typeface.NORMAL);translatedLine.setTextColor(selected?ACCENT:MUTED);}
     }
     private int dp(int value){return MiuixSheet.dp(this,value);}
