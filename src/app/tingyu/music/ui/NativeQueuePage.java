@@ -81,7 +81,7 @@ final class NativeQueuePage extends Dialog {
     private static final class Drag {
         final PlaybackQueue.Frame before;
         final String id;
-        String target="";
+        String target="";boolean after;
         Drag(PlaybackQueue.Frame before,String id){this.before=before;this.id=id;}
     }
 
@@ -273,7 +273,8 @@ final class NativeQueuePage extends Dialog {
     private void dragTarget(int y){
         if(drag==null)return;int position=list.pointToPosition(list.getWidth()/2,Math.max(0,Math.min(list.getHeight()-1,y)));
         String target=position>=0&&position<visible.size()?visible.get(position):"";
-        if(!target.equals(drag.target)){drag.target=target;repaintRows();}
+        int from=visible.indexOf(drag.id),at=visible.indexOf(target);boolean after=from>=0&&at>from;
+        if(!target.equals(drag.target)||after!=drag.after){drag.target=target;drag.after=after;repaintRows();}
     }
     private void stopDrag(){boolean was=drag!=null;drag=null;edge=0;handler.removeCallbacks(dragScroll);if(was)repaintRows();}
     private void repaintRows(){for(int i=0;i<list.getChildCount();i++)if(list.getChildAt(i) instanceof Row)((Row)list.getChildAt(i)).paint();}
@@ -333,7 +334,7 @@ final class NativeQueuePage extends Dialog {
             if(current)label=("playing".equals(frame.status)?"正在播放":"当前曲目")+" · "+label;
             artist.setText(label);artist.setTextColor(current?PRIMARY:MUTED);title.setTextColor(current?PRIMARY:TEXT);
             face.setContentDescription(title.getText()+"，"+label);face.setSelected(selected||current);
-            face.setBackgroundColor(current||selected||drag!=null&&id.equals(drag.target)?TINT:WHITE);face.setTranslationX(peek?-dp(80):0);dropLine.setVisibility(drag!=null&&id.equals(drag.target)?View.VISIBLE:View.GONE);
+            face.setBackgroundColor(current||selected||drag!=null&&id.equals(drag.target)?TINT:WHITE);face.setTranslationX(peek?-dp(80):0);boolean drop=drag!=null&&id.equals(drag.target);dropLine.setVisibility(drop?View.VISIBLE:View.GONE);if(drop){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)dropLine.getLayoutParams();lp.gravity=drag.after?Gravity.BOTTOM:Gravity.TOP;dropLine.setLayoutParams(lp);}
             stripe.setVisibility(current?View.VISIBLE:View.GONE);check.setText(selected?"✓":"○");check.setVisibility(selecting?View.VISIBLE:View.GONE);
             grip.setVisibility(selecting?View.GONE:View.VISIBLE);grip.setEnabled(removal==null);remove.setVisibility(peek?View.VISIBLE:View.INVISIBLE);
         }

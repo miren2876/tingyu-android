@@ -203,7 +203,7 @@ final class NativeLibraryView extends LinearLayout {
         LinearLayout copy=column();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);cp.setMarginStart(dp(12));
         TextView title=text(name,16,TEXT,false);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);copy.addView(title);
         copy.addView(text(count+" 首歌曲",12,MUTED,false));
-        row.addView(copy,cp);row.addView(iconBox(R.drawable.ic_more,18,MUTED,40,0,0),new LinearLayout.LayoutParams(dp(40),dp(40)));row.addView(iconBox(R.drawable.ic_chevron,16,MUTED,16,0,0),new LinearLayout.LayoutParams(dp(16),dp(16)));
+        row.addView(copy,cp);row.addView(iconBox(R.drawable.ic_chevron,16,MUTED,16,0,0),new LinearLayout.LayoutParams(dp(16),dp(16)));
         activate(row,SURFACE,12,()->openOwned.accept(id));return row;
     }
     private LinearLayout linkRow(String title,String note,int icon,Route route){

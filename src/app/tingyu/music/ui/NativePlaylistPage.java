@@ -63,6 +63,7 @@ final class NativePlaylistPage extends LinearLayout {
     private final View add,like,remove;
     private View jumpCurrent;
     private String dropId="";
+    private boolean dropAfter;
     private final boolean playPrimary;
     private final String playLabel;
     private final LinearLayout batch;
@@ -245,7 +246,7 @@ final class NativePlaylistPage extends LinearLayout {
             case DragEvent.ACTION_DRAG_STARTED:return true;
             case DragEvent.ACTION_DRAG_LOCATION:
                 int pos=list.pointToPosition((int)event.getX(),(int)event.getY())-list.getHeaderViewsCount();
-                dropId=pos>=0&&pos<shown.size()?shown.get(pos).id:"";repaintDrop();
+                dropId=pos>=0&&pos<shown.size()?shown.get(pos).id:"";dropAfter=pos>=0&&pos>PlaylistOrder.ids(shown).indexOf(from.dragged);repaintDrop();
                 int y=(int)event.getY();if(y<dp(40)&&list.canScrollVertically(-1))list.smoothScrollBy(-dp(56),80);
                 else if(y>list.getHeight()-dp(40)&&list.canScrollVertically(1))list.smoothScrollBy(dp(56),80);return true;
             case DragEvent.ACTION_DROP:
@@ -300,7 +301,7 @@ final class NativePlaylistPage extends LinearLayout {
         }
         void toggle(){if(!selected.add(track.id))selected.remove(track.id);check.setChecked(selected.contains(track.id));updateCount();adapter.notifyDataSetChanged();}
         void paintDrop(){boolean on=track!=null&&track.id.equals(dropId);if(on!=dropMark){dropMark=on;invalidate();}}
-        @Override protected void dispatchDraw(android.graphics.Canvas canvas){super.dispatchDraw(canvas);if(dropMark){android.graphics.Paint paint=new android.graphics.Paint();paint.setColor(PRIMARY);canvas.drawRect(0,0,getWidth(),dp(3),paint);}}
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas){super.dispatchDraw(canvas);if(dropMark){android.graphics.Paint paint=new android.graphics.Paint();paint.setColor(PRIMARY);int y=dropAfter?getHeight()-dp(3):0;canvas.drawRect(0,y,getWidth(),y+dp(3),paint);}}
     }
     private int dp(int n){return MiuixSheet.dp(this,n);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(getContext());v.setOrientation(VERTICAL);return v;}

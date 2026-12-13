@@ -1020,7 +1020,7 @@ public final class MainActivity extends Activity implements NativePageHost {
         if(isFinishing())return;
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         MiuixSheet sheet=new MiuixSheet.Builder(this).setTitle("编辑歌单").setView(body).setNegativeButton("关闭",null).create();
-        try{JSONArray rows=new JSONObject(library.listJson()).optJSONArray("playlists");
+        try{JSONArray rows=new JSONObject(libraryState.read()).optJSONArray("playlists");
             for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),name=row.optString("title");if(id.isEmpty()||name.isEmpty())continue;
                 LinearLayout line=new LinearLayout(this);line.setOrientation(LinearLayout.HORIZONTAL);line.setGravity(android.view.Gravity.CENTER_VERTICAL);line.setMinimumHeight(MiuixSheet.dp(this,56));
                 TextView label=new TextView(this);label.setText(name);label.setTextSize(15);label.setTextColor(0xff19202b);line.addView(label,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));
