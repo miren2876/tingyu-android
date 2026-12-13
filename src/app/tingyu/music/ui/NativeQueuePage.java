@@ -282,7 +282,7 @@ final class NativeQueuePage extends Dialog {
     private final class Row extends FrameLayout {
         final LinearLayout face;
         final TextView title,artist,letter,check;
-        final ImageView cover;
+        final ImageView cover,playingBadge;
         final ImageButton grip;
         final Button remove;
         final View stripe,dropLine;
@@ -297,7 +297,8 @@ final class NativeQueuePage extends Dialog {
             check=text("",22,PRIMARY,true);check.setGravity(Gravity.CENTER);face.addView(check,new LinearLayout.LayoutParams(dp(36),-1));
             FrameLayout art=new FrameLayout(activity);art.setBackground(rounded(0xffdfe7f0,10));art.setClipToOutline(true);
             letter=text("",19,MUTED,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));
-            cover=new ImageView(activity);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(cover,new FrameLayout.LayoutParams(-1,-1));face.addView(art,new LinearLayout.LayoutParams(dp(50),dp(50)));
+            cover=new ImageView(activity);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(cover,new FrameLayout.LayoutParams(-1,-1));
+            playingBadge=new ImageView(activity);playingBadge.setImageResource(R.drawable.ic_equalizer);playingBadge.setColorFilter(0xffffffff);playingBadge.setBackgroundColor(0x99000000);playingBadge.setScaleType(ImageView.ScaleType.CENTER);art.addView(playingBadge,new FrameLayout.LayoutParams(-1,-1));face.addView(art,new LinearLayout.LayoutParams(dp(50),dp(50)));
             LinearLayout copy=column();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.setMarginStart(dp(10));face.addView(copy,cp);
             title=text("",16,TEXT,true);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);copy.addView(title);
             artist=text("",12,MUTED,false);artist.setSingleLine();artist.setEllipsize(TextUtils.TruncateAt.END);artist.setPadding(0,dp(4),0,0);copy.addView(artist);
@@ -335,7 +336,7 @@ final class NativeQueuePage extends Dialog {
             artist.setText(label);artist.setTextColor(current?PRIMARY:MUTED);title.setTextColor(current?PRIMARY:TEXT);
             face.setContentDescription(title.getText()+"，"+label);face.setSelected(selected||current);
             face.setBackgroundColor(current||selected||drag!=null&&id.equals(drag.target)?TINT:WHITE);face.setTranslationX(peek?-dp(80):0);boolean drop=drag!=null&&id.equals(drag.target);dropLine.setVisibility(drop?View.VISIBLE:View.GONE);if(drop){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)dropLine.getLayoutParams();lp.gravity=drag.after?Gravity.BOTTOM:Gravity.TOP;dropLine.setLayoutParams(lp);}
-            stripe.setVisibility(current?View.VISIBLE:View.GONE);check.setText(selected?"✓":"○");check.setVisibility(selecting?View.VISIBLE:View.GONE);
+            playingBadge.setVisibility(current?View.VISIBLE:View.GONE);stripe.setVisibility(current?View.VISIBLE:View.GONE);check.setText(selected?"✓":"○");check.setVisibility(selecting?View.VISIBLE:View.GONE);
             grip.setVisibility(selecting?View.GONE:View.VISIBLE);grip.setEnabled(removal==null);remove.setVisibility(peek?View.VISIBLE:View.INVISIBLE);
         }
         private boolean canSwipe(){return !selecting&&removal==null&&!id.equals(frame.current);}
