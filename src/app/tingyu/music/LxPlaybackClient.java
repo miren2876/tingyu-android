@@ -89,7 +89,7 @@ final class LxPlaybackClient {
         synchronized(SERVICE_LOCK){CONNECTION=connection;}
         try{
             boolean bound=Build.VERSION.SDK_INT>=29
-                ?app.bindIsolatedService(new Intent(app,LxIsolateService.class),Context.BIND_AUTO_CREATE,"tingyu-lx",app.getMainExecutor(),connection)
+                ?app.bindIsolatedService(new Intent(app,LxIsolateService.class),Context.BIND_AUTO_CREATE,"tingyulx",app.getMainExecutor(),connection)
                 :app.bindService(new Intent(app,LxIsolateService.class),connection,Context.BIND_AUTO_CREATE);
             if(!bound){synchronized(SERVICE_LOCK){CONNECTION=null;}deliver(null);}
         }catch(RuntimeException unavailable){synchronized(SERVICE_LOCK){CONNECTION=null;}deliver(null);}

@@ -663,4 +663,4 @@
 
 - 251 只是为验证 106 路径临时回退到 WebView Worker，用户明确不要 WebView，已恢复 `SourceSandbox` 的 LX QuickJS 早退分支。
 - 252 使用 250 的持久 ServiceConnection（固定 `tingyu-lx`、保留 ServiceConnection 强引用、不再每次 unbind）和脚本引擎缓存；日志连接错误应消失。
-- 构建 252 `.build/apk-1D6zNc`，SHA-256 `F58CE08CB02F573EAF538A2B69B2F5A724C24B96728741BA8B2DC8DCFAE83458`；按用户要求先测试，未上传 GitHub、未安装。106 未变。
+- 构建 252 `.build/apk-1D6zNc`，SHA-256 `F58CE08CB02F573EAF538A2B69B2F5A724C24B96728741BA8B2DC8DCFAE83458`；已按用户要求上传 GitHub（提交 `f58ce08`），未安装。106 未变。
