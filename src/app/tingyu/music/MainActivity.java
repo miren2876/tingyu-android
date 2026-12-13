@@ -977,9 +977,14 @@ public final class MainActivity extends Activity implements NativePageHost {
         if(isFinishing())return;
         boolean reuse=discoverReturn!=null;
         NativeDiscoverView page=reuse?discoverReturn:new NativeDiscoverView(this,this,recommendations,
-            (tracks,id,origin)->playRecommendations(tracks,id,origin,true,false),this::openDiscoveryList,ONLINE,this::openQishuiMode,this::openQishuiSigner,accounts.connected(PlatformCatalog.QS)&&accounts.hasSigner());
+            (tracks,id,origin)->playRecommendations(tracks,id,origin,true,false),this::openDiscoveryList,this::openRoamPlaylist,ONLINE,this::openQishuiMode,this::openQishuiSigner,accounts.connected(PlatformCatalog.QS)&&accounts.hasSigner());
         discoverReturn=null;applyUiTheme(false);showNativePage(page,NativeHomePolicy.Route.DISCOVER,true);nativeDiscover=page;
         page.resumeFeeds();bindNativePlayback(PlaybackService.state(this));
+    }
+    private void openRoamPlaylist(java.util.List<Library.Track> tracks){
+        if(nativeRoute()!=NativeHomePolicy.Route.DISCOVER||tracks==null||tracks.isEmpty())return;
+        discoverReturn=nativeDiscover;NativePlaylistPage page=new NativePlaylistPage(this,this,"roam","聚合漫游","聚合漫游","多平台推荐，交替接着听",this::playlistAction);
+        page.bindBrowse("聚合漫游",tracks,"","多平台推荐，交替接着听");nativePlaylist=page;playlistParent=NativeHomePolicy.Route.DISCOVER;applyUiTheme(false);showNativePage(page,NativeHomePolicy.Route.PUBLIC_DETAIL,true);bindNativePlayback(PlaybackService.state(this));
     }
     private void openQishuiSigner(){new NativeBridge().askSigner();}
     private void openQishuiMode(QishuiMode mode,boolean playNow){

@@ -77,7 +77,7 @@ final class NativePlaylistPage extends LinearLayout {
     private int sortMode;
 
     NativePlaylistPage(Activity context,NativePageHost host,String key,String kindLabel,String name,String subtitle,Actions actions){
-        super(context);activity=context;this.key=key;this.actions=actions;boolean daily="daily".equals(key),qishui="qishui-feed".equals(key);temporary="script-browse".equals(key);browsing=daily||qishui||temporary||"browse".equals(key)||"account-browse".equals(key);
+        super(context);activity=context;this.key=key;this.actions=actions;boolean daily="daily".equals(key),qishui="qishui-feed".equals(key);temporary="script-browse".equals(key);browsing=daily||qishui||temporary||"browse".equals(key)||"account-browse".equals(key)||"roam".equals(key);
         setOrientation(VERTICAL);setBackgroundColor(BG);setFocusableInTouchMode(true);
         LinearLayout top=row();top.setPadding(dp(12),0,dp(12),0);
         FrameLayout back=iconButton(R.drawable.ic_chevron,"返回",host::nativeBack);back.getChildAt(0).setRotation(180);
@@ -142,11 +142,11 @@ final class NativePlaylistPage extends LinearLayout {
         remove=new BatchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,removable,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
         FrameLayout content=new FrameLayout(activity);content.addView(list,new FrameLayout.LayoutParams(MATCH_PARENT,MATCH_PARENT));
         FrameLayout.LayoutParams batchParams=new FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,Gravity.BOTTOM);batchParams.setMargins(dp(12),dp(6),dp(12),dp(40));content.addView(batch,batchParams);
-        jumpCurrent=iconButton(R.drawable.ic_current,"回到当前播放",this::jumpToCurrent);jumpCurrent.setBackground(bg(TINT,24));FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM|Gravity.END);jp.setMargins(dp(12),0,dp(12),dp(150));content.addView(jumpCurrent,jp);jumpCurrent.setVisibility(GONE);
+        jumpCurrent=iconButton(R.drawable.ic_current,"回到当前播放",this::jumpToCurrent);jumpCurrent.setBackground(bg(TINT,24));FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.BOTTOM|Gravity.END);jp.setMargins(dp(12),0,dp(12),dp(150));content.addView(jumpCurrent,jp);jumpCurrent.setVisibility(GONE);
         final Runnable hideJump=()->{if(jumpCurrent!=null)jumpCurrent.setVisibility(GONE);};
         list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener(){
             public void onScrollStateChanged(android.widget.AbsListView view,int state){view.removeCallbacks(hideJump);if(state==android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE)view.postDelayed(hideJump,3000);}
-            public void onScroll(android.widget.AbsListView view,int first,int visible,int total){int at=PlaylistOrder.ids(shown).indexOf(currentId);if(at>=0&&!selecting&&(at<first||at>=first+visible)){jumpCurrent.setVisibility(VISIBLE);view.removeCallbacks(hideJump);}}
+            public void onScroll(android.widget.AbsListView view,int first,int visible,int total){int at=PlaylistOrder.ids(shown).indexOf(currentId);if(at>=0&&!selecting&&(at<first||at>=first+visible)){jumpCurrent.setVisibility(VISIBLE);view.removeCallbacks(hideJump);view.postDelayed(hideJump,3000);}}
         });
         addView(content,new LayoutParams(MATCH_PARENT,0,1));
         search.addTextChangedListener(new TextWatcher(){
@@ -268,7 +268,7 @@ final class NativePlaylistPage extends LinearLayout {
     private String currentTrackId(){try{String raw=PlaybackService.stateText();return raw==null?"":new org.json.JSONObject(raw).optString("id");}catch(Exception ignored){return "";}}
     void playbackChanged(){refreshJump();if(adapter!=null)adapter.notifyDataSetChanged();}
     private void refreshJump(){if(jumpCurrent==null)return;currentId=currentTrackId();jumpCurrent.setVisibility(GONE);jumpCurrent.setEnabled(!currentId.isEmpty());}
-    private void jumpToCurrent(){String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));}
+    private void jumpToCurrent(){String id=currentTrackId();int at=PlaylistOrder.ids(shown).indexOf(id);if(at>=0)list.setSelectionFromTop(at+list.getHeaderViewsCount(),Math.max(0,list.getHeight()/2-dp(36)));if(jumpCurrent!=null)jumpCurrent.setVisibility(GONE);}
     private void action(String name){action(name,Collections.emptyList());}
     private void action(String name,List<String> ids){actions.run(this,name,ids);}
     private final class TrackRow extends LinearLayout {
@@ -285,7 +285,7 @@ final class NativePlaylistPage extends LinearLayout {
             FrameLayout art=new FrameLayout(getContext());art.setBackground(bg(TINT,12));art.setClipToOutline(true);
             letter=text("",16,PRIMARY,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));
             image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));
-            playingBadge=new ImageView(getContext());playingBadge.setImageResource(R.drawable.ic_play);playingBadge.setColorFilter(0xffffffff);playingBadge.setBackground(bg(PRIMARY,9));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(18),dp(18),Gravity.BOTTOM|Gravity.END);bp.setMargins(0,0,dp(2),dp(2));art.addView(playingBadge,bp);addView(art,new LayoutParams(dp(48),dp(48)));
+            playingBadge=new ImageView(getContext());playingBadge.setImageResource(R.drawable.ic_equalizer);playingBadge.setColorFilter(0xffffffff);playingBadge.setBackground(bg(0x66000000,8));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(dp(24),dp(24),Gravity.CENTER);art.addView(playingBadge,bp);addView(art,new LayoutParams(dp(48),dp(48)));
             LinearLayout copy=column();name=text("",16,TEXT,false);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);copy.addView(name);
             artist=text("",12,MUTED,false);artist.setSingleLine(true);artist.setEllipsize(TextUtils.TruncateAt.END);put(copy,artist,4);
             LayoutParams p=new LayoutParams(0,WRAP_CONTENT,1);p.setMarginStart(dp(12));addView(copy,p);

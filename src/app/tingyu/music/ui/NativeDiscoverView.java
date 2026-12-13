@@ -40,6 +40,7 @@ final class NativeDiscoverView extends LinearLayout {
     private final NativePageHost host;
     private final Play play;
     private final Consumer<CatalogSearch.Hit> open;
+    private final Consumer<List<Library.Track>> openRoam;
     private final ScrollView scroll;
     private final LinearLayout roam,lists;
     private final NativeQishuiModes mode;
@@ -54,10 +55,11 @@ final class NativeDiscoverView extends LinearLayout {
     private String source="",filter="all",trackId="";
     private Object roaming;
     private boolean follow;
+    private List<Library.Track> roamTracks=Collections.emptyList();
 
-    NativeDiscoverView(Activity context,NativePageHost host,NativeRecommendations feeds,Play play,Consumer<CatalogSearch.Hit> open,
+    NativeDiscoverView(Activity context,NativePageHost host,NativeRecommendations feeds,Play play,Consumer<CatalogSearch.Hit> open,Consumer<List<Library.Track>> openRoam,
                        java.util.concurrent.Executor network,java.util.function.BiConsumer<QishuiMode,Boolean> openMode,Runnable openSigner,boolean qishuiConnected){
-        super(context);this.activity=context;this.host=host;this.feeds=feeds;this.play=play;this.open=open;
+        super(context);this.activity=context;this.host=host;this.feeds=feeds;this.play=play;this.open=open;this.openRoam=openRoam;
         setOrientation(VERTICAL);setBackgroundColor(BG);
         scroll=new ScrollView(context);scroll.setVerticalScrollBarEnabled(false);
         LinearLayout main=column();main.setPadding(dp(20),dp(12),dp(20),dp(144));scroll.addView(main,new FrameLayout.LayoutParams(-1,-2));
@@ -95,9 +97,10 @@ final class NativeDiscoverView extends LinearLayout {
         roam=column();roam.setPadding(dp(16),dp(16),dp(16),dp(16));roam.setBackground(shape(TINT,24));
         roam.addView(title("聚合漫游",22));append(roam,text("多平台推荐，交替接着听",14,MUTED),4);
         roamSources=text("",13,MUTED);append(roam,roamSources,12);LinearLayout roamActions=row();
-        roamStart=button("开始漫游",true,this::startRoam);MiuixSheet.playText(roamStart,"开始漫游",0xffffffff);roamConfigure=button("配置来源",false,this::chooseRoamSources);
+        roamStart=button("开始漫游",true,()->startRoam(false));MiuixSheet.playText(roamStart,"开始漫游",0xffffffff);roamConfigure=button("配置来源",false,this::chooseRoamSources);
         weighted(roamActions,roamStart,0);weighted(roamActions,roamConfigure,8);append(roam,roamActions,12);
         roamStatus=text("",13,MUTED);roamStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);append(roam,roamStatus,4);append(main,roam,16);
+        roam.setOnClickListener(v->{if(!roamTracks.isEmpty()){openRoam.accept(roamTracks);}else{startRoam(true);}});
         mode=new NativeQishuiModes(context,network,openMode,openSigner,qishuiConnected);append(main,mode,20);
 
         append(main,title("平台精选歌单",22),20);
@@ -134,8 +137,12 @@ final class NativeDiscoverView extends LinearLayout {
         MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle(title).setView(rows).setNegativeButton("取消",null).create();
         List<String> keys=new ArrayList<>();keys.add("local");keys.addAll(RecommendationFeed.PROVIDERS);
         for(String key:keys){
-            Button button=new Button(activity);MiuixSheet.styleButton(button,key.equals(current));button.setText(RecommendationFeed.name(key)+(key.equals(current)?"（当前）":""));
-            button.setOnClickListener(v->{sheet.dismiss();chosen.accept(key);});rows.addView(button);
+            boolean on=key.equals(current);LinearLayout row=new LinearLayout(activity);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setMinimumHeight(MiuixSheet.dp(activity,50));row.setPadding(MiuixSheet.dp(activity,14),0,MiuixSheet.dp(activity,14),0);
+            GradientDrawable bg=new GradientDrawable();bg.setColor(on?0xffdbe8ff:NativeBackupLayout.SURFACE);bg.setCornerRadius(MiuixSheet.dp(activity,14));row.setBackground(bg);
+            TextView label=new TextView(activity);label.setText(RecommendationFeed.name(key)+(on?"（当前）":""));label.setTextSize(15);label.setTextColor(on?NativeBackupLayout.PRIMARY:NativeBackupLayout.TEXT);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            ImageView check=new ImageView(activity);check.setImageResource(R.drawable.ic_check_white);check.setColorFilter(NativeBackupLayout.PRIMARY);check.setVisibility(on?VISIBLE:INVISIBLE);row.addView(check,new LinearLayout.LayoutParams(MiuixSheet.dp(activity,18),MiuixSheet.dp(activity,18)));
+            row.setContentDescription(RecommendationFeed.name(key));row.setOnClickListener(v->{sheet.dismiss();chosen.accept(key);});
+            LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=MiuixSheet.dp(activity,4);rows.addView(row,rp);
         }
         sheet.show();
     }
@@ -265,17 +272,22 @@ final class NativeDiscoverView extends LinearLayout {
     }
     private void chooseRoamSources(){
         LinearLayout fields=column();TextView intro=text("至少选择两个来源，不影响默认推荐。",13,MUTED);fields.addView(intro);
-        Map<String,CheckBox> options=new LinkedHashMap<>();
-        for(String key:RecommendationFeed.PROVIDERS){CheckBox choice=new CheckBox(activity);choice.setText(RecommendationFeed.name(key));choice.setMinHeight(dp(48));choice.setChecked(selectedSources.contains(key));fields.addView(choice);options.put(key,choice);}
+        Map<String,MiuixSwitch> options=new LinkedHashMap<>();
+        for(String key:RecommendationFeed.PROVIDERS){
+            LinearLayout row=row();row.setMinimumHeight(dp(52));row.setPadding(dp(14),0,dp(14),0);
+            row.addView(text(RecommendationFeed.name(key),14,NativeBackupLayout.TEXT),new LayoutParams(0,-2,1));
+            MiuixSwitch choice=new MiuixSwitch(activity);choice.setChecked(selectedSources.contains(key));row.addView(choice,new LayoutParams(dp(44),dp(44)));fields.addView(row);options.put(key,choice);
+        }
         MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("配置漫游来源").setView(fields).setNegativeButton("取消",null).setPositiveButton("保存",null).create();
         Button save=sheet.getButton(android.content.DialogInterface.BUTTON_POSITIVE);save.setOnClickListener(v->{
             List<String> keys=new ArrayList<>();for(String key:selectedSources)if(options.get(key).isChecked())keys.add(key);
-            for(Map.Entry<String,CheckBox> entry:options.entrySet())if(entry.getValue().isChecked()&&!keys.contains(entry.getKey()))keys.add(entry.getKey());
+            for(Map.Entry<String,MiuixSwitch> entry:options.entrySet())if(entry.getValue().isChecked()&&!keys.contains(entry.getKey()))keys.add(entry.getKey());
             if(keys.size()<2){intro.setText("请至少选择两个漫游来源。");return;}
             save.setEnabled(false);feeds.changeRoam(keys,()->{selectedSources=keys;sheet.dismiss();renderRoam();},error->{intro.setText(error);save.setEnabled(true);});
         });sheet.show();
     }
-    private void startRoam(){
+    private void startRoam(){startRoam(false);}
+    private void startRoam(boolean openPage){
         if(roaming!=null||selectedSources.size()<2)return;
         Object token=roaming=new Object();List<String> requested=new ArrayList<>(selectedSources);
         Map<String,List<Library.Track>> completed=new LinkedHashMap<>();roamStatus.setText("正在读取所选来源…");renderRoam();
@@ -285,7 +297,7 @@ final class NativeDiscoverView extends LinearLayout {
             roaming=null;List<List<Library.Track>> usable=new ArrayList<>();for(String each:requested)if(!completed.get(each).isEmpty())usable.add(completed.get(each));
             List<Library.Track> queue=RecommendationFeed.roam(usable);
             if(usable.size()<2||queue.size()<2)roamStatus.setText("暂时不足两个可用来源，当前播放不变。");
-            else{play.start(queue,queue.get(0).id,"聚合漫游");roamStatus.setText("已提交 "+usable.size()+" 个来源的 "+queue.size()+" 首曲目。");}
+            else{roamTracks=queue;play.start(queue,queue.get(0).id,"聚合漫游");roamStatus.setText("已提交 "+usable.size()+" 个来源的 "+queue.size()+" 首曲目。");if(openPage&&openRoam!=null)openRoam.accept(queue);}
             renderRoam();renderLists();
         });
     }
