@@ -249,12 +249,12 @@ final class NativePlaylistPage extends LinearLayout {
         Library.Track track;
         String dragged="";
         TrackRow(){
-            super(NativePlaylistPage.this.getContext());setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),0,dp(4),0);setMinimumHeight(dp(68));
+            super(NativePlaylistPage.this.getContext());setGravity(Gravity.CENTER_VERTICAL);setPadding(dp(12),0,dp(4),0);setMinimumHeight(dp(72));
             check=new CheckBox(getContext());check.setButtonTintList(ColorStateList.valueOf(PRIMARY));check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             check.setOnClickListener(v->toggle());addView(check,new LayoutParams(dp(44),dp(48)));
             FrameLayout art=new FrameLayout(getContext());art.setBackground(bg(TINT,12));art.setClipToOutline(true);
             letter=text("",16,PRIMARY,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));
-            image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));addView(art,new LayoutParams(dp(44),dp(44)));
+            image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));addView(art,new LayoutParams(dp(48),dp(48)));
             LinearLayout copy=column();name=text("",16,TEXT,false);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);copy.addView(name);
             artist=text("",12,MUTED,false);artist.setSingleLine(true);artist.setEllipsize(TextUtils.TruncateAt.END);put(copy,artist,4);
             LayoutParams p=new LayoutParams(0,WRAP_CONTENT,1);p.setMarginStart(dp(12));addView(copy,p);
@@ -266,7 +266,7 @@ final class NativePlaylistPage extends LinearLayout {
             });
         }
         void bind(Library.Track song,boolean first,boolean last){
-            setBackground(bg(selected.contains(song.id)?TINT:SURFACE,first||last?12:0));
+            setBackground(bgEdges(selected.contains(song.id)?TINT:SURFACE,first,last));
             check.setVisibility(selecting?VISIBLE:GONE);check.setChecked(selected.contains(song.id));check.setContentDescription("选中 "+song.title);
             more.setVisibility(temporary||selecting?GONE:VISIBLE);more.setContentDescription(song.title+"的歌曲操作");
             name.setText(song.title);artist.setText(song.artist);
@@ -282,6 +282,10 @@ final class NativePlaylistPage extends LinearLayout {
     private void put(LinearLayout p,View v,int gap){LayoutParams lp=new LayoutParams(MATCH_PARENT,WRAP_CONTENT);lp.topMargin=dp(gap);p.addView(v,lp);}
     private void appendButton(LinearLayout p,Button b,float weight){LayoutParams lp=new LayoutParams(0,WRAP_CONTENT,weight);if(p.getChildCount()>0)lp.setMarginStart(dp(8));p.addView(b,lp);}
     private TextView text(String label,int size,int color,boolean medium){TextView v=new TextView(getContext());v.setText(label);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);if(medium)v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return v;}
+    private GradientDrawable bgEdges(int color,boolean first,boolean last){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);float r=dp(12);
+        d.setCornerRadii(new float[]{first?r:0,first?r:0,first?r:0,first?r:0,last?r:0,last?r:0,last?r:0,last?r:0});return d;
+    }
     private GradientDrawable bg(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private Button button(String name,boolean primary,Runnable call){Button b=new Button(getContext());b.setText(name);MiuixSheet.styleButton(b,primary);b.setOnClickListener(v->call.run());return b;}
     private Button small(String name,Runnable call){Button b=button(name,false,call);b.setTextSize(13);b.setBackgroundColor(ColorStateList.valueOf(BG).getDefaultColor());b.setPadding(dp(8),0,dp(8),0);return b;}
