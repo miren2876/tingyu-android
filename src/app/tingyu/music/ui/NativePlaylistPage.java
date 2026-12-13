@@ -100,7 +100,7 @@ final class NativePlaylistPage extends LinearLayout {
         LayoutParams mp=new LayoutParams(0,WRAP_CONTENT,1);mp.setMarginStart(dp(16));hero.addView(meta,mp);header.addView(hero);
         LinearLayout controls=row();
         if("local".equals(key))controls.addView(button("扫描本机音乐",true,()->action("scan")),new LayoutParams(0,WRAP_CONTENT,1.35f));
-        playPrimary=!"local".equals(key);play=button(artist?"播放全部作品":"播放全部",playPrimary,()->{if(!ordered.isEmpty())action("play",playQueue(ordered.get(0).id));});
+        playPrimary=!"local".equals(key);play=button("\u25B6  "+(artist?"播放全部作品":"播放全部"),playPrimary,()->{if(!ordered.isEmpty())action("play",playQueue(ordered.get(0).id));});
         appendButton(controls,play,1);
         if(browsing&&!daily&&!temporary){importList=button("导入列表",false,()->action("browse-import",PlaylistOrder.ids(ordered)));appendButton(controls,importList,1);}
         put(header,controls,20);
