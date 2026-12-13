@@ -670,3 +670,10 @@
 
 - 252 的固定实例名 `tingyu-lx` 仍无法 bind；`bindIsolatedService` 的 instanceName 使用连字符，改为纯字母 `tingyulx`。
 - 构建 253 `.build/apk-YjdWon`，SHA-256 `5F87607ACFC08776535432333F686E048C9961988B7A2416361A8F50CE642DDC`；上传 GitHub。106 未变。
+
+
+## 第 118 轮 · 洛雪连接失效恢复
+
+- 253 日志出现 `write failed: EPIPE`：隔离进程被看门狗/解绑后，静态 SERVICE 仍指向死连接，后续任务全部写坏管道。
+- 254 在 `finish` 收到 EPIPE/隔离任务未完成/无法连接/取流超时 时调用 `invalidateService`：清空 Messenger、解绑旧 ServiceConnection，下次任务重新 bind；正常成功不重置，保留引擎缓存。
+- 构建 254 `.build/apk-BzklQG`，SHA-256 `773C811F2F1D0CE7B706D3F9EA1D4CE30B02CFAFF48CD0D3E0C3788816598413`；上传 GitHub。106 未变。

@@ -268,7 +268,9 @@ final class LxQuickEngine {
         for(int i=0;arr!=null&&i<arr.length();i++){
             Object q=arr.opt(i);if(q instanceof String&&!((String)q).isEmpty())declared.add((String)q);
         }
-        return LxRuntime.qualities(declared,want,exact);
+        List<String> rows=LxRuntime.qualities(declared,want,exact);
+        rows.removeIf(q->q!=null&&(q.equalsIgnoreCase("32k")||q.equalsIgnoreCase("64k")||q.equalsIgnoreCase("96k")||q.equalsIgnoreCase("low")));
+        return rows;
     }
     private static String zlib(Object[] args){
         try{

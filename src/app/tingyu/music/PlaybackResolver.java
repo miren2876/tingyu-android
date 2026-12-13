@@ -157,6 +157,7 @@ final class PlaybackResolver {
                 if(runMusicFree(step,done))return;continue;
             }
             if(PlaybackOrder.LX.equals(step.group)&&step.type.isEmpty())continue;
+            if(PlaybackOrder.LX.equals(step.group)&&"script".equals(track.kind)&&!lxProvider.isEmpty()&&!lxProvider.equals(step.provider))continue;
             TrackMatcher.Match song=match(step.provider);
             if(cancelled||song==null)continue;
             if(PlaybackOrder.LX.equals(step.group)){
@@ -177,12 +178,13 @@ final class PlaybackResolver {
     }
     private void deliver(Consumer<Candidate> done,Candidate value){if(!cancelled)done.accept(value);}
     private final java.util.Map<String,TrackMatcher.Match> lxItems=new java.util.LinkedHashMap<>();
+    private String lxProvider="";
     void lxItem(org.json.JSONObject raw){
         if(raw==null)return;String provider=PlatformBrowse.code(raw.optString("source"));if(provider.isEmpty())provider=PlatformBrowse.code(raw.optString("platform"));if(provider.isEmpty())return;
         String id=Library.label(raw.optString("id",raw.optString("songmid",raw.optString("hash",raw.optString("musicrid")))),"",240);if(id.isEmpty())return;
         String title=Library.label(raw.optString("title",raw.optString("name")),"JS 音源曲目",160),artist=TrackCredits.names(raw,"artists","ar","artist","singers","singer");
         int seconds=(int)Math.min(86400,Math.max(0,raw.optDouble("duration",0)));
-        lxItems.put(provider,new TrackMatcher.Match(id,raw.optString("mediaMid",raw.optString("media_mid")),title,artist,seconds));
+        lxItems.put(provider,new TrackMatcher.Match(id,raw.optString("mediaMid",raw.optString("media_mid")),title,artist,seconds));lxProvider=provider;
     }
     private TrackMatcher.Match match(String key){
         TrackMatcher.Match preset=lxItems.get(key);if(preset!=null)return preset;
@@ -392,6 +394,7 @@ final class PlaybackResolver {
         if(testing)return emitIfNew(done,value);
         // 脚本音源一次调用内部已经按音质降档；它拿到的最高可播档就是实际可用的，不能再按目标档拒绝。
         if(!value.tier.withinPreference(mode)&&!scriptStep(step))return false;
+        if(scriptStep(step)&&(value.tier==StreamQuality.LOW||value.tier==StreamQuality.UNKNOWN))return false;
         if(!value.note.isEmpty()||value.tier==StreamQuality.UNKNOWN){unclassified.addLast(value);return false;}
         if(value.tier==step.tier)return emitIfNew(done,value);
         if(value.tier.ordinal()>step.tier.ordinal()){
