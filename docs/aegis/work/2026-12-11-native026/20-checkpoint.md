@@ -224,6 +224,13 @@
 - 真机 160 打开 30 首的榜单歌单，首行卡片顶部与后续行连续，不再出现第一首/最后一首的断层；搜索页已使用同一套边缘圆角逻辑。
 - 构建 160 `.build/apk-H1Xc4C`，SHA-256 `8F8FE0E80BECD25257ED5CF1BEF61E1828C324BDDF3685939368B17BC5415228`；真机 160 已安装，firstInstallTime 保持。106 未变。
 
+## 第 54 轮 · Cookie 登录恢复与歌词自动获取
+
+- 原生平台账号授权弹层补回设计中的“Cookie 登录”按钮，接 `PlatformAccounts.cookie(platform)` 的原生粘贴/剪贴板/校验/加密保存链路；真机 162 网易云授权弹层已显示该入口。
+- 歌词自动匹配默认开启：`LibraryStateStore.lyricState` 的 `lyricAuto` 缺省值由 false 改为 true；`NativePlayerLyrics.maybeAutomatic` 不再要求先切到歌词 tab，进入播放器即可预取；平台歌词优先走 `PlatformCatalog.lyrics`（网易云/汽水），失败再走 LRCLIB。真机 161 播放网易云《成全》打开歌词页已自动显示时间轴歌词，无需点“匹配歌词”。
+- 脚本音源歌曲额外触发 `SourcePlugins.lyric(track.id)`，把 JS 音源返回的歌词经 `source-lyric` 写入本机；LRCLIB 仍作为并发兜底，`saveLyrics(onlyIfAbsent)` 防止互相覆盖。
+- 构建 162 `.build/apk-ysWTaV`，SHA-256 `6CAC8DBDB4B0EADA1D839770CAFB70459C66A86A60FC31EB9F39778B038F834E`；真机 162 已安装。106 未变。
+
 ## 第 41–44 轮 · 真机整批验收与读器崩溃修复
 
 - 授权：用户以一次弹窗批准单个 vivo 批次的离线覆盖、测试和恢复：同原签名生成私有测试包、保留版本码 149、只在这台机保数据覆盖、用内置素材验证、结束后覆盖回发布版 149、清理临时文件；不卸载、不清数据、不操作真实账号或备份远端、不上传 APK。发布版 149 先备份到 `.build/stable-149-backup.apk`，哈希确认为 `4A352113B3CB4EDA12D42C472DF42D80F752FD4A3D8A9B3B14CDD7DD058E0D24`。

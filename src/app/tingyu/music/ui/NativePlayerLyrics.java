@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,6 +29,7 @@ final class NativePlayerLyrics {
     private final Predicate<NativePlayerPage> visible;
     private final Picker picker;
     private final Runnable changed;
+    private final Consumer<String> scriptLyric;
     private final LyricTimeline.Requests requests=new LyricTimeline.Requests();
     private final Set<String> automaticLookups=new LinkedHashSet<>();
     private NativePlayerPage page;
@@ -42,9 +44,9 @@ final class NativePlayerLyrics {
     private List<LyricsLookup.Hit> candidates;
 
     NativePlayerLyrics(Activity activity,Library library,LibraryStateStore store,Executor files,Executor network,
-                       Predicate<NativePlayerPage> visible,Picker picker,Runnable changed){
+                       Predicate<NativePlayerPage> visible,Picker picker,Runnable changed,Consumer<String> scriptLyric){
         this.activity=activity;this.library=library;this.store=store;this.files=files;this.network=network;
-        this.visible=visible;this.picker=picker;this.changed=changed;
+        this.visible=visible;this.picker=picker;this.changed=changed;this.scriptLyric=scriptLyric;
     }
     void attach(NativePlayerPage page){close();this.page=page;}
     void close(){page=null;track=null;requests.bind("");requests.clear();reading++;lyricTab=false;ready=false;document=EMPTY;note="";candidates=null;candidateTicket=null;autoPending=null;dismiss();}
@@ -132,9 +134,11 @@ final class NativePlayerLyrics {
         });
     }
     private void maybeAutomatic(){
-        if(!ready||!lyricTab||!showing()||track==null||!document.automatic||!document.text.isEmpty()||requests.busy()
+        if(!ready||!showing()||track==null||!document.automatic||!document.text.isEmpty()||requests.busy()
                 ||"demo".equals(track.kind)||"loading".equals(status)||"error".equals(status)||!automaticLookups.add(track.id))return;
-        if(automaticLookups.size()>128)automaticLookups.remove(automaticLookups.iterator().next());lookup(true,null,null,true);
+        if(automaticLookups.size()>128)automaticLookups.remove(automaticLookups.iterator().next());
+        if("script".equals(track.kind)&&scriptLyric!=null)scriptLyric.accept(track.id);
+        lookup(true,null,null,true);
     }
     private LyricTimeline.Ticket begin(){
         if(!showing()||track==null||!live(id(),false))return null;

@@ -196,7 +196,7 @@ final class LibraryStateStore {
     }
     private static LyricState lyricState(JSONObject app,String track){
         JSONObject raw=app.optJSONObject("lyrics"),translated=app.optJSONObject("translations");
-        return new LyricState(lyricText(raw,track),lyricText(translated,track),app.optBoolean("showTranslation",true),app.optBoolean("lyricAuto",false));
+        return new LyricState(lyricText(raw,track),lyricText(translated,track),app.optBoolean("showTranslation",true),app.optBoolean("lyricAuto",true));
     }
     synchronized LyricState saveLyrics(String track,String text,String translation,boolean onlyIfAbsent) throws IOException,JSONException {
         if(!id(track)||text==null||text.trim().isEmpty())throw new IOException("没有可保存的歌词。");

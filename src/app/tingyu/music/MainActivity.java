@@ -109,7 +109,7 @@ public final class MainActivity extends Activity implements NativePageHost {
         library = Library.get(this);
         libraryState=LibraryStateStore.get(getFilesDir());
         nativeLyrics=new NativePlayerLyrics(this,library,libraryState,FILES,ONLINE,
-            page->page==nativePlayer&&nativeRoute()==NativeHomePolicy.Route.PLAYER,this::openPlayerLyricPicker,()->send("library-state",""));
+            page->page==nativePlayer&&nativeRoute()==NativeHomePolicy.Route.PLAYER,this::openPlayerLyricPicker,()->send("library-state",""),id->{if(sources!=null)sources.lyric(id);});
         artwork = ArtworkCache.get(this);
         try {
             String ver; try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { ver = "?"; }
@@ -443,6 +443,7 @@ public final class MainActivity extends Activity implements NativePageHost {
         if("qishui-qr".equals(action)){
             if(!accounts.beginQishuiQr())nativeAccounts.message("未能开始扫码，请关闭其他授权窗口后重试。");return;
         }
+        if("cookie".equals(action)){accounts.cookie(platform);return;}
         if("visit-site".equals(action)){
             String site=AccountAuthorizationPolicy.website(platform);if(site.isEmpty())return;
             try{

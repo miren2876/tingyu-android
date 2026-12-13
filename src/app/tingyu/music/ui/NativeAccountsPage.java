@@ -52,6 +52,7 @@ final class NativeAccountsPage extends NativeBackupLayout {
             append(options,button("微信扫码登录",0,false,()->{sheet.dismiss();action.accept(platform,"qq-wechat-qr");}),8);
         }
         if(PlatformCatalog.QS.equals(platform))append(options,button("汽水音乐扫码登录",0,true,()->{sheet.dismiss();action.accept(platform,"qishui-qr");}),12);
+        append(options,button("Cookie 登录",0,false,()->{sheet.dismiss();action.accept(platform,"cookie");}),8);
         if(saved)append(options,button("重新验证本机关联",0,false,()->{sheet.dismiss();action.accept(platform,"verify");}),8);
         append(options,button("在系统中打开平台官网",0,false,()->{sheet.dismiss();action.accept(platform,"visit-site");}),8);
         append(options,note("扫码由平台本人确认；只打开平台官网不改变本机关联，也不需要粘贴任何凭据。"),6);show(sheet);
