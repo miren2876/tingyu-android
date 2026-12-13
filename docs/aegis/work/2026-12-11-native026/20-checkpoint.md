@@ -278,6 +278,12 @@
 - 点击选项立即关闭弹层并切换来源，保留原加载/失败恢复逻辑。
 - 真机 174 截图确认弹层锚定在齿轮下方、选中网易云高亮带勾；构建 `.build/apk-sDcb49`，SHA-256 `75ED1549824E7149EC7D074501F5593BE927D1E172410E2CF705EC3AD29F8B9E`；真机 174 已安装，firstInstallTime 保持。106 未变。
 
+## 第 62 轮 · 禁用按钮背景与图标对齐
+
+- `MiuixSheet.styleButton` 的禁用态从“只变灰文字、背景仍蓝/灰”改为 `StateListDrawable`：disabled 背景 `#e6e8ec`，文字 `MUTED`，并固定 alpha=1；所有使用该样式的按钮（备份、WebDAV、存储、导入、选择表等）统一生效。
+- 按钮统一 `Gravity.CENTER`，避免图标/文字被推到两端；`NativeBackupLayout.button` 的 compound drawable 改用状态色 tint（禁用灰色、启用白色/深色），图标不再在禁用时保持高对比白/蓝。
+- 真机 175 已安装，构建 `.build/apk-QpVRhg`，SHA-256 `BCE774B7C80B153CFAF25A3CFAD6308053E47E5905D06DE497824B1132E52C35`；firstInstallTime 保持。106 未变。
+
 ## 第 41–44 轮 · 真机整批验收与读器崩溃修复
 
 - 授权：用户以一次弹窗批准单个 vivo 批次的离线覆盖、测试和恢复：同原签名生成私有测试包、保留版本码 149、只在这台机保数据覆盖、用内置素材验证、结束后覆盖回发布版 149、清理临时文件；不卸载、不清数据、不操作真实账号或备份远端、不上传 APK。发布版 149 先备份到 `.build/stable-149-backup.apk`，哈希确认为 `4A352113B3CB4EDA12D42C472DF42D80F752FD4A3D8A9B3B14CDD7DD058E0D24`。

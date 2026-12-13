@@ -112,8 +112,11 @@ final class MiuixSheet extends Dialog {
         b.setAllCaps(false);b.setTextSize(15);b.setMinHeight(dp(b,48));b.setMinimumHeight(dp(b,48));b.setPadding(dp(b,12),dp(b,8),dp(b,12),dp(b,8));
         b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,primary?Color.WHITE:TEXT}));
         b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
-        b.setStateListAnimator(null);b.setElevation(0);b.setMinWidth(0);b.setMinimumWidth(0);b.setBackgroundTintList(null);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26075ed6),rounded(b,primary?BLUE:SECONDARY,24),null));
+        b.setStateListAnimator(null);b.setElevation(0);b.setMinWidth(0);b.setMinimumWidth(0);b.setBackgroundTintList(null);b.setGravity(android.view.Gravity.CENTER);b.setAlpha(1f);
+        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled},rounded(b,0xffe6e8ec,24));
+        states.addState(new int[]{},new RippleDrawable(ColorStateList.valueOf(0x26075ed6),rounded(b,primary?BLUE:SECONDARY,24),null));
+        b.setBackground(states);
     }
     private static void styleForm(View view){
         if(view instanceof EditText){

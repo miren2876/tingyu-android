@@ -61,8 +61,8 @@ class NativeBackupLayout extends LinearLayout {
         Button b=new Button(getContext());b.setText(title);MiuixSheet.styleButton(b,primary);
         if(drawable!=0){
             android.graphics.drawable.Drawable icon=getContext().getDrawable(drawable).mutate();
-            icon.setTint(primary?SURFACE:TEXT);icon.setBounds(0,0,dp(18),dp(18));
-            b.setCompoundDrawablePadding(dp(6));b.setCompoundDrawablesRelative(icon,null,null,null);
+            icon.setTintList(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,primary?SURFACE:TEXT}));icon.setBounds(0,0,dp(18),dp(18));
+            b.setCompoundDrawablePadding(dp(6));b.setCompoundDrawablesRelative(icon,null,null,null);b.setGravity(Gravity.CENTER);
         }
         b.setOnClickListener(v->click.run());return b;
     }
