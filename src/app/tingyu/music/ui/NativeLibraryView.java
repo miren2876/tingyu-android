@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import static app.tingyu.music.NativeHomePolicy.Route;
@@ -26,19 +27,23 @@ final class NativeLibraryView extends LinearLayout {
     private static final java.util.concurrent.ExecutorService COVERS=java.util.concurrent.Executors.newFixedThreadPool(2);
     private final Consumer<Route> navigate;
     private final Consumer<String> openOwned;
+    private final BiConsumer<String,JSONObject> openPlatform;
     private final TextView profileNote, likesCount, downloadsCount, trackTitle, trackNote, recentCount;
     private final LinearLayout playlistRows,platformRows;
     private TextView createdChip,savedChip;
     private String libraryTab="created";
     private JSONArray libraryLists=new JSONArray();
+    private JSONArray platformLists=new JSONArray();
+    private JSONObject platformState=new JSONObject();
+    private String platformFilter="all";
     private boolean featuredSaved;
     private final ImageButton play;
     private final ImageView dockCover;
     private final TextView dockLetter;
 
-    NativeLibraryView(Context context, Consumer<Route> navigate, Consumer<String> control, Runnable useClassic,Consumer<String> openOwned,Runnable newPlaylist,Runnable editPlaylists) {
+    NativeLibraryView(Context context, Consumer<Route> navigate, Consumer<String> control, Runnable useClassic,Consumer<String> openOwned,Runnable newPlaylist,Runnable editPlaylists,BiConsumer<String,JSONObject> openPlatform) {
         super(context);
-        this.navigate=navigate;this.openOwned=openOwned;
+        this.navigate=navigate;this.openOwned=openOwned;this.openPlatform=openPlatform;
         setOrientation(VERTICAL);setFitsSystemWindows(true);setBackgroundColor(BACKGROUND);
 
         FrameLayout body=new FrameLayout(context);
@@ -153,19 +158,35 @@ final class NativeLibraryView extends LinearLayout {
         body.addView(tabs,tabParams);tabs.setVisibility(GONE);
     }
 
-    void bindPlatformAccounts(org.json.JSONObject state,java.util.function.Consumer<String> open){
+    void bindPlatformAccounts(org.json.JSONObject state,java.util.function.Consumer<String> open,JSONArray playlists){
+        platformState=state;platformLists=playlists==null?new JSONArray():playlists;platformFilter="all";renderPlatforms();
+    }
+    private void renderPlatforms(){
         platformRows.removeAllViews();int count=0;
         for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS}){
-            org.json.JSONObject account=state.optJSONObject(platform);
-            if(account==null||!account.optBoolean("connected")||!AccountPlaylists.validOwner(account.optString("accountKey")))continue;
-            if(count++==0){TextView heading=text("平台歌单",22,TEXT,true);heading.setAccessibilityHeading(true);addWithMargin(platformRows,heading,0,8);}
-            LinearLayout entry=horizontal();entry.setMinimumHeight(dp(60));entry.setPadding(dp(16),0,dp(12),0);
-            FrameLayout mark=new FrameLayout(getContext());mark.setBackground(round(0xffdbe8ff,12));ImageView glyph=new ImageView(getContext());glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);glyph.setColorFilter(PRIMARY);glyph.setImageResource(PlatformCatalog.WY.equals(platform)?R.drawable.platform_netease:PlatformCatalog.QQ.equals(platform)?R.drawable.platform_qq:R.drawable.platform_qishui);mark.addView(glyph,new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));entry.addView(mark,new LinearLayout.LayoutParams(dp(44),dp(44)));
-            TextView label=text(PlatformCatalog.name(platform)+"  ›",15,TEXT,true);label.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMarginStart(dp(12));entry.addView(label,lp);
-            activate(entry,SURFACE,16,()->open.accept(platform));addWithMargin(platformRows,entry,6,0);
+            JSONObject account=platformState.optJSONObject(platform);
+            if(account==null||!account.optBoolean("connected")||!AccountPlaylists.validOwner(account.optString("accountKey")))continue;count++;
         }
         profileNote.setText(count>0?"已验证 "+count+" 个平台 · 查看平台歌单":"未验证平台账号 · 仅本地保存");
-        platformRows.setVisibility(count==0?GONE:VISIBLE);
+        if(count==0){platformRows.setVisibility(GONE);return;}
+        LinearLayout head=horizontal();head.setGravity(Gravity.CENTER_VERTICAL);TextView heading=text("平台歌单",22,TEXT,true);heading.setAccessibilityHeading(true);head.addView(heading,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));TextView manage=text("管理账号",14,PRIMARY,false);manage.setPadding(dp(8),0,0,0);manage.setOnClickListener(v->navigate.accept(Route.ACCOUNTS));head.addView(manage);addWithMargin(platformRows,head,0,8);
+        LinearLayout chips=horizontal();
+        if(count>1)chips.addView(platformChip("全部","all"),new LinearLayout.LayoutParams(WRAP_CONTENT,dp(38)));
+        for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS}){JSONObject account=platformState.optJSONObject(platform);if(account==null||!account.optBoolean("connected")||!AccountPlaylists.validOwner(account.optString("accountKey")))continue;LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(WRAP_CONTENT,dp(38));cp.setMarginStart(chips.getChildCount()==0?0:dp(6));chips.addView(platformChip(PlatformCatalog.name(platform),platform),cp);}
+        addWithMargin(platformRows,chips,0,6);
+        int shown=0;
+        for(int i=0;i<platformLists.length();i++){JSONObject row=platformLists.optJSONObject(i);if(row==null)continue;String platform=row.optString("platform");if(!"all".equals(platformFilter)&&!platformFilter.equals(platform))continue;platformRows.addView(platformPlaylistRow(row));shown++;}
+        if(shown==0){TextView empty=text("还没有同步歌单。到平台账号管理同步范围。",14,MUTED,false);empty.setPadding(dp(16),dp(12),dp(16),dp(12));platformRows.addView(empty);}
+        platformRows.setVisibility(VISIBLE);
+    }
+    private TextView platformChip(String label,String key){boolean on=key.equals(platformFilter);TextView chip=text(label,13,on?PRIMARY:TEXT,on);chip.setGravity(Gravity.CENTER);chip.setPadding(dp(14),0,dp(14),0);chip.setBackground(round(on?TINT:SURFACE,19));chip.setContentDescription(label);chip.setOnClickListener(v->{platformFilter=key;renderPlatforms();});return chip;}
+    private LinearLayout platformPlaylistRow(JSONObject row){
+        String platform=row.optString("platform"),title=row.optString("title"),cover=row.optString("cover");
+        LinearLayout item=horizontal();item.setMinimumHeight(dp(72));item.setPadding(dp(16),dp(8),dp(8),dp(8));
+        FrameLayout art=new FrameLayout(getContext());art.setBackground(round(0xffe3eaf3,12));art.setClipToOutline(true);ImageView image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));TextView letter=text(title.isEmpty()?"♪":title.substring(0,title.offsetByCodePoints(0,1)),18,0xff5b6c83,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));item.addView(art,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        if(!cover.isEmpty()){Library.Track track=Library.networkTrack("collection",cover,title,"",0).withArtwork(cover);COVERS.execute(()->{android.graphics.Bitmap bitmap=ArtworkCache.get(getContext()).thumbnail(track);image.post(()->{if(bitmap!=null){image.setImageBitmap(bitmap);letter.setVisibility(GONE);}});});}
+        LinearLayout copy=column();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);cp.setMarginStart(dp(12));TextView name=text(title,16,TEXT,false);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);copy.addView(name);copy.addView(text(row.optInt("count",0)+" 首 · "+PlatformCatalog.name(platform),12,MUTED,false));item.addView(copy,cp);item.addView(iconBox(R.drawable.ic_chevron,16,MUTED,16,0,0),new LinearLayout.LayoutParams(dp(16),dp(16)));
+        activate(item,SURFACE,12,()->openPlatform.accept(platform,row));return item;
     }
     void bind(String mirror,int downloads,int connected){
         downloadsCount.setText(downloads>0?"已下载 "+downloads+" 首":"还没有下载");int liked=0;
@@ -192,14 +213,15 @@ final class NativeLibraryView extends LinearLayout {
             return;
         }
         int playlists=0;
-        for(int i=0;i<libraryLists.length()&&i<150;i++){JSONObject row=libraryLists.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),name=row.optString("title");if(id.isEmpty()||name.isEmpty())continue;JSONArray tracks=row.optJSONArray("tracks");playlistRows.addView(playlistRow(id,name,tracks==null?0:tracks.length()));if(++playlists<libraryLists.length()){View line=new View(getContext());line.setBackgroundColor(0xfff4f5f7);playlistRows.addView(line,new LinearLayout.LayoutParams(MATCH_PARENT,dp(1)));}}
+        for(int i=0;i<libraryLists.length()&&i<150;i++){JSONObject row=libraryLists.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),name=row.optString("title");if(id.isEmpty()||name.isEmpty())continue;JSONArray tracks=row.optJSONArray("tracks");playlistRows.addView(playlistRow(id,name,tracks));if(++playlists<libraryLists.length()){View line=new View(getContext());line.setBackgroundColor(0xfff4f5f7);playlistRows.addView(line,new LinearLayout.LayoutParams(MATCH_PARENT,dp(1)));}}
     }
     void bindPlayback(Library.Track track,String status){boolean present=track!=null,playing=present&&"playing".equals(status);trackTitle.setText(present?track.title:"还没有歌曲");trackNote.setText(present?track.artist:"打开完整播放器");play.setImageResource(playing?R.drawable.ic_pause:R.drawable.ic_play);play.setContentDescription(!present?"选择曲目":playing?"暂停播放":"开始播放");if(present){COVERS.execute(()->{android.graphics.Bitmap bmp=ArtworkCache.get(getContext()).thumbnail(track);dockCover.post(()->{if(bmp!=null){dockCover.setImageBitmap(bmp);dockLetter.setVisibility(GONE);}});});}}
 
-    private LinearLayout playlistRow(String id,String name,int count){
-        LinearLayout row=horizontal();row.setMinimumHeight(dp(84));row.setPadding(dp(16),dp(10),dp(8),dp(10));
-        TextView cover=text(name.substring(0,1),20,0xff5b6c83,true);cover.setGravity(Gravity.CENTER);rounded(cover,0xffdbe4ee,12);
-        row.addView(cover,new LinearLayout.LayoutParams(dp(64),dp(64)));
+    private LinearLayout playlistRow(String id,String name,JSONArray tracks){
+        int count=tracks==null?0:tracks.length();
+        LinearLayout row=horizontal();row.setMinimumHeight(dp(72));row.setPadding(dp(16),dp(8),dp(8),dp(8));
+        FrameLayout art=new FrameLayout(getContext());art.setBackground(round(0xffe3eaf3,12));art.setClipToOutline(true);ImageView image=new ImageView(getContext());image.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(image,new FrameLayout.LayoutParams(-1,-1));TextView letter=text(name.isEmpty()?"♪":name.substring(0,name.offsetByCodePoints(0,1)),18,0xff5b6c83,true);letter.setGravity(Gravity.CENTER);art.addView(letter,new FrameLayout.LayoutParams(-1,-1));row.addView(art,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        if(tracks!=null&&tracks.length()>0){String trackId=tracks.optString(0);Library.Track track=Library.get(getContext()).find(trackId);if(track!=null&&!track.artwork.isEmpty()){COVERS.execute(()->{android.graphics.Bitmap bitmap=ArtworkCache.get(getContext()).thumbnail(track);image.post(()->{if(bitmap!=null){image.setImageBitmap(bitmap);letter.setVisibility(GONE);}});});}}
         LinearLayout copy=column();LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,WRAP_CONTENT,1);cp.setMarginStart(dp(12));
         TextView title=text(name,16,TEXT,false);title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);copy.addView(title);
         copy.addView(text(count+" 首歌曲",12,MUTED,false));

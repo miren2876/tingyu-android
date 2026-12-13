@@ -250,6 +250,12 @@ public final class MainActivity extends Activity implements NativePageHost {
     }
     private NativeShell ensureShell(){if(nativeShell==null)nativeShell=new NativeShell(this,this::nativeNavigate,op->controlPlayback(op,0));return nativeShell;}
     private String nativeLibrarySnapshot(){try{return libraryState.snapshot();}catch(IOException|JSONException failure){return "";}}
+    private JSONArray platformPlaylistSnapshot(){
+        JSONArray out=new JSONArray();
+        try{JSONObject state=new JSONObject(accounts.state());for(String platform:new String[]{PlatformCatalog.WY,PlatformCatalog.QQ,PlatformCatalog.QS}){JSONObject account=state.optJSONObject(platform);if(account==null||!account.optBoolean("connected")||!AccountPlaylists.validOwner(account.optString("accountKey")))continue;JSONArray rows=libraryState.accountPlaylists(platform,account.optString("accountKey"));for(int i=0;rows!=null&&i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null)out.put(new JSONObject(row.toString()).put("platform",platform));}}
+        }catch(Exception ignored){}
+        return out;
+    }
     private void showNativeHome(boolean onLaunch){
         if(isFinishing())return;
         nativeTrackReady=false;
@@ -470,6 +476,9 @@ public final class MainActivity extends Activity implements NativePageHost {
     }
     private void openNativeAccountLists(String platform){
         if(!nativeAccountPlaylists.open(platform))toast("此账号尚未验证，请到平台账号重新验证。");
+    }
+    private void openPlatformPlaylist(String platform,JSONObject row){
+        AccountPlaylists.Scope scope=accounts.playlistScope(platform);if(scope==null){toast("请先验证平台账号。");return;}openAccountDetail(scope,row,"");
     }
     private void openAccountPlaylist(AccountPlaylists.Scope scope,JSONObject row){
         if(PlatformCatalog.songId(row.optString("id")))openAccountDetail(scope,row,"");
@@ -1046,8 +1055,8 @@ public final class MainActivity extends Activity implements NativePageHost {
     }
     private void showNativeLibrary(){
         if(isFinishing())return;
-        NativeLibraryView screen=new NativeLibraryView(this,this::nativeNavigate,this::nativeHomeControl,this::leaveNativeHome,this::openOwnedPlaylist,()->askNewPlaylist(Collections.emptyList()),this::showPlaylistManager);
-        screen.bindPlatformAccounts(platformSnapshot(),this::openNativeAccountLists);
+        NativeLibraryView screen=new NativeLibraryView(this,this::nativeNavigate,this::nativeHomeControl,this::leaveNativeHome,this::openOwnedPlaylist,()->askNewPlaylist(Collections.emptyList()),this::showPlaylistManager,this::openPlatformPlaylist);
+        screen.bindPlatformAccounts(platformSnapshot(),this::openNativeAccountLists,platformPlaylistSnapshot());
         nativeLibrary=screen;nativeHome=null;nativeDiscover=null;
         applyUiTheme(false);NativeShell shell=ensureShell();shell.setChromeVisible(true);shell.setPage(screen,NativeHomePolicy.Route.LIBRARY);setContentView(shell);
         FILES.execute(()->{
@@ -1260,7 +1269,7 @@ public final class MainActivity extends Activity implements NativePageHost {
             if("account-state".equals(name)){
                 if(nativeAccountPlaylists!=null)nativeAccountPlaylists.accountChanged();
                 if(nativeAccounts!=null&&nativeRoute()==NativeHomePolicy.Route.ACCOUNTS){nativeAccounts.bind(platformSnapshot());nativeAccounts.message("");}
-                if(nativeLibrary!=null&&nativeRoute()==NativeHomePolicy.Route.LIBRARY)nativeLibrary.bindPlatformAccounts(platformSnapshot(),this::openNativeAccountLists);
+                if(nativeLibrary!=null&&nativeRoute()==NativeHomePolicy.Route.LIBRARY)nativeLibrary.bindPlatformAccounts(platformSnapshot(),this::openNativeAccountLists,platformPlaylistSnapshot());
                 if(nativePlaylist!=null&&"account-browse".equals(nativePlaylist.key)&&!accountDetailCurrent(nativePlaylist,accountDetailScope))clearAccountDetail(nativePlaylist);
             }
             if(nativeAccounts!=null&&nativeRoute()==NativeHomePolicy.Route.ACCOUNTS&&("account-error".equals(name)||"account-notice".equals(name)))nativeAccounts.message(value);
