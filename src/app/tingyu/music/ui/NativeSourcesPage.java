@@ -181,7 +181,10 @@ final class NativeSourcesPage extends NativeBackupLayout {
         append(box,note(rank<0?"启用后可在「我的音源」长按拖动排序":"第 "+(rank+1)+" 位 · 共 "+target.activeCount+" 个启用 · 长按拖动排序"),12);
         append(box,button("测试取流",0,false,()->tools.test(target)),8);
         if(!script.optString("homepage").isEmpty())append(box,button("脚本主页 · "+script.optString("homepage"),0,false,()->openHomepage(target)),8);
-        if(!script.optBoolean("allowDomains"))append(box,button("限制到已列域名…",0,false,()->confirmDomainLimit(target)),8);
+        if(script.optBoolean("allowDomains")){
+            append(box,button("编辑域名白名单…",0,false,()->editDomains(target)),8);
+            append(box,button("关闭域名限制",0,false,()->mutate("正在关闭域名限制…",done->sources.setAllowDomains(target.id,false,done))),8);
+        }else append(box,button("设置域名白名单…",0,false,()->editDomains(target)),8);
         if("musicfree".equals(script.optString("mode")))append(box,button("插件变量",0,false,()->tools.variables(target)),8);
         if(!updateHost.isEmpty()){
             append(box,note("更新来源："+updateHost+" · 检查时只读取版本，不运行脚本。"),10);
@@ -196,6 +199,14 @@ final class NativeSourcesPage extends NativeBackupLayout {
         String url=sources.homepage(target);if(url.isEmpty()){message("主页不可用或脚本已变化。");return;}
         try{activity.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url)));}
         catch(RuntimeException failure){message("设备没有可打开网页的应用。");}
+    }
+    private void editDomains(SourcePlugins.EditTarget target){
+        JSONArray hosts=target.view.optJSONArray("hosts");StringBuilder current=new StringBuilder();for(int i=0;hosts!=null&&i<hosts.length();i++){String host=hosts.optString(i);if(!host.isEmpty()){if(current.length()>0)current.append("\n");current.append(host);}}
+        EditText input=new EditText(activity);input.setHint("每行一个域名，例如 api.example.com");input.setSingleLine(false);input.setMinLines(4);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);input.setText(current.toString());input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
+        MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("域名白名单").setView(input).setNegativeButton("取消",null).setPositiveButton("保存并开启",null).create();
+        sheet.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            String raw=input.getText().toString().trim();if(raw.isEmpty()){input.setError("至少填写一个域名。");return;}sheet.dismiss();mutate("正在保存域名白名单…",done->sources.setDomains(target.id,raw,done));
+        });showAction(sheet);
     }
     private void confirmDomainLimit(SourcePlugins.EditTarget target){
         TextView warning=note("仅保留此脚本现有域名范围，不添加任何域名。限制后，未声明的站点可能无法播放。" );

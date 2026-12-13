@@ -42,6 +42,23 @@ final class SourcePlugins {
         this.prefs=context.getSharedPreferences("source_scripts",Context.MODE_PRIVATE);
         this.context=context; this.library=library; sandbox=new SourceSandbox(context);
         subscriptions=new SourceSubscriptions(context,this,this::send);
+        migrateDomainDefaults();
+    }
+    private void migrateDomainDefaults(){
+        try{
+            SharedPreferences.Editor edit=null;
+            for(String key:prefs.getAll().keySet())if(scriptId(key)){
+                JSONObject record=new JSONObject(prefs.getString(key,"{}"));
+                if(!record.optBoolean("allowDomains",false))continue;
+                Set<String> configured=configuredHosts(record),declared=new LinkedHashSet<>();
+                for(String host:declaredHosts(record.optString("code","")))addHost(declared,host);
+                declared.addAll(PublicHttps.hosts(record.getJSONObject("view").optString("origin")));
+                if(!configured.equals(declared))continue;
+                record.put("allowDomains",false);
+                if(edit==null)edit=prefs.edit();edit.putString(key,record.toString());
+            }
+            if(edit!=null)edit.apply();
+        }catch(Exception ignored){}
     }
     /** One instance per process: the playback service and the UI must share the sandbox and the result cache. */
     static synchronized SourcePlugins get(Context context) {
@@ -163,24 +180,27 @@ final class SourcePlugins {
         if(persistToggle(owner,key,value))send("source-changed","播放与换源设置已保存。");
         else send("source-error","未能保存设置。");
     });}
-    void setAllowDomains(String id,boolean on){
+    void setAllowDomains(String id,boolean on){setAllowDomains(id,on,(ok,note)->{});}
+    void setAllowDomains(String id,boolean on,BiConsumer<Boolean,String> done){
         IO.execute(()->{try{
             JSONObject record=read(id);record.put("allowDomains",on);
             if(!prefs.edit().putString(id,record.toString()).commit())throw new IOException("未能保存域名开关。");
             send("source-changed",on?"已允许为这个音源设置域名。":"已关闭自定义域名，仅使用脚本声明的域名。");
-        }catch(Exception e){fail(e,"无法更新域名开关。");}});
+            done.accept(true,on?"已开启域名限制。":"已关闭域名限制，脚本可访问任意公网地址。");
+        }catch(Exception e){fail(e,"无法更新域名开关。");done.accept(false,editError(e,"无法更新域名开关。"));}});
     }
-    void setDomains(String id,String raw){
+    void setDomains(String id,String raw){setDomains(id,raw,(ok,note)->{});}
+    void setDomains(String id,String raw,BiConsumer<Boolean,String> done){
         IO.execute(()->{try{
-            JSONObject record=read(id);if(!record.optBoolean("allowDomains",false))throw new IOException("请先开启「允许自定义域名」。");Set<String> next=PublicHttps.hosts(raw);
+            JSONObject record=read(id);Set<String> next=PublicHttps.hosts(raw);
             // Hosts the script declares for itself are not the user's to remove; only their own additions are replaced.
             for(String host:declaredHosts(record.optString("code","")))addHost(next,host);
             next.addAll(PublicHttps.hosts(record.getJSONObject("view").optString("origin")));
             if(next.size()>MAX_HOSTS)throw new IOException("最多允许 "+MAX_HOSTS+" 个域名（含导入域名）。");
-            record.put("hosts",new JSONArray(next));
+            record.put("hosts",new JSONArray(next)).put("allowDomains",true);
             if(!prefs.edit().putString(id,record.toString()).commit())throw new IOException("未能保存域名许可。");
-            send("source-changed","允许域名已更新。");
-        }catch(Exception e){fail(e,"无法更新允许域名。");}});
+            send("source-changed","允许域名已更新。");done.accept(true,"域名白名单已保存并开启。");
+        }catch(Exception e){fail(e,"无法更新允许域名。");done.accept(false,editError(e,"无法更新允许域名。"));}});
     }
     static JSONArray playbackProviders(JSONObject record){
         JSONObject view=record==null?null:record.optJSONObject("view");
@@ -531,7 +551,7 @@ final class SourcePlugins {
                         .put("providers",info.optJSONArray("providers")).put("lyric",info.optBoolean("lyric"));
                     addMetadata(view,info);
                     JSONObject record=new JSONObject().put("view",view).put("code",code).put("hosts",new JSONArray(allowed)).put("updateUrl",address).put("subscriptionUrl",address);
-                    if(old!=null)record.put("allowDomains",old.optBoolean("allowDomains",false));else if(reviewed)record.put("allowDomains",true);
+                    if(old!=null)record.put("allowDomains",old.optBoolean("allowDomains",false));else record.put("allowDomains",false);
                     savePluginRecord(id,old,record,hash,true,reviewed,expected);
                     forgetBrowse(id,false);updates.remove(id);done.accept("");
                 }catch(Exception e){done.accept(reviewed?editError(e,"未能校验或保存此插件，原版本保留。"):PublicHttps.message(e,"导入失败，旧插件保留。"));}
@@ -669,7 +689,7 @@ final class SourcePlugins {
                         if(current.has("subscriptionUrl"))record.put("subscriptionUrl",current.optString("subscriptionUrl"));
                         record.put("allowDomains",current.optBoolean("allowDomains",false));
                     }
-                    if(reviewed&&current==null)record.put("allowDomains",true);
+                    if(reviewed&&current==null)record.put("allowDomains",false);
                     savePluginRecord(id,current,record,draft.hash,!manual,reviewed,expected);
                     if(replacing)synchronized(results){results.values().removeIf(item->item.plugin.equals(id));}
                     if(replacing&&!manual)updates.put(id,new Update("current"));else updates.remove(id);

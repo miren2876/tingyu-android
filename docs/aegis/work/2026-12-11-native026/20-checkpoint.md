@@ -567,3 +567,11 @@
 
 - `SourcePlugins.resolve` 在已启用来源里没有当前曲目原平台时（官方源被关），把 cross 视为开启，让已启用的 LX/MF 脚本参与解析；否则 `PlaybackOrder.plan` 的 MF 分支会因 `cross=false && origin 不匹配` 直接排除插件，表现就是关官方源后什么都不能播。
 - 构建 234 `.build/apk-9NNu6y`，SHA-256 `7B8AC6F27AE627D8D650EC1C62FD930D09D04DF52388843FBB02F550749DAB5F`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 103 轮 · 域名白名单默认关闭与设置
+
+- 新导入脚本的 `allowDomains` 默认改为 false，不再自动按脚本声明域名建白名单；`hosts()` 在关闭时返回 null，沙箱不限制公网域名。
+- 旧记录迁移：`allowDomains=true` 且 hosts 恰好等于脚本声明域名＋origin（即没有手工追加）时自动改回 false；手工追加过的保留。
+- 音源详情新增“设置域名白名单…”/“编辑域名白名单…”和“关闭域名限制”；保存白名单会同时开启限制，关闭后脚本可访问任意公网地址。
+- 构建 236 `.build/apk-viu3Do`，SHA-256 `7974C3590833659F91A6F16A6656538059336F3E862E9AD2F4963C5820F7E621`；按要求只上传 GitHub，不安装。106 未变。
