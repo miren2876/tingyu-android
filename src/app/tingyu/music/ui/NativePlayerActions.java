@@ -138,9 +138,9 @@ final class NativePlayerActions {
                         boolean selected=key.equals(PlayerAudioChoices.optionKey(frame.source));
                         boolean pinned=key.equals(preferred);
                         String detail=selected?"当前来源 · "+PlayerAudioChoices.qualityLabel(frame.tier):"lx".equals(key)?"按已启用的洛雪脚本顺序解析":"mf".equals(key)?"按已启用的 MusicFree 插件解析":"原生平台 · 尝试查找同一录音";
-                        TextView probeView=sourceChoice(body,key,label,detail,selected,pinned,!expected.run.isEmpty(),()->{
+                        TextView probeView=sourceChoice(body,key,label,detail,selected,pinned,true,()->{
                             if(!accepts(panel,expected))return;
-                            if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())){
+                            if(!PlaybackService.selectSource(expected.id,expected.run,key,null,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,null,remember.isChecked())){
                                 status.setVisibility(TextView.VISIBLE);status.setText("此音源当前无法切换，请检查网络或音源设置。");return;
                             }
                             dismiss();
@@ -155,9 +155,9 @@ final class NativePlayerActions {
                             String key=option.getKey(),label=name(key);Library.Track alternate=option.getValue();
                             boolean selected=key.equals(PlayerAudioChoices.optionKey(frame.source));
                             String detail=PlatformCatalog.name(alternate.kind)+" · 本机关联"+(alternate.duration>0?" · "+NativePlayerPage.clock(alternate.duration):"");
-                            TextView probeView=sourceChoice(altBox,key,label,detail,selected,false,!expected.run.isEmpty(),()->{
+                            TextView probeView=sourceChoice(altBox,key,label,detail,selected,false,true,()->{
                                 if(!accepts(panel,expected))return;
-                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
+                                if(!PlaybackService.selectSource(expected.id,expected.run,key,alternate,remember.isChecked())&&!PlaybackService.selectSource(expected.id,key,alternate,remember.isChecked())){status.setVisibility(TextView.VISIBLE);status.setText("此版本当前无法切换。");return;}
                                 dismiss();
                             });probeViews.put(key,probeView);probeBases.put(key,detail);probeAlternates.put(key,alternate);
                         }
@@ -182,7 +182,7 @@ final class NativePlayerActions {
         });
     }
     private String sourceBadge(String key){
-        if("lx".equals(key))return "LX";if("mf".equals(key))return "MF";if(key.startsWith("native:")){String code=PlatformBrowse.code(key.substring(7));return "tx".equals(code)||"qq".equals(code)?"QQ":code.isEmpty()?"音":code.toUpperCase(java.util.Locale.ROOT);}return "音";
+        if("lx".equals(key))return "LX";if("mf".equals(key)||key.startsWith("mf:"))return "MF";if(key.startsWith("native:")){String code=PlatformBrowse.code(key.substring(7));return "tx".equals(code)||"qq".equals(code)?"QQ":code.isEmpty()?"音":code.toUpperCase(java.util.Locale.ROOT);}return "音";
     }
     private TextView sourceChoice(LinearLayout body,String key,String title,String detail,boolean selected,boolean pinned,boolean enabled,Runnable action){
         LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(68));row.setPadding(dp(12),dp(8),dp(12),dp(8));
@@ -197,7 +197,9 @@ final class NativePlayerActions {
         row.setContentDescription(title+"，"+detail);row.setSelected(selected);row.setEnabled(enabled);row.setFocusable(enabled);row.setOnClickListener(v->{if(enabled)action.run();});add(body,row,6);return detailView;
     }
     private void probeAvailability(MiuixSheet panel,PlayerAudioChoices.Frame expected,TextView view,String base,String key,Library.Track alternate){
-        Library.Track probe=alternate!=null?alternate:track;if(view==null||probe==null)return;view.setText(base+" · 检测中…");
+        Library.Track probe=alternate!=null?alternate:track;if(view==null||probe==null)return;
+        if(key.equals(PlayerAudioChoices.optionKey(expected.source))&&!expected.run.isEmpty()){view.setText(base+" · 完整");view.setTextColor(availabilityColor(SourceAvailability.State.PLAYABLE));return;}
+        view.setText(base+" · 检测中…");
         files.execute(()->{
             SourceAvailability.State state=SourceAvailability.probe(activity,probe,key,alternate);
             ui(()->{if(!accepts(panel,expected))return;view.setText(base+" · "+state.label);view.setTextColor(availabilityColor(state));});

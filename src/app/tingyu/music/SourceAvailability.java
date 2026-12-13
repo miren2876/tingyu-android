@@ -14,7 +14,7 @@ final class SourceAvailability {
     static State probe(Context context,Library.Track target,String key,Library.Track alternate){
         if(target==null)return State.UNKNOWN;
         String provider=key!=null&&key.startsWith("native:")?PlatformBrowse.code(key.substring(7)):key;
-        if("lx".equals(provider)||"mf".equals(provider))return State.PLAYABLE;
+        if("lx".equals(provider)||"mf".equals(provider)||provider!=null&&provider.startsWith("mf:"))return State.PLAYABLE;
         Library.Track track=alternate!=null?alternate:target;
         try{
             String kind=PlatformBrowse.kind(provider);
@@ -35,18 +35,19 @@ final class SourceAvailability {
             String message=failure.getMessage()==null?"":failure.getMessage();
             if(message.contains("试听"))return State.PREVIEW;
             if(message.contains("VIP")||message.contains("会员")||message.contains("授权"))return State.VIP;
+            return State.UNKNOWN;
         }
-        return State.UNAVAILABLE;
+        return State.UNKNOWN;
     }
     private static State wy(Library.Track track,String session){
         try{
             org.json.JSONObject row=PlatformCatalog.wyPlayerRow(track,session,128000);
-            if(row==null||row.optInt("code")!=200)return State.UNAVAILABLE;
+            if(row==null||row.optInt("code")!=200)return State.UNKNOWN;
             boolean trial=!row.isNull("freeTrialInfo");
             if(!row.optString("url","").isEmpty())return trial?State.PREVIEW:State.PLAYABLE;
             int fee=row.optInt("fee",0);
-            return fee==1||fee==4?State.VIP:State.UNAVAILABLE;
-        }catch(Exception ignored){return State.UNAVAILABLE;}
+            return fee==1||fee==4?State.VIP:State.UNKNOWN;
+        }catch(Exception ignored){return State.UNKNOWN;}
     }
     private static State qishui(Context context,Library.Track track,String session){
         try{
@@ -56,12 +57,12 @@ final class SourceAvailability {
                 if(media.note==null||media.note.isEmpty())return State.PLAYABLE;
                 if(media.note.contains("试听"))preview=true;
             }
-            return preview?State.PREVIEW:State.UNAVAILABLE;
+            return preview?State.PREVIEW:State.UNKNOWN;
         }catch(Exception failure){
             String message=failure.getMessage()==null?"":failure.getMessage();
             if(message.contains("试听"))return State.PREVIEW;
             if(message.contains("VIP")||message.contains("会员"))return State.VIP;
-            return State.UNAVAILABLE;
+            return State.UNKNOWN;
         }
     }
 }

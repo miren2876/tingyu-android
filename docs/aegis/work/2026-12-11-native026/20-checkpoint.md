@@ -537,3 +537,11 @@
 - 新增 `SourceAvailability`：官方源按平台探测——网易云读播放 URL 的 freeTrialInfo/fee 区分完整/试听/VIP/无版权；QQ 取 vkey；汽水读 track_v2 的 video_duration/note 区分完整/试听；跨平台来源先用 TrackMatcher 找同录音再探测。
 - 换源面板每行异步显示“检测中… → 完整/试听/VIP/没有版权”，状态颜色区分；LX/MF 有启用脚本时标为完整，未知不伪造。
 - 构建 226 `.build/apk-7TgNHQ`，SHA-256 `148EF217C03487A15F8D7BA1AF0845B343CBB9804FDDA2A3560A3EA6B8712818`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 99 轮 · 换源探测与切源修正
+
+- 修正 MF 的 key 是 `mf:<插件id>`，此前被误判为未知来源；当前正在播放的来源直接标“完整”，不再探测成错误状态。
+- 探测异常不再一律标“没有版权”，无法确认时回到“待检测”；只有平台明确返回试听/VIP/无版权才标对应状态。
+- 切源行不再因 `playbackRun` 为空而整行禁用；先按 run 切换，失败再退回不带 run 的同一曲目切换，避免面板能点但全部无反应。
+- 构建 229 `.build/apk-Lb1KfV`，SHA-256 `26E9845FDC9E8981FCB67A55CF2B5A62C4C842A6DB0186A7E35EFC010E4F7A13`；按要求只上传 GitHub，不安装。106 未变。
