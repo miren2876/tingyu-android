@@ -108,6 +108,13 @@ final class MiuixSheet extends Dialog {
     private static GradientDrawable rounded(View view,int color,int radius){
         GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(view,radius));return bg;
     }
+    static void playText(Button b,String label,int tint){
+        android.graphics.drawable.Drawable icon=b.getContext().getDrawable(R.drawable.ic_play).mutate();icon.setTint(tint);
+        int size=dp(b.getContext(),14);icon.setBounds(0,0,size,size);
+        android.text.SpannableString text=new android.text.SpannableString("  "+label);
+        text.setSpan(new android.text.style.ImageSpan(icon,android.text.style.ImageSpan.ALIGN_BASELINE),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setText(text);
+    }
     static void styleButton(Button b,boolean primary){
         b.setAllCaps(false);b.setTextSize(15);b.setMinHeight(dp(b,48));b.setMinimumHeight(dp(b,48));b.setPadding(dp(b,12),dp(b,8),dp(b,12),dp(b,8));
         b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{MUTED,primary?Color.WHITE:TEXT}));

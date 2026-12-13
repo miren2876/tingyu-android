@@ -44,7 +44,7 @@ final class NativeQishuiModes extends LinearLayout {
         ImageView chevron=new ImageView(context);chevron.setImageResource(R.drawable.ic_chevron);chevron.setColorFilter(NativeBackupLayout.MUTED);openRow.addView(chevron,new LayoutParams(dp(18),dp(18)));
         openRow.setOnClickListener(v->choose.accept(selected,false));
         row.addView(openRow,new LayoutParams(0,-2,1));
-        play=button("\u25B7  播放此模式",true,()->choose.accept(selected,true));
+        play=button("播放此模式",true,()->choose.accept(selected,true));MiuixSheet.playText(play,"播放此模式",0xffffffff);
         LayoutParams playSize=new LayoutParams(-2,dp(44));playSize.setMarginStart(dp(8));row.addView(play,playSize);card.addView(row);put(card,8);
         status=text("",13,NativeBackupLayout.MUTED);status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);status.setVisibility(GONE);put(status,6);
         retry=button("重试读取场景",false,this::load);retry.setVisibility(GONE);put(retry,4);

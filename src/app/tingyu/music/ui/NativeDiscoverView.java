@@ -80,7 +80,7 @@ final class NativeDiscoverView extends LinearLayout {
         int height=Math.min(dp(260),Math.max(dp(156),(getResources().getDisplayMetrics().widthPixels-dp(40))/2));
         LayoutParams art=new LayoutParams(-1,height);art.topMargin=dp(12);main.addView(deck,art);swipe();
         LinearLayout controls=row();previous=button("",false,()->step(-1));symbol(previous,R.drawable.ic_prev,"上一首推荐");next=button("",false,()->step(1));symbol(next,R.drawable.ic_next,"下一首推荐");
-        start=button("\u25B7  开始连播",true,this::playSelected);controls.addView(previous,new LayoutParams(dp(44),dp(48)));weighted(controls,start,8);LayoutParams nextSize=new LayoutParams(dp(44),dp(48));nextSize.setMarginStart(dp(8));controls.addView(next,nextSize);append(main,controls,12);
+        start=button("开始连播",true,this::playSelected);MiuixSheet.playText(start,"开始连播",0xffffffff);controls.addView(previous,new LayoutParams(dp(44),dp(48)));weighted(controls,start,8);LayoutParams nextSize=new LayoutParams(dp(44),dp(48));nextSize.setMarginStart(dp(8));controls.addView(next,nextSize);append(main,controls,12);
         feedStatus=text("正在读取推荐来源…",13,MUTED);feedStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);append(main,feedStatus,8);
         reload=button("重新读取",false,()->{if(source.isEmpty())openSettings();else loadMain(true);});append(main,reload,8);
 
@@ -95,7 +95,7 @@ final class NativeDiscoverView extends LinearLayout {
         roam=column();roam.setPadding(dp(16),dp(16),dp(16),dp(16));roam.setBackground(shape(TINT,24));
         roam.addView(title("聚合漫游",22));append(roam,text("多平台推荐，交替接着听",14,MUTED),4);
         roamSources=text("",13,MUTED);append(roam,roamSources,12);LinearLayout roamActions=row();
-        roamStart=button("\u25B7  开始漫游",true,this::startRoam);roamConfigure=button("配置来源",false,this::chooseRoamSources);
+        roamStart=button("开始漫游",true,this::startRoam);MiuixSheet.playText(roamStart,"开始漫游",0xffffffff);roamConfigure=button("配置来源",false,this::chooseRoamSources);
         weighted(roamActions,roamStart,0);weighted(roamActions,roamConfigure,8);append(roam,roamActions,12);
         roamStatus=text("",13,MUTED);roamStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);append(roam,roamStatus,4);append(main,roam,16);
         mode=new NativeQishuiModes(context,network,openMode,openSigner,qishuiConnected);append(main,mode,20);
@@ -154,7 +154,7 @@ final class NativeDiscoverView extends LinearLayout {
     private int currentIndex(){for(int i=0;i<tracks.size();i++)if(tracks.get(i).id.equals(trackId))return i;return -1;}
     private void renderDeck(){
         int index=currentIndex();boolean available=index>=0;
-        deck.setVisibility(available?VISIBLE:GONE);coverBox.setVisibility(VISIBLE);previous.setEnabled(tracks.size()>1);next.setEnabled(tracks.size()>1);start.setEnabled(available);
+        deck.setVisibility(available?VISIBLE:GONE);coverBox.setVisibility(VISIBLE);previous.setEnabled(tracks.size()>1);next.setEnabled(tracks.size()>1);start.setEnabled(available);MiuixSheet.playText(start,"开始连播",available?0xffffffff:0xff6b7280);
         sourceButton.setText(source.isEmpty()?"读取来源…":RecommendationFeed.name(source)+"  ›");
         count.setText(available?(index+1)+" / "+tracks.size()+" 首":"");count.setVisibility(available?VISIBLE:GONE);
         if(available){Library.Track track=tracks.get(index);trackTitle.setText(track.title);trackArtist.setText(track.artist);loadCover(activity,cover,track);
@@ -261,7 +261,7 @@ final class NativeDiscoverView extends LinearLayout {
     private void renderRoam(){
         boolean all="all".equals(filter);roam.setVisibility(all?VISIBLE:GONE);mode.setVisibility(all||"qishui".equals(filter)?VISIBLE:GONE);
         List<String> names=new ArrayList<>();for(String key:selectedSources)names.add(RecommendationFeed.name(key));roamSources.setText(String.join(" · ",names));
-        roamStart.setEnabled(roaming==null&&!source.isEmpty());roamConfigure.setEnabled(roaming==null&&!source.isEmpty());roamStart.setText(roaming==null?"\u25B7  开始漫游":"读取中…");
+        roamStart.setEnabled(roaming==null&&!source.isEmpty());roamConfigure.setEnabled(roaming==null&&!source.isEmpty());boolean roamOn=roaming==null&&!source.isEmpty();roamStart.setEnabled(roamOn);roamConfigure.setEnabled(roamOn);MiuixSheet.playText(roamStart,roaming==null?"开始漫游":"读取中…",roamOn?0xffffffff:0xff6b7280);
     }
     private void chooseRoamSources(){
         LinearLayout fields=column();TextView intro=text("至少选择两个来源，不影响默认推荐。",13,MUTED);fields.addView(intro);

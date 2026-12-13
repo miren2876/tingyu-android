@@ -284,6 +284,12 @@
 - 按钮统一 `Gravity.CENTER`，避免图标/文字被推到两端；`NativeBackupLayout.button` 的 compound drawable 改用状态色 tint（禁用灰色、启用白色/深色），图标不再在禁用时保持高对比白/蓝。
 - 真机 175 已安装，构建 `.build/apk-QpVRhg`，SHA-256 `BCE774B7C80B153CFAF25A3CFAD6308053E47E5905D06DE497824B1132E52C35`；firstInstallTime 保持。106 未变。
 
+## 第 63 轮 · 播放三角改为内联矢量图标
+
+- 播放按钮不再使用 `▷` 文本符号；`MiuixSheet.playText` 用 `ImageSpan` 把 `ic_play` 空心矢量图嵌入文字前，图标与文字同一条文本布局，间距 1 个空格，不会像 compound drawable 那样被推到按钮左端。
+- 播放全部/开始连播/开始漫游/播放此模式统一走该 helper；禁用时图标 tint 同步变灰，动态“读取中…”也保持对齐。
+- 真机 177 截图确认空心三角紧贴“播放全部”文字、间距自然；构建 `.build/apk-AUUkuZ`，SHA-256 `20FEEDEC6EF34AA0DC1976994CC0E834577B13B5C2E1EA893C64DEF18F49C42B`；真机 177 已安装，firstInstallTime 保持。106 未变。
+
 ## 第 41–44 轮 · 真机整批验收与读器崩溃修复
 
 - 授权：用户以一次弹窗批准单个 vivo 批次的离线覆盖、测试和恢复：同原签名生成私有测试包、保留版本码 149、只在这台机保数据覆盖、用内置素材验证、结束后覆盖回发布版 149、清理临时文件；不卸载、不清数据、不操作真实账号或备份远端、不上传 APK。发布版 149 先备份到 `.build/stable-149-backup.apk`，哈希确认为 `4A352113B3CB4EDA12D42C472DF42D80F752FD4A3D8A9B3B14CDD7DD058E0D24`。
