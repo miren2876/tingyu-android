@@ -1,10 +1,12 @@
 package app.tingyu.music;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.graphics.Typeface;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -102,6 +104,7 @@ final class NativeSourcesPage extends NativeBackupLayout {
     }
     private void addChannels(List<JSONObject> rows,boolean enabled){
         LinearLayout box=card();box.setPadding(dp(12),0,dp(8),0);
+        List<String> dragIds=new ArrayList<>();List<View> dragLines=new ArrayList<>();
         for(int i=0;i<rows.size();i++){
             if(i>0)divider(box);JSONObject row=rows.get(i);String id=row.optString("id"),label=name(id);int ready=row.optInt("ready");boolean custom=custom(id);
             LinearLayout line=row();line.setMinimumHeight(dp(64));line.setPadding(0,dp(4),0,dp(4));
@@ -115,9 +118,8 @@ final class NativeSourcesPage extends NativeBackupLayout {
             control.setContentDescription(label+(enabled?"，已启用":"，已关闭"));
             control.setOnChange(value->sources.enableSource(id,value));
             line.addView(control,new LayoutParams(dp(44),dp(44)));
-            if(enabled)addOrder(line,label,i,rows.size(),offset->sources.moveSource(id,offset));
-            box.addView(line,new LayoutParams(-1,-2));
-        }append(content,box,8);
+            box.addView(line,new LayoutParams(-1,-2));if(enabled){dragIds.add(id);dragLines.add(line);}
+        }if(enabled)dragOrder(box,dragIds,dragLines,sources::moveSource);append(content,box,8);
     }
     private void renderScripts(){
         List<JSONObject> rows=new ArrayList<>();int enabled=0;String mode=PlaybackOrder.MF.equals(group)?"musicfree":"lx";
@@ -131,14 +133,15 @@ final class NativeSourcesPage extends NativeBackupLayout {
         LinearLayout head=row();head.addView(heading("我的音源"),new LayoutParams(0,-2,1));head.addView(note(enabled+" / "+rows.size()+" 已启用"));append(content,head,20);
         if(rows.isEmpty()){append(content,note("这里还没有脚本。可先选择一个信任的 JS 脚本预览。"),10);return;}
         LinearLayout box=card();box.setPadding(dp(12),0,dp(12),0);
+        List<String> dragIds=new ArrayList<>();List<View> dragLines=new ArrayList<>();
         for(int i=0;i<rows.size();i++){
             if(i>0)divider(box);JSONObject script=rows.get(i);String id=script.optString("id"),label=script.optString("name","JS 音源");boolean on=script.optBoolean("active");
             LinearLayout line=row();line.setPadding(0,dp(10),0,dp(10));line.setMinimumHeight(dp(72));
             sourceBadge(line,"</>",0xffdbe8ff);
             LinearLayout copy=copy(line,label,scriptMeta(script));copy.setFocusable(true);copy.setOnClickListener(v->details(id));
-            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));box.addView(line,new LayoutParams(-1,-2));
-        }append(content,box,10);
-        append(content,note("点开脚本可调整本组顺序。关闭时保留脚本与配置。"),12);
+            line.addView(toggle(label,on,true,value->sources.enableScript(id,value)));box.addView(line,new LayoutParams(-1,-2));if(on){dragIds.add(id);dragLines.add(line);}
+        }dragOrder(box,dragIds,dragLines,sources::moveScript);append(content,box,10);
+        append(content,note("长按脚本上下拖动排序。关闭时保留脚本与配置。"),12);
         for(int i=0;i<channels.length();i++){JSONObject row=channels.optJSONObject(i);if(row!=null&&group.equals(row.optString("id"))&&!row.optBoolean("on")){
             append(content,note("此来源组已关闭；脚本设置保留，暂不参与自动取流。"),8);break;
         }}
@@ -175,8 +178,7 @@ final class NativeSourcesPage extends NativeBackupLayout {
             "此脚本沿用原有规则；可收紧至已列域名："+scope+"。"),10);
         String name=script.optString("name","JS 音源"),updateHost=script.optString("updateHost");int rank=script.optInt("playOrder",-1);
         MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle(name).setView(box).setNegativeButton("关闭",null).create();
-        LinearLayout order=row();copy(order,"调整顺序",rank<0?"启用后可调整":"第 "+(rank+1)+" 位 · 共 "+target.activeCount+" 个启用");
-        addOrder(order,name,rank,target.activeCount,delta->{sheet.dismiss();sources.moveScript(target.id,delta);});append(box,order,12);
+        append(box,note(rank<0?"启用后可在「我的音源」长按拖动排序":"第 "+(rank+1)+" 位 · 共 "+target.activeCount+" 个启用 · 长按拖动排序"),12);
         append(box,button("测试取流",0,false,()->tools.test(target)),8);
         if(!script.optString("homepage").isEmpty())append(box,button("脚本主页 · "+script.optString("homepage"),0,false,()->openHomepage(target)),8);
         if(!script.optBoolean("allowDomains"))append(box,button("限制到已列域名…",0,false,()->confirmDomainLimit(target)),8);
@@ -242,6 +244,15 @@ final class NativeSourcesPage extends NativeBackupLayout {
     private LinearLayout copy(LinearLayout row,String title,String value){
         LinearLayout view=column();view.setPadding(0,0,dp(6),0);view.addView(heading(title));append(view,note(value),4);row.addView(view,new LayoutParams(0,-2,1));return view;
     }
+    private void dragOrder(LinearLayout box,List<String> ids,List<View> lines,java.util.function.BiConsumer<String,Integer> move){
+        if(ids.size()<2||lines.size()!=ids.size())return;int[] target={-1};
+        for(int i=0;i<lines.size();i++){final String id=ids.get(i);View line=lines.get(i);line.setTag(id);line.setOnLongClickListener(v->{if(reading)return false;return line.startDragAndDrop(ClipData.newPlainText("source-order",id),new View.DragShadowBuilder(line),id,0);});}
+        box.setOnDragListener((v,event)->{if(!(event.getLocalState() instanceof String))return false;String from=(String)event.getLocalState();if(!ids.contains(from))return false;
+            switch(event.getAction()){case DragEvent.ACTION_DRAG_STARTED:return true;case DragEvent.ACTION_DRAG_LOCATION:target[0]=dragIndex(lines,event.getY());highlight(lines,target[0]);return true;case DragEvent.ACTION_DROP:int to=dragIndex(lines,event.getY());int delta=to-ids.indexOf(from);highlight(lines,-1);if(delta!=0){message("正在保存顺序…");move.accept(from,delta);}return true;case DragEvent.ACTION_DRAG_ENDED:highlight(lines,-1);return true;default:return true;}
+        });
+    }
+    private int dragIndex(List<View> lines,float y){for(int i=0;i<lines.size();i++){View line=lines.get(i);if(y>=line.getTop()&&y<line.getBottom())return i;}return -1;}
+    private void highlight(List<View> lines,int at){for(int i=0;i<lines.size();i++)lines.get(i).setBackgroundColor(i==at?0xffe8efff:0);}
     private void addOrder(LinearLayout row,String name,int at,int count,Consumer<Integer> move){
         LinearLayout actions=row();
         for(int delta:new int[]{-1,1}){
