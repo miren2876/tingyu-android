@@ -64,7 +64,7 @@ final class NativeSearchPage extends LinearLayout {
     private JSONObject collections=new JSONObject();
     private List<String> words=Collections.emptyList();
     private CatalogSearch search;
-    private boolean closed,readingLocal;
+    private boolean closed,readingLocal,historyExpanded;
     private String scope="all",localNotice="";
     private SourcePlugins.MusicFreeSource selectedPlugin;
     private int type;
@@ -248,18 +248,24 @@ final class NativeSearchPage extends LinearLayout {
             history.removeAllViews();
             if(!words.isEmpty()){
                 LinearLayout top=row();TextView label=text("最近搜索",20,TEXT);label.setAccessibilityHeading(true);top.addView(label,new LayoutParams(0,-2,1));
+                LinearLayout chipWrap=column();List<LinearLayout> chipRows=new ArrayList<>();LinearLayout chipRow=row();LayoutParams firstRow=new LayoutParams(-1,dp(40));chipWrap.addView(chipRow,firstRow);chipRows.add(chipRow);int chipMax=getResources().getDisplayMetrics().widthPixels-dp(40),chipUsed=0;
+                for(String word:words){TextView pick=text(word,14,TEXT);pick.setGravity(Gravity.CENTER);pick.setMinHeight(dp(40));pick.setPadding(dp(16),0,dp(16),0);pick.setBackground(shape(0xffe9ebf0,22));pick.setOnClickListener(v->{input.setText(word);submit();});pick.setOnLongClickListener(v->{confirmHistory(word);return true;});int chipWidth=dp(32)+(int)pick.getPaint().measureText(word);if(chipUsed>0&&chipUsed+chipWidth+dp(8)>chipMax){chipRow=row();LayoutParams crp=new LayoutParams(-1,dp(40));crp.topMargin=dp(8);chipWrap.addView(chipRow,crp);chipRows.add(chipRow);chipUsed=0;}LayoutParams cp=new LayoutParams(-2,dp(40));if(chipRow.getChildCount()>0)cp.setMarginStart(dp(8));chipRow.addView(pick,cp);chipUsed+=chipWidth+dp(8);}
+                for(int i=3;i<chipRows.size();i++)chipRows.get(i).setVisibility(historyExpanded?VISIBLE:GONE);
+                if(chipRows.size()>3){FrameLayout expand=iconButton(R.drawable.ic_chevron,historyExpanded?"收起最近搜索":"展开更多最近搜索",()->{historyExpanded=!historyExpanded;render();});expand.getChildAt(0).setRotation(historyExpanded?270:90);top.addView(expand,new LayoutParams(dp(36),dp(36)));}
                 top.addView(textAction("清空",()->confirmHistory("")));history.addView(top);
-                LinearLayout chipWrap=column();LinearLayout chipRow=row();chipWrap.addView(chipRow);int chipMax=getResources().getDisplayMetrics().widthPixels-dp(40),chipUsed=0;
-                for(String word:words){TextView pick=text(word,14,TEXT);pick.setGravity(Gravity.CENTER);pick.setMinHeight(dp(40));pick.setPadding(dp(16),0,dp(16),0);pick.setBackground(shape(0xffe9ebf0,22));pick.setOnClickListener(v->{input.setText(word);submit();});pick.setOnLongClickListener(v->{confirmHistory(word);return true;});int chipWidth=dp(32)+(int)pick.getPaint().measureText(word);if(chipUsed>0&&chipUsed+chipWidth+dp(8)>chipMax){chipRow=row();chipWrap.addView(chipRow);chipUsed=0;}LayoutParams cp=new LayoutParams(-2,dp(40));if(chipRow.getChildCount()>0)cp.setMarginStart(dp(8));chipRow.addView(pick,cp);chipUsed+=chipWidth+dp(8);}
                 LayoutParams chipParams=new LayoutParams(-1,-2);chipParams.topMargin=dp(8);history.addView(chipWrap,chipParams);
             }
-            LinearLayout hotHead=row();hotHead.setPadding(0,dp(18),0,dp(8));TextView hotTitle=text("推荐搜索",20,TEXT);hotTitle.setAccessibilityHeading(true);hotHead.addView(hotTitle,new LayoutParams(0,-2,1));hotHead.addView(text("演示曲库",12,MUTED));history.addView(hotHead);
-            LinearLayout hotCard=column();hotCard.setBackground(shape(SURFACE,16));String[][] hot={{"向云端",""},{"梁博","歌手与作品"},{"海风","歌单"},{"如果有来生",""}};
+            LinearLayout hotHead=row();hotHead.setPadding(0,dp(18),0,dp(8));TextView hotTitle=text("推荐搜索",20,TEXT);hotTitle.setAccessibilityHeading(true);hotHead.addView(hotTitle,new LayoutParams(0,-2,1));hotHead.addView(text(catalog.isEmpty()?"推荐曲库":"本机曲库",12,MUTED));history.addView(hotHead);
+            LinearLayout hotCard=column();hotCard.setBackground(shape(SURFACE,16));String[][] hot=hotWords();
             for(int i=0;i<hot.length;i++){final String word=hot[i][0];final String note=hot[i][1];LinearLayout hotRow=row();hotRow.setMinimumHeight(dp(58));hotRow.setPadding(dp(16),dp(6),dp(16),dp(6));TextView num=text(String.valueOf(i+1),16,0xffb8432b);num.setGravity(Gravity.CENTER);hotRow.addView(num,new LayoutParams(dp(24),-2));TextView term=text(word,16,TEXT);hotRow.addView(term,new LayoutParams(0,-2,1));if(!note.isEmpty())hotRow.addView(text(note,12,MUTED));hotRow.setOnClickListener(v->{input.setText(word);submit();});hotCard.addView(hotRow,-1,-2);}
             history.addView(hotCard,-1,-2);
             feedback.setText(!localNotice.isEmpty()?localNotice:"输入歌曲、歌手或歌单；最近搜索可长按删除。");
         }
         rows.notifyDataSetChanged();
+    }
+    private String[][] hotWords(){
+        java.util.LinkedHashSet<String> terms=new java.util.LinkedHashSet<>();for(Library.Track track:catalog){if(track.title!=null&&!track.title.trim().isEmpty())terms.add(track.title.trim());if(track.artist!=null&&!track.artist.trim().isEmpty())terms.add(track.artist.trim());if(terms.size()>=4)break;}
+        String[][] fallback={{"向云端",""},{"梁博","歌手与作品"},{"海风","歌单"},{"如果有来生",""}};if(terms.isEmpty())return fallback;List<String[]> out=new ArrayList<>();for(String term:terms)out.add(new String[]{term,""});while(out.size()<4)out.add(fallback[out.size()]);return out.toArray(new String[0][]);
     }
     private final class SearchRow extends LinearLayout {
         final FrameLayout imageBox,action;
