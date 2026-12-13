@@ -33,10 +33,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Hosts only the bounded network broker; it never creates a VM or evaluates source code. */
-final class LxPlaybackClient implements ServiceConnection {
+final class LxPlaybackClient {
     private static final Semaphore SLOTS=new Semaphore(2);
     private static final ThreadPoolExecutor BROKERS=new ThreadPoolExecutor(2,2,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(2));
     private static final String UA="Mozilla/5.0 (Linux; Android 14) Tingyu/LXDesktop";
+    private static final Object SERVICE_LOCK=new Object();
+    private static Messenger SERVICE;
+    private static boolean CONNECTING;
+    private static final java.util.ArrayList<Consumer<Messenger>> WAITING=new java.util.ArrayList<>();
     private final Context context;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final String op,code,args;
@@ -45,44 +49,55 @@ final class LxPlaybackClient implements ServiceConnection {
     private final Runnable deadline=()->finish(SourceSandbox.error("洛雪取流超时，请重试。"));
     private ParcelFileDescriptor socket;
     private Future<?> broker;
-    private boolean admitted,bound;
+    private boolean admitted;
     private volatile boolean closed;
 
     LxPlaybackClient(Context context,String op,String code,JSONObject args,Set<String> approved,Consumer<JSONObject> reply){
-        this.context=context.getApplicationContext();this.op=op;this.code=code;this.args=args==null?"{}":args.toString();
+        this.context=context.getApplicationContext();appContext=this.context;this.op=op;this.code=code;this.args=args==null?"{}":args.toString();
         this.approved=PluginHttp.scope(approved);this.reply=reply;
     }
     void start(){
         if(closed)return;
         admitted=SLOTS.tryAcquire();
         if(!admitted){finish(SourceSandbox.error("洛雪隔离环境正在处理其他任务。"));return;}
-        Intent intent=new Intent(context,LxIsolateService.class);
         main.postDelayed(deadline,LxWire.DEADLINE_MS+1000);
+        ensureService(messenger->{
+            if(closed)return;
+            if(messenger==null){finish(SourceSandbox.error("无法连接洛雪隔离服务。"));return;}
+            try{
+                ParcelFileDescriptor[] channels=ParcelFileDescriptor.createSocketPair();socket=channels[0];
+                try(ParcelFileDescriptor remote=channels[1]){
+                    Message start=Message.obtain(null,LxWire.START);Bundle data=new Bundle();data.putParcelable(LxWire.SOCKET,remote);start.setData(data);
+                    messenger.send(start);
+                }
+                final ParcelFileDescriptor local=socket;
+                broker=BROKERS.submit(()->serve(local));
+            }catch(Exception failure){finish(SourceSandbox.error("无法启动洛雪隔离任务。"));}
+        });
+    }
+    private static void ensureService(Consumer<Messenger> ready){
+        synchronized(SERVICE_LOCK){if(SERVICE!=null){ready.accept(SERVICE);return;}WAITING.add(ready);if(CONNECTING)return;CONNECTING=true;}
+        final Context app=appContext;
+        if(app==null){deliver(null);return;}
+        ServiceConnection connection=new ServiceConnection(){
+            @Override public void onServiceConnected(ComponentName name,IBinder binder){synchronized(SERVICE_LOCK){SERVICE=new Messenger(binder);CONNECTING=false;}deliver(SERVICE);}
+            @Override public void onServiceDisconnected(ComponentName name){synchronized(SERVICE_LOCK){SERVICE=null;CONNECTING=false;}deliver(null);}
+            @Override public void onNullBinding(ComponentName name){synchronized(SERVICE_LOCK){SERVICE=null;CONNECTING=false;}deliver(null);}
+            @Override public void onBindingDied(ComponentName name){onServiceDisconnected(name);}
+        };
         try{
-            bound=Build.VERSION.SDK_INT>=29
-                ?context.bindIsolatedService(intent,Context.BIND_AUTO_CREATE,"tingyu-lx",context.getMainExecutor(),this)
-                :context.bindService(intent,this,Context.BIND_AUTO_CREATE);
-        }catch(RuntimeException unavailable){bound=false;}
-        if(!bound)finish(SourceSandbox.error("无法连接洛雪隔离服务。"));
+            boolean bound=Build.VERSION.SDK_INT>=29
+                ?app.bindIsolatedService(new Intent(app,LxIsolateService.class),Context.BIND_AUTO_CREATE,"tingyu-lx",app.getMainExecutor(),connection)
+                :app.bindService(new Intent(app,LxIsolateService.class),connection,Context.BIND_AUTO_CREATE);
+            if(!bound)deliver(null);
+        }catch(RuntimeException unavailable){deliver(null);}
     }
-    @Override public void onServiceConnected(ComponentName name,IBinder service){
-        if(closed||socket!=null)return;
-        try{
-            ParcelFileDescriptor[] channels=ParcelFileDescriptor.createSocketPair();socket=channels[0];
-            try(ParcelFileDescriptor remote=channels[1]){
-                Message start=Message.obtain(null,LxWire.START);Bundle data=new Bundle();data.putParcelable(LxWire.SOCKET,remote);start.setData(data);
-                new Messenger(service).send(start);
-            }
-            final ParcelFileDescriptor local=socket;
-            broker=BROKERS.submit(()->serve(local));
-        }catch(Exception failure){finish(SourceSandbox.error("无法启动洛雪隔离任务。"));}
+    private static void deliver(Messenger messenger){
+        java.util.List<Consumer<Messenger>> callbacks;
+        synchronized(SERVICE_LOCK){CONNECTING=false;callbacks=new java.util.ArrayList<>(WAITING);WAITING.clear();}
+        for(Consumer<Messenger> callback:callbacks)callback.accept(messenger);
     }
-    @Override public void onServiceDisconnected(ComponentName name){
-        // If a socket exists, drain its terminal frame before treating EOF as a failure.
-        if(socket==null)finish(SourceSandbox.error("洛雪隔离服务已断开，请重试。"));
-    }
-    @Override public void onNullBinding(ComponentName name){finish(SourceSandbox.error("洛雪隔离服务不可用。"));}
-    @Override public void onBindingDied(ComponentName name){onServiceDisconnected(name);}
+    private static Context appContext;
     void cancel(){finish(SourceSandbox.cancelled());}
 
     private void serve(ParcelFileDescriptor local){
@@ -165,7 +180,6 @@ final class LxPlaybackClient implements ServiceConnection {
         closed=true;main.removeCallbacks(deadline);
         close(socket);socket=null;
         if(broker!=null){broker.cancel(true);BROKERS.purge();}
-        if(bound){try{context.unbindService(this);}catch(RuntimeException ignored){}bound=false;}
         if(admitted){SLOTS.release();admitted=false;}
         reply.accept(result);
     }

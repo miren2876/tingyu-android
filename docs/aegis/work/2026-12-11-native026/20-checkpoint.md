@@ -643,3 +643,10 @@
 - 245 的引擎缓存仍失效，因为 `bindIsolatedService` 每次用新的 UUID instanceName，会创建新的隔离进程；改为固定 `tingyu-lx`，同一进程/同一引擎可跨任务复用。
 - 音质不再因脚本未声明当前档位就丢弃：`PlaybackOrder.plan` 按脚本声明回退到最佳可用档位（如只声明 128k 的脚本在 flac 偏好下用 128k 尝试），并在 `PlaybackOrderCheck` 更新断言。
 - 构建 247 `.build/apk-D723ql`，SHA-256 `1FA3A073634FEA62473875732B442BFF07DBBEB3B5857817E337770B863D6330`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 114 轮 · 洛雪持久隔离连接
+
+- 固定 instanceName 单独使用会导致每次 bind/unbind 后隔离服务不可再连（日志“无法连接洛雪隔离服务”）；改为 `LxPlaybackClient` 静态持久 ServiceConnection：只绑定一次 `tingyu-lx`，后续任务复用同一 Messenger/进程，不再每次 unbind。
+- 服务内按脚本缓存 QuickJS 引擎因此能真正复用；连接断开时清空静态 Messenger，下次任务重绑。
+- 保留音质按脚本声明回退；构建 249 `.build/apk-19U5TM`，SHA-256 `FF76941A741B6625117043BE0F3EB98C1428CA9744A069C6D9F7FA8B786B9B6D`；按要求只上传 GitHub，不安装。106 未变。
