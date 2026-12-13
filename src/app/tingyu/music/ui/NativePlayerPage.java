@@ -34,7 +34,8 @@ final class NativePlayerPage extends LinearLayout {
     private final NativePlayerActions actions;
     private final ImageButton like,add;
     private final TextView playbackMessage;
-    private final TextView translate,modeOne;
+    private final ImageView translate;
+    private final TextView modeOne;
     private final ImageButton modeButton;
     private final ImageView cover;
     private final TextView coverLetter, title, artist, quality, currentTime, totalTime;
@@ -132,7 +133,7 @@ final class NativePlayerPage extends LinearLayout {
         qp.setMarginStart(dp(8));
         meta.addView(quality,qp);
         info.addView(copy,new LinearLayout.LayoutParams(0,WRAP_CONTENT,1));
-        translate=text("译",18,MUTED,false);translate.setGravity(Gravity.CENTER);translate.setContentDescription("当前歌词暂无译文");translate.setFocusable(true);translate.setEnabled(false);translate.setAlpha(.4f);translate.setOnClickListener(v->lyrics.toggleTranslation());info.addView(translate,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        translate=new ImageView(context);translate.setImageResource(R.drawable.ic_translate);translate.setScaleType(ImageView.ScaleType.CENTER_INSIDE);translate.setColorFilter(MUTED);translate.setContentDescription("当前歌词暂无译文");translate.setFocusable(true);translate.setEnabled(false);translate.setAlpha(.4f);translate.setOnClickListener(v->lyrics.toggleTranslation());info.addView(translate,new LinearLayout.LayoutParams(dp(44),dp(44)));
         add=controlButton(R.drawable.ic_plus,"加入歌单",actions::addToPlaylist);info.addView(add,new LinearLayout.LayoutParams(dp(44),dp(44)));
         like=controlButton(R.drawable.ic_heart,"喜欢这首歌",actions::toggleLike);info.addView(like,new LinearLayout.LayoutParams(dp(44),dp(44)));
         collectionState(false,false,false,false);
@@ -243,7 +244,7 @@ final class NativePlayerPage extends LinearLayout {
     }
     void lyricContent(String id,LibraryStateStore.LyricState document,String note,boolean candidates){
         boolean available=!document.translation.isEmpty();translate.setEnabled(available);translate.setAlpha(available?1f:.4f);
-        translate.setTextColor(available&&document.showTranslation?ACCENT:MUTED);translate.setSelected(available&&document.showTranslation);
+        translate.setColorFilter(available&&document.showTranslation?ACCENT:MUTED);translate.setSelected(available&&document.showTranslation);
         translate.setContentDescription(!available?"当前歌词暂无译文":document.showTranslation?"隐藏歌词译文":"显示歌词译文");
         lyricsPanel.content(id,document.text,document.translation,document.showTranslation,note,candidates);
     }

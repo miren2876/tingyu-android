@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.OpenableColumns;
@@ -143,6 +144,12 @@ final class MediaDocuments {
             }
         }
         return rows;
+    }
+    String matchSidecar(Library.Track track) throws IOException {
+        String name=sourceName(track);if(name==null)return "";String stem=name.replaceFirst("\\.[^.]+$","");Uri source=Uri.parse(track.source);
+        if("file".equals(source.getScheme())){File audio=new File(source.getPath()),side=new File(audio.getParentFile(),stem+".lrc");if(side.isFile())try(InputStream in=new FileInputStream(side)){return LyricsLookup.decode(LyricsLookup.readBounded(in,512*1024));}}
+        try{Uri files=MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL);String[] columns={MediaStore.Files.FileColumns._ID};try(Cursor cursor=resolver.query(files,columns,MediaStore.Files.FileColumns.DISPLAY_NAME+"=?",new String[]{stem+".lrc"},null)){while(cursor!=null&&cursor.moveToNext()){Uri doc=android.content.ContentUris.withAppendedId(files,cursor.getLong(0));try(InputStream in=resolver.openInputStream(doc)){if(in!=null)return LyricsLookup.decode(LyricsLookup.readBounded(in,512*1024));}}}}catch(Exception ignored){}
+        return "";
     }
     String matchLocal(Library.Track track) throws IOException {
         String raw = prefs.getString("lyrics", null);

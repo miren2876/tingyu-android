@@ -90,7 +90,7 @@ final class LyricsLookup {
         return PlatformCatalog.lyrics(track,session);
     }
     static Match match(android.content.Context context,Library library,Library.Track track,boolean online,String title,String artist,int duration)throws IOException,JSONException{
-        if(!online)return new Match(library.documents.matchLocal(track),"","同名 LRC");
+        if(!online){String sidecar=library.documents.matchSidecar(track);return new Match(sidecar.isEmpty()?library.documents.matchLocal(track):sidecar,"","同名 LRC");}
         if(title==null&&PlatformCatalog.isReference(track))try{
             PlatformCatalog.LyricText exact=platform(context,track);
             if(!exact.original.isEmpty())return new Match(exact.original,exact.translation,PlatformCatalog.name(track.kind));
