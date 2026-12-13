@@ -58,7 +58,8 @@ final class NativePlaylistPage extends LinearLayout {
     private final TextView label,title,summary,count,message,hint;
     private final EditText search;
     private final ListView list;
-    private final Button play,select,all,sort,restore,add,like,remove;
+    private final Button play,select,all,sort,restore;
+    private final View add,like,remove;
     private final boolean playPrimary;
     private final LinearLayout batch;
     private final BaseAdapter adapter;
@@ -129,12 +130,12 @@ final class NativePlaylistPage extends LinearLayout {
         };
         list.setAdapter(adapter);list.setOnDragListener(this::drop);addView(list,new LayoutParams(MATCH_PARENT,0,1));
         if(browsing)listenForRefresh();
-        batch=row();batch.setPadding(dp(12),dp(8),dp(12),dp(8));batch.setBackgroundColor(BG);
-        add=button("加入歌单",false,()->action("add",chosen()));appendButton(batch,add,1);
-        like=button("加入喜欢",false,()->action("like",chosen()));if(!"likes".equals(key))appendButton(batch,like,1);
+        batch=row();batch.setPadding(dp(8),dp(6),dp(8),dp(6));batch.setBackground(bg(SURFACE,22));batch.setElevation(dp(8));
+        add=batchAction("加入歌单",R.drawable.ic_plus,()->action("add",chosen()));batch.addView(add,new LayoutParams(0,dp(56),1));
+        like=batchAction("加入喜欢",R.drawable.ic_heart,()->action("like",chosen()));if(!"likes".equals(key))batch.addView(like,new LayoutParams(0,dp(56),1));
         boolean removable=!browsing&&!key.matches("daily|recent");
-        remove=button(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",false,()->action(removable?"remove":"download",chosen()));appendButton(batch,remove,1);
-        addView(batch);
+        remove=batchAction(removable?"likes".equals(key)?"取消喜欢":"移出歌单":"下载",removable?R.drawable.ic_trash:R.drawable.ic_download,()->action(removable?"remove":"download",chosen()));batch.addView(remove,new LayoutParams(0,dp(56),1));
+        LayoutParams batchParams=new LayoutParams(MATCH_PARENT,WRAP_CONTENT);batchParams.setMargins(dp(12),dp(6),dp(12),dp(16));addView(batch,batchParams);
         search.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int n,int after){}
             public void onTextChanged(CharSequence s,int start,int before,int n){query=PlaylistOrder.fold(s.toString());render();}
@@ -195,16 +196,16 @@ final class NativePlaylistPage extends LinearLayout {
         sort.setEnabled(source.size()>1);sort.setText(sortMode==0?"排序":SORT[sortMode]);boolean canPlay=loaded&&!ordered.isEmpty();play.setEnabled(canPlay);play.setAlpha(1f);if(canPlay){MiuixSheet.styleButton(play,playPrimary);}else{play.setTextColor(0xff6b7280);play.setBackground(bg(0xffe6e8ec,22));}
         if(refresh!=null){refresh.setEnabled(!refreshing);refresh.setText(refreshing?"读取中…":"刷新");}
         if(importList!=null)importList.setEnabled(loaded&&!ordered.isEmpty());
-        select.setVisibility(temporary?GONE:VISIBLE);select.setEnabled(!temporary&&(selecting||!shown.isEmpty()));select.setText(selecting?"完成":"多选");
+        select.setVisibility(temporary||selecting?GONE:VISIBLE);select.setEnabled(!temporary&&!shown.isEmpty());select.setText("多选");
         all.setVisibility(selecting?VISIBLE:GONE);hint.setVisibility(!browsing&&selecting&&source.size()>1?VISIBLE:GONE);
         hint.setText(draggable?"长按歌曲上下拖动排序，轻点仍可勾选。":"切回完整歌单顺序后可长按拖动。");
-        batch.setVisibility(selecting?VISIBLE:GONE);list.setPadding(dp(20),0,dp(20),dp(selecting?16:CHROME+16));
+        batch.setVisibility(selecting?VISIBLE:GONE);list.setPadding(dp(20),0,dp(20),dp(selecting?96:CHROME+16));
         updateCount();adapter.notifyDataSetChanged();
     }
     private void updateCount(){
         int n=selected.size();count.setText(selecting?"已选 "+n+" 首":query.isEmpty()?shown.size()+" 首":shown.size()+" 条结果");
         all.setEnabled(!shown.isEmpty());all.setText(n>0&&n==shown.size()?"取消全选":"全选");
-        add.setEnabled(n>0);like.setEnabled(n>0);remove.setEnabled(n>0);
+        for(View action:new View[]{add,like,remove}){action.setEnabled(n>0);action.setAlpha(n>0?1f:.42f);}
     }
     private List<String> chosen(){List<String> ids=new ArrayList<>();for(Library.Track track:shown)if(selected.contains(track.id))ids.add(track.id);return ids;}
     private void toggleAll(){boolean on=selected.size()!=shown.size();selected.clear();if(on)selected.addAll(PlaylistOrder.ids(shown));updateCount();adapter.notifyDataSetChanged();}
@@ -287,6 +288,12 @@ final class NativePlaylistPage extends LinearLayout {
         d.setCornerRadii(new float[]{first?r:0,first?r:0,first?r:0,first?r:0,last?r:0,last?r:0,last?r:0,last?r:0});return d;
     }
     private GradientDrawable bg(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    private View batchAction(String label,int drawable,Runnable call){
+        LinearLayout cell=column();cell.setGravity(Gravity.CENTER);cell.setMinimumHeight(dp(56));cell.setFocusable(true);
+        ImageView icon=icon(drawable,PRIMARY);cell.addView(icon,new LayoutParams(dp(20),dp(20)));
+        TextView name=text(label,11,MUTED,false);LayoutParams np=new LayoutParams(-2,-2);np.topMargin=dp(3);cell.addView(name,np);
+        cell.setOnClickListener(v->call.run());return cell;
+    }
     private Button button(String name,boolean primary,Runnable call){Button b=new Button(getContext());b.setText(name);MiuixSheet.styleButton(b,primary);b.setOnClickListener(v->call.run());return b;}
     private Button small(String name,Runnable call){Button b=button(name,false,call);b.setTextSize(13);b.setBackgroundColor(ColorStateList.valueOf(BG).getDefaultColor());b.setPadding(dp(8),0,dp(8),0);return b;}
     private ImageView icon(int drawable,int tint){ImageView v=new ImageView(getContext());v.setImageResource(drawable);v.setColorFilter(tint);v.setScaleType(ImageView.ScaleType.FIT_CENTER);return v;}

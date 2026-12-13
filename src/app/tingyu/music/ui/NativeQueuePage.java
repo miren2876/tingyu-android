@@ -56,7 +56,8 @@ final class NativeQueuePage extends Dialog {
     private final FrameLayout body;
     private final LinearLayout batchBar,feedbackBar,empty;
     private final TextView count,origin,hint,feedback;
-    private final Button like,add,download,removeSelected,undoRemove,jump;
+    private final View like,add,download,removeSelected;
+    private final Button undoRemove,jump;
     private final ImageButton more;
     private final BaseAdapter adapter;
     private final Set<String> marked=new LinkedHashSet<>();
@@ -94,7 +95,6 @@ final class NativeQueuePage extends Dialog {
         View handle=new View(activity);handle.setBackground(rounded(0xffb8bdc5,4));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(dp(36),dp(4));hp.gravity=Gravity.CENTER;root.addView(handle,hp);
         LinearLayout header=row();header.setPadding(dp(16),dp(12),dp(8),0);root.addView(header,new LinearLayout.LayoutParams(-1,-2));
         count=text("当前播放 · 0 首",22,TEXT,true);count.setAccessibilityHeading(true);count.setMaxLines(2);header.addView(count,new LinearLayout.LayoutParams(0,-2,1));
-        Button done=action("完成",this::dismiss);done.setTextColor(PRIMARY);header.addView(done,new LinearLayout.LayoutParams(-2,dp(48)));
         more=icon(R.drawable.ic_more,"更多队列操作");more.setOnClickListener(v->options());header.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
         origin=text("",12,MUTED,false);origin.setPadding(dp(16),dp(4),dp(16),0);origin.setSingleLine();origin.setEllipsize(TextUtils.TruncateAt.END);root.addView(origin);
         hint=text("",12,MUTED,false);hint.setPadding(dp(16),dp(6),dp(16),dp(10));root.addView(hint);
@@ -119,10 +119,10 @@ final class NativeQueuePage extends Dialog {
         FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(-2,dp(48),Gravity.BOTTOM|Gravity.END);jp.setMarginEnd(dp(12));jp.bottomMargin=dp(8);body.addView(jump,jp);jump.setVisibility(View.GONE);
         feedbackBar=row();feedbackBar.setPadding(dp(16),0,dp(8),0);feedback=text("",13,MUTED,false);feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         feedbackBar.addView(feedback,new LinearLayout.LayoutParams(0,-2,1));undoRemove=action("撤销",()->{cancelRemoval("已撤销，队列未改动。");render();});undoRemove.setTextColor(PRIMARY);feedbackBar.addView(undoRemove);root.addView(feedbackBar);
-        batchBar=row();batchBar.setPadding(dp(8),0,dp(8),0);
-        like=action("加入喜欢",()->batch("like"));add=action("加入歌单",()->batch("add"));download=action("下载",()->batch("download"));
-        removeSelected=action("移出队列",()->requestRemoval(new ArrayList<>(marked)));
-        for(Button action:new Button[]{like,add,download,removeSelected})batchBar.addView(action,new LinearLayout.LayoutParams(0,dp(48),1));
+        batchBar=row();batchBar.setPadding(dp(8),dp(4),dp(8),dp(4));batchBar.setBackgroundColor(WHITE);
+        like=queueBatch("加入喜欢",R.drawable.ic_heart,()->batch("like"));add=queueBatch("加入歌单",R.drawable.ic_plus,()->batch("add"));download=queueBatch("下载",R.drawable.ic_download,()->batch("download"));
+        removeSelected=queueBatch("移出队列",R.drawable.ic_trash,()->requestRemoval(new ArrayList<>(marked)));
+        for(View action:new View[]{like,add,download,removeSelected})batchBar.addView(action,new LinearLayout.LayoutParams(0,dp(56),1));
         root.addView(batchBar);setContentView(root);render();
     }
 
@@ -154,16 +154,16 @@ final class NativeQueuePage extends Dialog {
     @Override protected void onStop(){stopDrag();reveal="";super.onStop();}
 
     private void options(){
-        PopupMenu menu=new PopupMenu(activity,more);
-        addMenu(menu,selecting?"结束多选":"多选",!frame.ids.isEmpty()&&!busy,()->{selecting=!selecting;marked.clear();reveal="";render();});
-        addMenu(menu,"撤销顺序调整",undoFrame!=null&&removal==null,()->{
+        LinearLayout rows=column();MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("队列操作").setView(rows).setNegativeButton("取消",null).create();
+        addQueueOption(sheet,rows,R.drawable.ic_order,selecting?"结束多选":"多选",!frame.ids.isEmpty()&&!busy,()->{selecting=!selecting;marked.clear();reveal="";render();});
+        addQueueOption(sheet,rows,R.drawable.ic_prev,"撤销顺序调整",undoFrame!=null&&removal==null,()->{
             PlaybackQueue.Frame expected=undoFrame;List<String> restored=undoOrder;undoFrame=null;undoOrder=null;
             if(expected!=null&&perform(expected,"restore-order",restored,""))setMessage("已恢复调整前的顺序。");
         });
-        addMenu(menu,"清空队列",canClear(),this::confirmClear);
-        addMenu(menu,"关于音质识别",!frame.ids.isEmpty(),()->new MiuixSheet.Builder(activity).setTitle("关于音质识别")
+        addQueueOption(sheet,rows,R.drawable.ic_trash,"清空队列",canClear(),this::confirmClear);
+        addQueueOption(sheet,rows,R.drawable.ic_settings,"关于音质识别",!frame.ids.isEmpty(),()->new MiuixSheet.Builder(activity).setTitle("关于音质识别")
             .setView(text("音质在播放时识别，不会在队列中批量取流。",14,MUTED,false)).setNegativeButton("返回队列",null).create().show());
-        menu.show();
+        sheet.show();
     }
     private boolean canClear(){return removal==null&&frame.ids.size()>1&&frame.ids.contains(frame.current);}
     private void confirmClear(){
@@ -218,8 +218,8 @@ final class NativeQueuePage extends Dialog {
         more.setEnabled(!frame.ids.isEmpty());empty.setVisibility(frame.ids.isEmpty()?View.VISIBLE:View.GONE);list.setVisibility(rows.isEmpty()?View.GONE:View.VISIBLE);
         boolean saving=false,downloading=false;for(String id:marked){Library.Track track=lookup.apply(id);saving|=savable(track);downloading|=downloadable(track);}
         batchBar.setVisibility(selecting&&!rows.isEmpty()?View.VISIBLE:View.GONE);
-        like.setEnabled(saving&&!busy);add.setEnabled(saving&&!busy);download.setEnabled(downloading&&!busy);
-        removeSelected.setEnabled(!busy&&removal==null&&!marked.isEmpty()&&!marked.contains(frame.current));
+        setBatch(like,saving&&!busy);setBatch(add,saving&&!busy);setBatch(download,downloading&&!busy);
+        setBatch(removeSelected,!busy&&removal==null&&!marked.isEmpty()&&!marked.contains(frame.current));
         String note=removal==null?message:"待移出 "+removal.ids.size()+" 首，5 秒内可撤销。";feedback.setText(note);
         undoRemove.setVisibility(removal==null?View.GONE:View.VISIBLE);feedbackBar.setVisibility(note.isEmpty()?View.GONE:View.VISIBLE);
         int max=Math.max(dp(80),Math.min(dp(428),activity.getResources().getDisplayMetrics().heightPixels-dp(selecting?310:254)));
@@ -238,13 +238,20 @@ final class NativeQueuePage extends Dialog {
     }
     private void rowMenu(Row row){
         PlaybackQueue.Frame expected=frame;String id=row.id;int at=expected.ids.indexOf(id);if(at<0)return;
-        PopupMenu menu=new PopupMenu(activity,row.grip);
-        addMenu(menu,"上移",at>0&&removal==null,()->move(expected,id,expected.ids.get(at-1)));
-        addMenu(menu,"下移",at+1<expected.ids.size()&&removal==null,()->move(expected,id,expected.ids.get(at+1)));
-        addMenu(menu,"移出队列",!id.equals(expected.current)&&removal==null,()->{
+        LinearLayout rows=column();MiuixSheet sheet=new MiuixSheet.Builder(activity).setTitle("队列操作").setView(rows).setNegativeButton("取消",null).create();
+        addQueueOption(sheet,rows,R.drawable.ic_chevron,"上移",at>0&&removal==null,()->move(expected,id,expected.ids.get(at-1)));
+        addQueueOption(sheet,rows,R.drawable.ic_chevron,"下移",at+1<expected.ids.size()&&removal==null,()->move(expected,id,expected.ids.get(at+1)));
+        addQueueOption(sheet,rows,R.drawable.ic_trash,"移出队列",!id.equals(expected.current)&&removal==null,()->{
             if(PlaybackQueue.removable(expected,frame,Collections.singletonList(id)))requestRemoval(Collections.singletonList(id));
             else setMessage("队列或曲目已变化，请重试。");
-        });menu.show();
+        });sheet.show();
+    }
+    private void addQueueOption(MiuixSheet sheet,LinearLayout rows,int iconRes,String label,boolean enabled,Runnable action){
+        LinearLayout row=row();row.setMinimumHeight(dp(52));row.setPadding(dp(10),dp(4),dp(10),dp(4));row.setEnabled(enabled);row.setAlpha(enabled?1f:.4f);
+        ImageView icon=new ImageView(activity);icon.setImageResource(iconRes);icon.setColorFilter(PRIMARY);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);row.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        TextView text=text(label,14,TEXT,false);LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(0,-2,1);tp.setMarginStart(dp(12));row.addView(text,tp);
+        row.setOnClickListener(v->{if(enabled){sheet.dismiss();action.run();}});
+        rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
     }
     private String neighbor(String id,int delta){int at=visible.indexOf(id),next=at+delta;return at>=0&&next>=0&&next<visible.size()?visible.get(next):id;}
     private boolean dragEvent(DragEvent event){
@@ -352,6 +359,13 @@ final class NativeQueuePage extends Dialog {
     }
     private void addMenu(PopupMenu menu,String name,boolean enabled,Runnable action){menu.getMenu().add(name).setEnabled(enabled).setOnMenuItemClickListener(item->{action.run();return true;});}
     private int dp(int size){return MiuixSheet.dp(activity,size);}
+    private View queueBatch(String label,int drawable,Runnable work){
+        LinearLayout cell=column();cell.setGravity(Gravity.CENTER);cell.setMinimumHeight(dp(56));cell.setFocusable(true);
+        ImageView icon=new ImageView(activity);icon.setImageResource(drawable);icon.setColorFilter(PRIMARY);icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);cell.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        TextView name=text(label,11,MUTED,false);LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-2,-2);np.topMargin=dp(3);cell.addView(name,np);
+        cell.setOnClickListener(v->work.run());return cell;
+    }
+    private void setBatch(View view,boolean enabled){view.setEnabled(enabled);view.setAlpha(enabled?1f:.42f);}
     private LinearLayout column(){LinearLayout box=new LinearLayout(activity);box.setOrientation(LinearLayout.VERTICAL);return box;}
     private LinearLayout row(){LinearLayout box=new LinearLayout(activity);box.setGravity(Gravity.CENTER_VERTICAL);return box;}
     private TextView text(String value,int size,int color,boolean bold){TextView t=new TextView(activity);t.setText(value);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}

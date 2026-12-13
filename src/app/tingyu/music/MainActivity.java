@@ -794,9 +794,11 @@ public final class MainActivity extends Activity implements NativePageHost {
         });
     }
     private void addSongOption(android.widget.LinearLayout rows,String label,Runnable action){
-        android.widget.Button button=new android.widget.Button(this);button.setText(label);MiuixSheet.styleButton(button,false);
-        android.widget.LinearLayout.LayoutParams p=new android.widget.LinearLayout.LayoutParams(-1,-2);p.topMargin=MiuixSheet.dp(this,6);
-        rows.addView(button,p);button.setOnClickListener(v->action.run());
+        int drawable=label.contains("喜欢")?R.drawable.ic_heart:label.contains("歌单")?R.drawable.ic_plus:label.contains("下载")?R.drawable.ic_download:label.contains("移出")||label.contains("删除")?R.drawable.ic_trash:R.drawable.ic_chevron;
+        android.widget.LinearLayout row=new android.widget.LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setMinimumHeight(MiuixSheet.dp(this,52));row.setPadding(MiuixSheet.dp(this,10),MiuixSheet.dp(this,4),MiuixSheet.dp(this,10),MiuixSheet.dp(this,4));
+        android.widget.ImageView icon=new android.widget.ImageView(this);icon.setImageResource(drawable);icon.setColorFilter(0xff2e5bc7);row.addView(icon,new android.widget.LinearLayout.LayoutParams(MiuixSheet.dp(this,20),MiuixSheet.dp(this,20)));
+        android.widget.TextView text=new android.widget.TextView(this);text.setText(label);text.setTextSize(14);text.setTextColor(0xff19202b);android.widget.LinearLayout.LayoutParams tp=new android.widget.LinearLayout.LayoutParams(0,-2,1);tp.setMarginStart(MiuixSheet.dp(this,12));row.addView(text,tp);
+        row.setOnClickListener(v->action.run());rows.addView(row,new android.widget.LinearLayout.LayoutParams(-1,-2));
     }
     private void removeOfflineCopies(java.util.List<String> ids){
         FILES.execute(()->{
