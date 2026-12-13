@@ -262,7 +262,7 @@ final class NativePlaylistPage extends LinearLayout {
         final TextView letter,name,artist;
         final CheckBox check;
         final FrameLayout more;
-        final View dropLine;
+        boolean dropMark;
         Library.Track track;
         String dragged="";
         TrackRow(){
@@ -276,7 +276,6 @@ final class NativePlaylistPage extends LinearLayout {
             more=iconButton(R.drawable.ic_more,"歌曲操作",()->action("more",Collections.singletonList(track.id)));addView(more,new LayoutParams(dp(44),dp(44)));
             check=new CheckBox(getContext());check.setButtonDrawable(R.drawable.check_circle);check.setButtonTintList(null);check.setGravity(Gravity.CENTER);check.setPadding(0,0,0,0);check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             check.setOnClickListener(v->toggle());addView(check,new LayoutParams(dp(44),dp(48)));
-            dropLine=new View(getContext());dropLine.setBackgroundColor(PRIMARY);addView(dropLine,new FrameLayout.LayoutParams(-1,dp(3),Gravity.TOP));dropLine.setVisibility(View.GONE);
             setFocusable(true);setOnClickListener(v->{if(selecting)toggle();else action("play-open",playQueue(track.id));});
             setOnLongClickListener(v->{
                 if(!draggable||track==null)return false;
@@ -293,7 +292,8 @@ final class NativePlaylistPage extends LinearLayout {
             COVERS.execute(()->{Bitmap bitmap=ArtworkCache.get(getContext()).thumbnail(song);post(()->{if(track==song&&bitmap!=null)image.setImageBitmap(bitmap);});});
         }
         void toggle(){if(!selected.add(track.id))selected.remove(track.id);check.setChecked(selected.contains(track.id));updateCount();adapter.notifyDataSetChanged();}
-        void paintDrop(){dropLine.setVisibility(track!=null&&track.id.equals(dropId)?View.VISIBLE:View.GONE);}
+        void paintDrop(){boolean on=track!=null&&track.id.equals(dropId);if(on!=dropMark){dropMark=on;invalidate();}}
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas){super.dispatchDraw(canvas);if(dropMark){android.graphics.Paint paint=new android.graphics.Paint();paint.setColor(PRIMARY);canvas.drawRect(0,0,getWidth(),dp(3),paint);}}
     }
     private int dp(int n){return MiuixSheet.dp(this,n);}
     private LinearLayout column(){LinearLayout v=new LinearLayout(getContext());v.setOrientation(VERTICAL);return v;}
