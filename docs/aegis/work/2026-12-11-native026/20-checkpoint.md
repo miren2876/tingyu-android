@@ -650,3 +650,17 @@
 - 固定 instanceName 单独使用会导致每次 bind/unbind 后隔离服务不可再连（日志“无法连接洛雪隔离服务”）；改为 `LxPlaybackClient` 静态持久 ServiceConnection：只绑定一次 `tingyu-lx`，后续任务复用同一 Messenger/进程，不再每次 unbind。
 - 服务内按脚本缓存 QuickJS 引擎因此能真正复用；连接断开时清空静态 Messenger，下次任务重绑。
 - 保留音质按脚本声明回退；构建 249 `.build/apk-19U5TM`，SHA-256 `FF76941A741B6625117043BE0F3EB98C1428CA9744A069C6D9F7FA8B786B9B6D`；按要求只上传 GitHub，不安装。106 未变。
+
+
+## 第 115 轮 · 洛雪回退 106 的 Worker 路径
+
+- 核对 106 时期源码：洛雪取流走 `SourceSandbox` 的 WebView Worker（`web/sandbox/worker.js`），没有 QuickJS 隔离服务；后续原生迁移把 LX 单独接到 QuickJS/isolated service，才出现冷启动、连接和音质问题。
+- 251 删除 `SourceSandbox` 的 LX QuickJS 早退分支，让 LX 重新走 106 的 Worker 路径；MusicFree 和 LX 共用同一 Worker 契约，`source-worker-check.cjs`/`lx-preload-check.cjs` 通过。
+- 构建 251 `.build/apk-Sjfms8`，SHA-256 `984A379432948B40AC9961629B9F5757B2994724DDC875946CD96126FC4AE0AE`；未上传 GitHub、未安装（按用户要求先测试）。106 未变。
+
+
+## 第 116 轮 · 取消 Worker 回退，恢复 QuickJS
+
+- 251 只是为验证 106 路径临时回退到 WebView Worker，用户明确不要 WebView，已恢复 `SourceSandbox` 的 LX QuickJS 早退分支。
+- 252 使用 250 的持久 ServiceConnection（固定 `tingyu-lx`、保留 ServiceConnection 强引用、不再每次 unbind）和脚本引擎缓存；日志连接错误应消失。
+- 构建 252 `.build/apk-1D6zNc`，SHA-256 `F58CE08CB02F573EAF538A2B69B2F5A724C24B96728741BA8B2DC8DCFAE83458`；按用户要求先测试，未上传 GitHub、未安装。106 未变。
