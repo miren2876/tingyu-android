@@ -39,8 +39,9 @@ import org.json.JSONObject;
 final class LxQuickEngine {
     interface Transport {PluginHttp.Reply request(String address,JSONObject options)throws Exception;}
     private Transport transport;
-    private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newFixedThreadPool(2);
-    private int requests,timers;
+    private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newFixedThreadPool(8);
+    private final java.util.concurrent.atomic.AtomicInteger requests=new java.util.concurrent.atomic.AtomicInteger();
+    private int timers;
     private final Context context;
     private final String key=UUID.randomUUID().toString();
     private final HandlerThread thread=new HandlerThread("LX-QuickJS");
@@ -129,12 +130,16 @@ final class LxQuickEngine {
         List<String> types=qualities(cap,args.optString("quality"),args.optBoolean("exact"));
         if(types.isEmpty())throw new IOException("音源没有声明可用音质。");
         String last="";
+        long deadline=android.os.SystemClock.elapsedRealtime()+timeoutMs;
         for(String type:types){
+            long remaining=deadline-android.os.SystemClock.elapsedRealtime();
+            if(remaining<=0)break;
             try{
-                JSONObject value=request(source,"musicUrl",type,args.getJSONObject("item"),Math.min(12000,timeoutMs));
+                JSONObject value=request(source,"musicUrl",type,args.getJSONObject("item"),Math.min(12000,remaining));
                 String url=value.optString("url");
                 if(url.length()<=4096&&type.length()<=32&&(url.startsWith("https://")||url.startsWith("http://")))return new JSONObject().put("url",url).put("type",type);
-            }catch(Exception failure){last=PublicHttps.message(failure,"取流失败");}
+            }catch(InterruptedException cancelled){Thread.currentThread().interrupt();throw cancelled;}
+            catch(Exception failure){last=PublicHttps.message(failure,"取流失败");}
         }
         throw new IOException(last.isEmpty()?"音源没有返回可用地址":last);
     }
@@ -178,7 +183,7 @@ final class LxQuickEngine {
         global.setProperty("__lx_native_call__",(JSCallFunction)(args)->{nativeCall(args);return null;});
         global.setProperty("__lx_native_call__set_timeout",(JSCallFunction)(args)->{
             int id=((Number)args[0]).intValue();long delay=((Number)args[1]).longValue();
-            if(!closed&&++timers<=LxWire.MAX_REQUESTS)handler.postDelayed(()->callJs("__set_timeout__",String.valueOf(id)),Math.min(LxWire.DEADLINE_MS,Math.max(0,delay)));return null;});
+            if(!closed&&timers<LxWire.MAX_REQUESTS){timers++;handler.postDelayed(()->{timers--;callJs("__set_timeout__",String.valueOf(id));},Math.min(LxWire.DEADLINE_MS,Math.max(0,delay)));}return null;});
         global.setProperty("__lx_native_call__utils_str2b64",(JSCallFunction)(args)->Base64.encodeToString(String.valueOf(args[0]).getBytes(StandardCharsets.UTF_8),Base64.NO_WRAP));
         global.setProperty("__lx_native_call__utils_b642buf",(JSCallFunction)(args)->{
             byte[] bytes=Base64.decode(String.valueOf(args[0]),Base64.DEFAULT);JSONArray out=new JSONArray();for(byte b:bytes)out.put(b);return out.toString();});
@@ -224,11 +229,15 @@ final class LxQuickEngine {
                 JSONObject root=new JSONObject(data);
                 String requestKey=root.optString("requestKey");
                 String url=root.optString("url");JSONObject options=root.optJSONObject("options");
-                if(++requests>LxWire.MAX_REQUESTS)return;
+                if(requests.incrementAndGet()>LxWire.MAX_REQUESTS){
+                    requests.decrementAndGet();
+                    callJs("response",new JSONObject().put("requestKey",requestKey).put("error","音源并发请求过多。").put("response",JSONObject.NULL).toString());return;
+                }
                 network.execute(()->{
                     String payload;
                     try{JSONObject response=http(url,options);payload=new JSONObject().put("requestKey",requestKey).put("error",JSONObject.NULL).put("response",response).toString();}
                     catch(Exception e){String msg=PublicHttps.message(e,"网络请求失败");Diagnostics.log("lx-quick","request_failed="+e.getClass().getSimpleName());try{payload=new JSONObject().put("requestKey",requestKey).put("error",msg).put("response",JSONObject.NULL).toString();}catch(Exception impossible){return;}}
+                    finally{requests.decrementAndGet();}
                     final String out=payload;handler.post(()->callJs("response",out));
                 });
             }else if("response".equals(action)){

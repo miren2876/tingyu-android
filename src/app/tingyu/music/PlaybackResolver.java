@@ -100,13 +100,7 @@ final class PlaybackResolver {
         for(JSONObject script:lx){String id=addScript(script);if(!id.isEmpty())lxTypes.put(id,SourcePlugins.lxCapabilities(script));}
         for(JSONObject script:musicFree){String id=addScript(script);if(!id.isEmpty())mfPlatforms.put(id,MusicFreeMatch.platform(script.optJSONObject("view").optString("platform")));}
         java.util.List<PlaybackOrder.Step> rawPlan=PlaybackOrder.plan(mode,origin,cross,groups,legacy,lxTypes,mfPlatforms);
-        // LX 的 worker 在一次调用内会自己按音质降档，同一平台不需要每个档位再起一个步骤。
-        java.util.List<PlaybackOrder.Step> planned=new java.util.ArrayList<>(rawPlan.size());
-        java.util.Set<String> lxPlatforms=new java.util.HashSet<>();
-        for(PlaybackOrder.Step row:rawPlan){
-            if(PlaybackOrder.LX.equals(row.group)&&!lxPlatforms.add(row.provider))continue;
-            planned.add(row);
-        }
+        java.util.List<PlaybackOrder.Step> planned=rawPlan;
         StringBuilder plan=new StringBuilder();for(PlaybackOrder.Step row:planned){if(plan.length()>0)plan.append(',');plan.append(row.source()).append(':').append(row.tier.key);}
         Diagnostics.log("play","plan origin="+origin+" mode="+mode+" steps="+planned.size()+" ["+(plan.length()>300?plan.substring(0,300)+"…":plan)+"]");
         steps.addAll(planned);
@@ -323,7 +317,7 @@ final class PlaybackResolver {
                 .put("albumName","").put("album","").put("albumId","")
                 .put("meta",new JSONObject().put("qq",new JSONObject().put("mid",id).put("songid",id)).put("qs",new JSONObject().put("id",id)));
             if("mg".equals(platform))item.put("copyrightId",id);
-            JSONObject args=new JSONObject().put("provider",platform).put("item",item).put("quality",step.type).put("exact",testing);
+            JSONObject args=new JSONObject().put("provider",platform).put("item",item).put("quality",step.type).put("exact",true);
             JSONObject job=new JSONObject().put("code",scripts.get(step.plugin).getString("code")).put("mode","lx").put("op","play").put("args",args);
             if(cancelled)return false;
             sandbox.run(SourceSandbox.PLAY,job,permissions.get(step.plugin),result->{

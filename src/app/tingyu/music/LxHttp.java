@@ -1,6 +1,8 @@
 package app.tingyu.music;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.util.Iterator;
@@ -18,7 +20,7 @@ import org.json.JSONObject;
 /** Direct OkHttp transport for the in-process LX engine; keeps one connection pool. */
 final class LxHttp {
     private static final OkHttpClient CLIENT=new OkHttpClient.Builder()
-        .connectTimeout(8,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).writeTimeout(20,TimeUnit.SECONDS)
+        .connectTimeout(8,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).writeTimeout(20,TimeUnit.SECONDS).callTimeout(20,TimeUnit.SECONDS)
         .retryOnConnectionFailure(true).followRedirects(false).followSslRedirects(false).build();
     private static final MediaType JSON=MediaType.parse("application/json; charset=utf-8");
     private static final String UA="Mozilla/5.0 (Linux; Android 14) Tingyu/LXDesktop";
@@ -40,11 +42,11 @@ final class LxHttp {
         }
         if(body.length()>65536)throw new IOException("音源请求体过大。");
         URI uri=PublicHttps.parse(address,approved);
-        RequestBody requestBody=body.isEmpty()?null:RequestBody.create(form!=null?MediaType.parse("application/x-www-form-urlencoded"):JSON,body);
+        RequestBody requestBody="POST".equals(method)?RequestBody.create(MediaType.parse(headers.getOrDefault("content-type",JSON.toString())),body):null;
         for(int hop=0;hop<5;hop++){
             Request request=new Request.Builder().url(uri.toASCIIString()).headers(okhttp3.Headers.of(headers)).method(method,requestBody).build();
-            OkHttpClient client=CLIENT.newBuilder().callTimeout(20,TimeUnit.SECONDS).build();
-            try(Response response=client.newCall(request).execute()){
+            long started=System.nanoTime();
+            try(Response response=CLIENT.newCall(request).execute()){
                 int code=response.code();
                 String location=response.header("Location");
                 if(location!=null&&(code==301||code==302||code==303||code==307||code==308)){
@@ -54,13 +56,24 @@ final class LxHttp {
                     if((code==307||code==308)&&"POST".equals(method))requestBody=requestBody;else{method="GET";requestBody=null;}
                     uri=next;continue;
                 }
-                byte[] bytes=response.body()==null?new byte[0]:response.body().bytes();
-                if(bytes.length>LxWire.RESPONSE_MAX)throw new IOException("音源响应过大。");
+                byte[] bytes=response.body()==null?new byte[0]:readBounded(response.body().byteStream(),LxWire.RESPONSE_MAX);
                 Map<String,String> replyHeaders=new LinkedHashMap<>();
                 for(String name:response.headers().names())replyHeaders.put(name.toLowerCase(java.util.Locale.ROOT),response.header(name,""));
+                Diagnostics.log("lx-http",method+" "+uri.getHost()+" status="+code+" bytes="+bytes.length+" ms="+TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started));
                 return new PluginHttp.Reply(uri.toASCIIString(),code,bytes,replyHeaders,response.message());
+            }catch(IOException failure){
+                Diagnostics.log("lx-http",method+" "+uri.getHost()+" fail="+failure.getClass().getSimpleName()+" ms="+TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started));
+                throw failure;
             }
         }
         throw new IOException("音源重定向次数过多。");
+    }
+    static byte[] readBounded(InputStream input,int limit)throws IOException{
+        ByteArrayOutputStream output=new ByteArrayOutputStream();byte[] chunk=new byte[8192];int count;
+        while((count=input.read(chunk,0,Math.min(chunk.length,limit-output.size()+1)))!=-1){
+            if(count>limit-output.size())throw new IOException("音源响应过大。");
+            output.write(chunk,0,count);
+        }
+        return output.toByteArray();
     }
 }

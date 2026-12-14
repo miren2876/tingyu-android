@@ -101,8 +101,8 @@ final class PlaybackOrder {
                         List<String> declared=providers.get(provider);
                         if(declared==null)continue;
                         String type=tier.scriptType(declared);
-                        // Each LX script declares its own quality names; fall back to the best declared one instead of dropping the provider.
-                        if(type.isEmpty()){List<String> fallback=LxRuntime.qualities(declared,tier.scriptTypes.length>0?tier.scriptTypes[0]:"",false);if(!fallback.isEmpty())type=fallback.get(0);}
+                        // Only request declared tiers here; lower tiers follow all sources at this tier.
+                        if(type.isEmpty()||tier==StreamQuality.LOW)continue;
                         rows.add(new Step(group,script.getKey(),provider,tier,type));
                     }
                 }

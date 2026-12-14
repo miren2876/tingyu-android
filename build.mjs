@@ -83,6 +83,8 @@ run(java, '-cp', testCp, 'app.tingyu.music.NativeHomePolicyCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.PlaybackProgressCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.PlaylistOrderCheck');
 run(java, '-cp', testCp, 'app.tingyu.music.LxRuntimeCheck');
+run(jtool('javac'), '-encoding', 'UTF-8', '-cp', testCp, '-d', tests, join(root,'scripts/LxHttpCheck.java'));
+run(java, '-cp', testCp, 'app.tingyu.music.LxHttpCheck');
 if (process.argv.includes('--check-only')) {
   console.log(`Checked Java and assets (no APK): ${stage}`);
   process.exit(0);
