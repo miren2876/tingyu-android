@@ -157,7 +157,10 @@ final class PlaybackResolver {
                 if(runMusicFree(step,done))return;continue;
             }
             if(PlaybackOrder.LX.equals(step.group)&&step.type.isEmpty())continue;
-            if(PlaybackOrder.LX.equals(step.group)&&"script".equals(track.kind)&&!lxProvider.isEmpty()&&!lxProvider.equals(step.provider))continue;
+            if(PlaybackOrder.LX.equals(step.group)){
+                if("script".equals(track.kind)&&!lxProvider.isEmpty()&&!lxProvider.equals(step.provider))continue;
+                if(!"script".equals(track.kind)&&!origin.isEmpty()&&!origin.equals(step.provider))continue;
+            }
             TrackMatcher.Match song=match(step.provider);
             if(cancelled||song==null)continue;
             if(PlaybackOrder.LX.equals(step.group)){
@@ -329,7 +332,8 @@ final class PlaybackResolver {
                     Candidate choice=inspectResult(step.source(),result.optJSONObject("value"),testing?null:track.id);
                     if(choice!=null&&!testing)choice=choice.withReport(PlayReporting.Track.resolved(track,PlatformBrowse.kind(platform),id,song.seconds*1000,true)).withArtwork(song.artwork).withArtwork(providerArtwork(result.optJSONObject("value")));
                     if(choice==null)error=Library.label(result.optString("error"),error,180);
-                    Diagnostics.log("lx-play","plugin="+step.plugin+" provider="+step.provider+" "+(choice==null?"fail:"+result.optString("error"):"ok"));
+                    JSONObject raw=result.optJSONObject("value");
+                    Diagnostics.log("lx-play","plugin="+step.plugin+" provider="+step.provider+" type="+(raw==null?"":raw.optString("type"))+" tier="+(choice==null?"null":choice.tier.name())+" "+(choice==null?"fail:"+result.optString("error"):"ok"));
                     if(!offer(step,choice,done))advance(done);
                 });
             });
@@ -369,14 +373,14 @@ final class PlaybackResolver {
                 if(name.matches("user-agent|referer|origin")&&!h.isEmpty()&&h.length()<=512&&h.indexOf('\r')<0&&h.indexOf('\n')<0)headers.put(name,h);
             }
             String rawKey=value.optString("cek","");byte[] cek=rawKey.isEmpty()?null:QishuiAudio.cek(rawKey);
-            StreamQuality tier=StreamQuality.UNKNOWN;
+            StreamQuality tier=scriptTier(value.optString("type",""));
             if(Qmc2.looksEncryptedUrl(url)){
                 if(Qmc2.ekeyFor(url)==null)return null;
-                if(trackId==null){
+                if(tier==StreamQuality.UNKNOWN&&trackId==null){
                     PublicHttps.Data prefix=PublicHttps.mediaPrefix(url,headers,0,8192);
                     if(prefix.bytes.length<512||String.valueOf(prefix.type).startsWith("text/"))return null;
                 }
-            }else{
+            }else if(tier==StreamQuality.UNKNOWN){
                 PublicHttps.Data prefix=PublicHttps.mediaPrefix(url,headers,0,8192);
                 if(prefix.bytes.length<128)return null;
                 int at=StreamQuality.audioOffset(prefix.bytes);
@@ -387,6 +391,16 @@ final class PlaybackResolver {
             }
             return new Candidate(null,url,new JSONObject(headers).toString(),platform,tier,"",cek);
         }catch(Exception e){return null;}
+    }
+    private static StreamQuality scriptTier(String type){
+        String value=type==null?"":type.trim().toLowerCase(java.util.Locale.ROOT);
+        if(value.contains("flac")||value.contains("hires")||value.contains("24bit")||"sq".equals(value)||"lossless".equals(value)||"master".equals(value))return StreamQuality.FLAC;
+        if(value.startsWith("320")||"high".equals(value))return StreamQuality.HIGH;
+        if(value.startsWith("256"))return StreamQuality.AAC256;
+        if(value.startsWith("192"))return StreamQuality.MEDIUM;
+        if(value.startsWith("128")||"standard".equals(value))return StreamQuality.STANDARD;
+        if(value.startsWith("64")||value.startsWith("96")||"low".equals(value))return StreamQuality.LOW;
+        return StreamQuality.UNKNOWN;
     }
     private static boolean scriptStep(PlaybackOrder.Step step){String s=step.source();return s.startsWith("lx:")||s.startsWith("mf:");}
     private boolean offer(PlaybackOrder.Step step,Candidate value,Consumer<Candidate> done){

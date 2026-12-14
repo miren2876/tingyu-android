@@ -28,7 +28,7 @@ final class SourceSandbox {
     static final String PLAY="play", LYRIC="lyric", SEARCH="search", INSPECT="inspect";
     private static final ExecutorService WEB=Executors.newFixedThreadPool(6);
     private final Context context;
-    private final java.util.Map<String,LxQuickEngine> localEngines=new java.util.LinkedHashMap<>();
+    private static final java.util.Map<String,LxQuickEngine> LOCAL_ENGINES=new java.util.LinkedHashMap<>();
     private Thread localThread;private String localTag;private Consumer<JSONObject> localDone;
     private final Handler main=new Handler(Looper.getMainLooper());
     private Job active;
@@ -44,7 +44,7 @@ final class SourceSandbox {
             main.post(()->{
                 if(active!=null||localThread!=null){done.accept(error("音源脚本正在处理上一个操作。"));return;}
                 final LxQuickEngine engine;
-                synchronized(localEngines){LxQuickEngine found=localEngines.get(code);if(found==null){found=new LxQuickEngine(context,(address,options)->LxHttp.http(address,options,approved));localEngines.put(code,found);}engine=found;}
+                synchronized(LOCAL_ENGINES){LxQuickEngine found=LOCAL_ENGINES.get(code);LxQuickEngine.Transport transport=(address,options)->LxHttp.http(address,options,approved);if(found==null){found=new LxQuickEngine(context,transport);LOCAL_ENGINES.put(code,found);}else found.setTransport(transport);engine=found;}
                 localTag=jobTag;localDone=done;
                 localThread=new Thread(()->{
                     JSONObject result;

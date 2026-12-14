@@ -699,3 +699,9 @@
 - `LxHttp` 使用共享 OkHttpClient 连接池，在应用进程内直接发脚本请求；保留 PublicHttps 域名范围、重定向校验、敏感头跨站剥离、响应上限。
 - 进程内 LxQuickEngine 的 transport 改为 LxHttp；音质按偏好顺序逐个尝试。
 - 构建 257 `.build/apk-PO9RbJ`，SHA-256 `094A1850B748A244E6998CA8364BD8BE08CEF6B1E9AC15F8335A0190F1C2A22A`；上传 GitHub。106 未变。
+
+
+## 第 122 轮 · OkHttp EOF 修正
+
+- 257 所有 `lx-quick request_failed=EOFException` 的根因：`readByteArray(RESPONSE_MAX+1)` 要求刚好读满这么多字节，短响应直接 EOF；改为 `response.body().bytes()` 后检查上限。
+- 构建 258 `.build/apk-SKmwXn`，SHA-256 `669F0E5AF8B9F89B9501A8ECCEBB41CEF490C1109BF841AEA911A2764487026BE`；上传 GitHub。106 未变。
