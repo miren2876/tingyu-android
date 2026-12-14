@@ -1,0 +1,65 @@
+name: Keep latest root APK and legacy 106
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tingyu-*.apk'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prune-root-apks
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Remove superseded APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          legacy='Tingyu-0.2.5-106.apk'
+          latest=''
+          latest_code=-1
+
+          for apk in Tingyu-*.apk; do
+            [[ -f "$apk" && "$apk" != "$legacy" ]] || continue
+            if [[ "$apk" =~ ^Tingyu-[0-9]+\.[0-9]+\.[0-9]+-([0-9]+)\.apk$ ]]; then
+              code="${BASH_REMATCH[1]}"
+              code_value=$((10#$code))
+              if (( code_value > latest_code )); then
+                latest_code=$code_value
+                latest="$apk"
+              fi
+            fi
+          done
+
+          [[ -n "$latest" ]] || { echo 'No versioned APK found; leaving files untouched.'; exit 0; }
+
+          for apk in Tingyu-*.apk; do
+            [[ -f "$apk" ]] || continue
+            if [[ "$apk" != "$legacy" && "$apk" != "$latest" && "$apk" =~ ^Tingyu-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.apk$ ]]; then
+              git rm -- "$apk"
+            fi
+          done
+
+          if git diff --cached --quiet; then
+            echo "Already keeping $legacy and $latest."
+            exit 0
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Prune superseded APK files'
+          git push origin HEAD:main
