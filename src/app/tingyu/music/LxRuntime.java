@@ -16,7 +16,7 @@ final class LxRuntime {
 
     static List<String> qualities(List<String> declared,String requested,boolean exact){
         String want=requested==null?"":requested.trim();
-        if(exact)return want.isEmpty()?Collections.emptyList():Collections.singletonList(want);
+        if(exact)return new ArrayList<>(want.isEmpty()?Collections.emptyList():Collections.singletonList(want));
         List<String> order=new ArrayList<>();
         if(!want.isEmpty()&&declared.contains(want))order.add(want);
         for(String q:new String[]{"320k","256k","128k","flac","flac24bit","192k","64k"})

@@ -27,4 +27,6 @@
 - 用户本轮明确选择仅构建上传、手动测试，不安装；未进行新的adb测试。性能改善是代码机制预期，不是实测速率承诺；同档多个失效来源仍可能等待。
 - 复核历史声明：type标签是请求档位而非真实格式证据；此前把UnknownHost/SSL全归为网络根因没有充分证据。当前不扩大音质真实性声明。
 - 发布前逐文件diff已审查；106 SHA256=8D625C7060C1B08BE3D3759F92C6A707F92667709C671394FD8171BC7242891E。无账号、数据、TLS或匹配阈值改动。未加入预取/URL缓存/脚本hedge，避免未经验证改变调度契约。
-- 状态：构建验证完成、真机效果needs-verification，按用户要求发布待手动测试包。
+- 266用户日志证明回归：脚本初始化后各平台立即失败且无HTTP请求。复现 `LxRuntime.qualities(...,true).removeIf(...)` 抛 UnsupportedOperationException（Collections$SingletonList.removeIf）；精确路径不可修改集合与引擎过滤冲突。266原自检没有覆盖该组合，构建通过不能证明端到端可播。
+- 267 Decision: code-change；修复边界仅LxRuntime精确路径统一返回可修改ArrayList、SourceSandbox保留异常类型。音质计划/跨平台/网络策略不变；无新增fallback/owner，ArchitectureReviewRequired=no。新增精确及空列表过滤回归，旧代码明确失败，修后通过。
+- 267全套构建自检/签名/APK检查通过；SHA256=F3117AA1C72AA14FD209BB7B7736E40FE578FF60EBAED987D372E4C6D8805199，stage=.build/apk-6rWsHs。按用户上轮选择不安装；仍需用户确认真实播放与速度，不能宣称全链修复完成。

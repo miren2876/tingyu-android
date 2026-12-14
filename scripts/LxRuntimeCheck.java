@@ -21,8 +21,12 @@ public final class LxRuntimeCheck {
     }
     public static void main(String[] args)throws Exception{
         check(LxRuntime.qualities(Arrays.asList("flac","320k","128k"),"flac",true).equals(Collections.singletonList("flac")),"exact must not race another tier");
+        java.util.List<String> exact=LxRuntime.qualities(Arrays.asList("flac","128k"),"flac",true);
+        exact.removeIf(q->q.equals("64k"));
+        check(exact.equals(Collections.singletonList("flac")),"engine low-tier filtering must accept exact quality lists");
         check(LxRuntime.qualities(Arrays.asList("flac","320k","128k"),"flac",false).equals(Arrays.asList("flac","320k","128k")),"ordinary playback retains fallback order");
         check(LxRuntime.qualities(Collections.emptyList(),"",true).isEmpty(),"missing exact request cannot select a default");
+        LxRuntime.qualities(Collections.emptyList(),"",true).removeIf(q->true);
         byte[] text="歌词 · LX\u0000".getBytes(StandardCharsets.UTF_8);
         byte[] wrapped=LxRuntime.zlib("deflate",text);
         check(Arrays.equals(text,LxRuntime.zlib("inflate",wrapped)),"wrapped zlib preserves bytes");

@@ -49,7 +49,7 @@ final class SourceSandbox {
                 localThread=new Thread(()->{
                     JSONObject result;
                     try{JSONObject value="play".equals(op)?engine.play(code,args):"lyric".equals(op)?engine.lyric(args):engine.inspect(code);result=new JSONObject().put("value",value);}
-                    catch(Exception failure){String message=failure.getMessage();result=error(message==null||message.trim().isEmpty()?"洛雪脚本未完成，请检查脚本或网络。":message);}
+                    catch(Exception failure){String message=failure.getMessage();Diagnostics.log("lx-quick","job_failed="+failure.getClass().getSimpleName());result=error(message==null||message.trim().isEmpty()?"洛雪脚本未完成（"+failure.getClass().getSimpleName()+"）。":message);}
                     final JSONObject reply=result;final Thread completed=Thread.currentThread();
                     main.post(()->{if(localThread!=completed)return;localThread=null;localTag=null;localDone=null;done.accept(reply);});
                 },"LX-inprocess");localThread.start();
