@@ -157,10 +157,6 @@ final class PlaybackResolver {
                 if(runMusicFree(step,done))return;continue;
             }
             if(PlaybackOrder.LX.equals(step.group)&&step.type.isEmpty())continue;
-            if(PlaybackOrder.LX.equals(step.group)){
-                if("script".equals(track.kind)&&!lxProvider.isEmpty()&&!lxProvider.equals(step.provider))continue;
-                if(!"script".equals(track.kind)&&!origin.isEmpty()&&!origin.equals(step.provider))continue;
-            }
             TrackMatcher.Match song=match(step.provider);
             if(cancelled||song==null)continue;
             if(PlaybackOrder.LX.equals(step.group)){

@@ -705,3 +705,10 @@
 
 - 257 所有 `lx-quick request_failed=EOFException` 的根因：`readByteArray(RESPONSE_MAX+1)` 要求刚好读满这么多字节，短响应直接 EOF；改为 `response.body().bytes()` 后检查上限。
 - 构建 258 `.build/apk-SKmwXn`，SHA-256 `669F0E5AF8B9F89B9501A8ECCEBB41CEF490C1109BF841AEA911A2764487026BE`；上传 GitHub。106 未变。
+
+
+## 第 123 轮 · 在线歌单实测
+
+- 262：普通在线曲目也只允许洛雪原平台（不再跨 6 平台），并信任脚本返回的 type 作为音质，避免无谓 8KB 探测和跨平台匹配。
+- 真机每日推荐「你的」：plan 08:37:03.350 → 就绪 08:37:06.851，约 3.5 秒；走 tx 原平台，实际 128k（脚本该平台最高可用档）。
+- 构建 262 `.build/apk-mzgPNe`，SHA-256 `D64A4491A8FF8A314394C0623D49230F6DF03E15BF97D4A14442CE71B1A6167D`；上传 GitHub。106 未变。
