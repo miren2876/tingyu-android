@@ -169,7 +169,12 @@ final class PlaybackResolver {
             }
         }
         if(cancelled)return;
-        while(!unclassified.isEmpty())if(emitIfNew(done,unclassified.removeFirst()))return;
+        Candidate fallback=null;
+        while(!unclassified.isEmpty()){
+            Candidate next=unclassified.removeFirst();
+            if(fallback==null||next.tier.ordinal()<fallback.tier.ordinal())fallback=next;
+        }
+        if(fallback!=null&&emitIfNew(done,fallback))return;
         if(!cachedUsed&&cache!=null&&cache.file.isFile()&&cache.tier.withinPreference(mode)){
             cachedUsed=true;deliver(done,Candidate.cached(cache,"未取得在线播放地址，正在播放本地缓存。"));return;
         }
